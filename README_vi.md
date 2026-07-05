@@ -190,6 +190,7 @@ Chọn một dịch vụ email để nhận mã xác minh. Cấu hình email, ca
 | **Laoudo** | Email custom-domain cố định. Ổn định nhất, phù hợp dùng lâu dài. |
 | **Cloudflare Worker tự host** | Tự deploy dựa trên `cloudflare_temp_email`. Toàn quyền kiểm soát. |
 | **Testmail** | Chế độ namespace `testmail.app`, phù hợp tác vụ song song (auto tag + lọc theo timestamp). |
+| **outlookEmail** | Kết nối pool Outlook/Hotmail tự host bằng assast/outlookEmail, hỗ trợ lọc tài khoản, bỏ qua mail cũ và gắn tag khi thành công. |
 | **DuckDuckGo Email** | Alias `@duck.com` riêng tư + IMAP forwarding. |
 | **Freemail** | Cloudflare Worker tự host, hỗ trợ admin token hoặc username / password. |
 | **DuckMail** | Temp mail công cộng, không cần cấu hình. Một số khu vực cần proxy. |

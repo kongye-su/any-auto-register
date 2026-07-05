@@ -190,6 +190,7 @@ Pick a mailbox service to receive verification codes. Mailbox, captcha, and SMS 
 | **Laoudo** | Fixed custom-domain mailboxes. Highest stability, good for long-term use. |
 | **Cloudflare Worker self-hosted** | Deploy your own based on `cloudflare_temp_email`. Full control. |
 | **Testmail** | `testmail.app` namespace mode, ideal for concurrent tasks (auto tag + timestamp filtering). |
+| **outlookEmail** | Connects to a self-hosted assast/outlookEmail Outlook/Hotmail pool, with account filtering, old-message filtering, and success tags. |
 | **DuckDuckGo Email** | `@duck.com` private aliases + IMAP forwarding. |
 | **Freemail** | Cloudflare Worker self-hosted, supports admin token or username / password auth. |
 | **DuckMail** | Public temp mail, no config. Proxy may be required in some regions. |

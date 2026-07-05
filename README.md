@@ -190,6 +190,7 @@ python3 -m uvicorn main:app --port 8000
 | **Laoudo** | 固定自有域名邮箱,稳定性最高,适合长期使用 |
 | **Cloudflare Worker 自建** | 基于 cloudflare_temp_email 自行部署,完全自主可控 |
 | **Testmail** | `testmail.app` namespace 模式,适合并发任务,自动 tag + 时间过滤 |
+| **outlookEmail** | 对接 assast/outlookEmail 自建 Outlook/Hotmail 邮箱池,支持账号筛选、旧邮件过滤和成功后自动打标签 |
 | **DuckDuckGo Email** | `@duck.com` 私密别名 + IMAP 转发读取 |
 | **Freemail** | Cloudflare Worker 自建,支持管理员令牌或用户名密码认证 |
 | **DuckMail** | 公共临时邮箱,无需配置,部分地区需代理 |
