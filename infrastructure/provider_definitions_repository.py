@@ -202,6 +202,13 @@ _BUILTIN_DEFINITIONS: list[dict] = [
                 "category": "selection",
             },
             {
+                "key": "outlook_email_use_aliases_only",
+                "label": "仅使用别名邮箱",
+                "type": "toggle",
+                "category": "selection",
+                "hint": "开启后只从账号 aliases 中领取邮箱；带别名账号不会使用原始 email。",
+            },
+            {
                 "key": "outlook_email_folder",
                 "label": "邮件文件夹",
                 "type": "select",
@@ -222,9 +229,16 @@ _BUILTIN_DEFINITIONS: list[dict] = [
             {
                 "key": "outlook_email_skip_tag_names",
                 "label": "跳过标签名称（可选）",
-                "placeholder": "已注册",
+                "placeholder": "已注册,占用中",
                 "category": "tagging",
-                "hint": "逗号或换行分隔；选择邮箱时会跳过带这些标签的账号",
+                "hint": "逗号或换行分隔；选择邮箱时会跳过带这些标签的账号。领取时占用标签会自动加入跳过条件。",
+            },
+            {
+                "key": "outlook_email_reserve_tag_names",
+                "label": "领取时占用标签（可选）",
+                "placeholder": "占用中",
+                "category": "tagging",
+                "hint": "逗号或换行分隔；邮箱一被领取就立刻打这些标签，防止并发任务重复领取。需要填写管理员密码。",
             },
             {
                 "key": "outlook_email_register_success_tag_names",

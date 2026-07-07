@@ -104,3 +104,48 @@ def test_browser_register_run_rejects_session_fallback(monkeypatch):
 
     with pytest.raises(RuntimeError, match="已拒绝回退"):
         worker.run(email="user@example.com", password="Secret123!")
+
+
+def test_browser_register_excludes_default_ubo_addon(monkeypatch):
+    seen_launches = []
+
+    class FakePage:
+        context = SimpleNamespace(cookies=lambda: [])
+
+    class FakeBrowser:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def new_page(self):
+            return FakePage()
+
+    def fake_camoufox(**kwargs):
+        seen_launches.append(kwargs)
+        return FakeBrowser()
+
+    monkeypatch.setattr(browser_register_module, "Camoufox", fake_camoufox)
+    monkeypatch.setattr(browser_register_module, "_browser_registration_flow", lambda *args, **kwargs: {"page_type": "chatgpt_home"})
+    monkeypatch.setattr(browser_register_module, "_get_cookies", lambda page: {})
+    monkeypatch.setattr(browser_register_module, "_do_codex_oauth", lambda *args, **kwargs: {
+        "account_id": "acct_123",
+        "access_token": "at_123",
+        "refresh_token": "rt_123",
+        "id_token": "id_123",
+    })
+
+    worker = browser_register_module.ChatGPTBrowserRegister(
+        headless=True,
+        proxy=None,
+        otp_callback=None,
+        log_fn=lambda message: None,
+    )
+
+    result = worker.run(email="user@example.com", password="Secret123!")
+
+    assert result["access_token"] == "at_123"
+    assert len(seen_launches) == 2
+    for launch_opts in seen_launches:
+        assert browser_register_module.DefaultAddons.UBO in launch_opts["exclude_addons"]

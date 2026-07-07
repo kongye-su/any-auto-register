@@ -9,6 +9,7 @@ import uuid
 from typing import Callable, Optional
 from urllib.parse import urljoin, urlparse
 
+from camoufox import DefaultAddons
 from camoufox.sync_api import Camoufox
 
 from .constants import (
@@ -527,6 +528,18 @@ def _build_proxy_config(proxy: Optional[str]) -> Optional[dict]:
     if parsed.password:
         config["password"] = parsed.password
     return config
+
+
+def _build_camoufox_launch_options(*, headless: bool, proxy: Optional[dict] = None, geoip: bool = False) -> dict:
+    launch_opts = {
+        "headless": headless,
+        "exclude_addons": [DefaultAddons.UBO],
+    }
+    if proxy:
+        launch_opts["proxy"] = proxy
+        if geoip:
+            launch_opts["geoip"] = True
+    return launch_opts
 
 
 def _wait_for_url(page, substring: str, timeout: int = 60) -> bool:
@@ -3846,10 +3859,7 @@ class ChatGPTBrowserRegister:
 
     def run(self, email: str, password: str) -> dict:
         proxy = _build_proxy_config(self.proxy)
-        launch_opts = {"headless": self.headless}
-        if proxy:
-            launch_opts["proxy"] = proxy
-            launch_opts["geoip"] = True
+        launch_opts = _build_camoufox_launch_options(headless=self.headless, proxy=proxy, geoip=True)
 
         with Camoufox(**launch_opts) as browser:
             page = browser.new_page()
@@ -3891,9 +3901,7 @@ class ChatGPTBrowserRegister:
     def _retry_oauth_fresh_browser(self, email, password):
         """在全新浏览器 context 里做 Codex OAuth（绕过 add_phone session）。"""
         proxy = _build_proxy_config(self.proxy)
-        launch_opts = {"headless": self.headless}
-        if proxy:
-            launch_opts["proxy"] = proxy
+        launch_opts = _build_camoufox_launch_options(headless=self.headless, proxy=proxy)
         try:
             with Camoufox(**launch_opts) as browser:
                 page = browser.new_page()

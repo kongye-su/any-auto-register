@@ -108,6 +108,87 @@ def test_outlook_email_selects_first_usable_account_from_external_accounts(monke
     }
 
 
+def test_outlook_email_alias_only_uses_alias_mailbox_and_keeps_account_id(monkeypatch):
+    session = FakeSession(
+        [
+            FakeResponse(
+                {
+                    "success": True,
+                    "accounts": [
+                        {
+                            "id": 1,
+                            "email": "user@outlook.com",
+                            "aliases": ["alias@example.com"],
+                            "alias_count": 1,
+                            "status": "active",
+                        },
+                    ],
+                }
+            ),
+            FakeResponse({"success": True, "message": "ok"}),
+            FakeResponse({"csrf_token": "csrf-token"}),
+            FakeResponse({"success": True, "tags": []}),
+            FakeResponse({"success": True, "tag": {"id": 11, "name": "占用中", "color": "#1a1a1a"}}),
+            FakeResponse({"success": True, "message": "成功处理 1 个账号"}),
+        ]
+    )
+    monkeypatch.setattr("requests.Session", lambda: session)
+
+    mailbox = OutlookEmailMailbox(
+        api_url="https://mail.example.test",
+        api_key="fake-api-key",
+        admin_password="fake-admin-password",
+        use_aliases_only=True,
+        reserve_tag_names="占用中",
+    )
+
+    account = mailbox.get_email()
+
+    assert account.email == "alias@example.com"
+    assert account.account_id == "1"
+    assert account.extra["provider_resource"]["handle"] == "alias@example.com"
+    metadata = account.extra["provider_resource"]["metadata"]
+    assert metadata["email"] == "alias@example.com"
+    assert metadata["source_email"] == "user@outlook.com"
+    assert metadata["source"] == "account_alias"
+    assert session.calls[5]["kwargs"]["json"] == {"account_ids": [1], "tag_id": 11, "action": "add"}
+
+
+def test_outlook_email_alias_only_does_not_fall_back_to_primary_email(monkeypatch):
+    session = FakeSession(
+        [
+            FakeResponse(
+                {
+                    "success": True,
+                    "accounts": [
+                        {
+                            "id": 1,
+                            "email": "user@outlook.com",
+                            "aliases": [],
+                            "alias_count": 0,
+                            "status": "active",
+                        },
+                    ],
+                }
+            )
+        ]
+    )
+    monkeypatch.setattr("requests.Session", lambda: session)
+
+    mailbox = OutlookEmailMailbox(
+        api_url="https://mail.example.test",
+        api_key="fake-api-key",
+        use_aliases_only=True,
+    )
+
+    try:
+        mailbox.get_email()
+    except RuntimeError as exc:
+        assert "\u522b\u540d\u90ae\u7bb1" in str(exc)
+    else:
+        raise AssertionError("alias-only mode used a primary email without aliases")
+
+
 def test_outlook_email_skips_accounts_with_custom_tag(monkeypatch):
     session = FakeSession(
         [
@@ -239,6 +320,80 @@ def test_outlook_email_adds_registration_success_tag_via_admin_api(monkeypatch):
     assert session.calls[4]["headers"]["X-CSRFToken"] == "csrf-token"
 
 
+def test_outlook_email_reserves_selected_account_via_admin_tag(monkeypatch):
+    session = FakeSession(
+        [
+            FakeResponse(
+                {
+                    "success": True,
+                    "accounts": [
+                        {"id": 2, "email": "fresh@outlook.com", "status": "active"},
+                    ],
+                }
+            ),
+            FakeResponse({"success": True, "message": "ok"}),
+            FakeResponse({"csrf_token": "csrf-token"}),
+            FakeResponse({"success": True, "tags": []}),
+            FakeResponse({"success": True, "tag": {"id": 11, "name": "占用中", "color": "#1a1a1a"}}),
+            FakeResponse({"success": True, "message": "成功处理 1 个账号"}),
+        ]
+    )
+    monkeypatch.setattr("requests.Session", lambda: session)
+
+    mailbox = OutlookEmailMailbox(
+        api_url="https://mail.example.test",
+        api_key="fake-api-key",
+        admin_password="fake-admin-password",
+        reserve_tag_names="占用中",
+    )
+
+    account = mailbox.get_email()
+
+    assert account.email == "fresh@outlook.com"
+    assert session.calls[0]["url"] == "https://mail.example.test/api/external/accounts"
+    assert session.calls[5]["url"] == "https://mail.example.test/api/accounts/tags"
+    assert session.calls[5]["kwargs"]["json"] == {"account_ids": [2], "tag_id": 11, "action": "add"}
+    assert session.calls[5]["headers"]["X-CSRFToken"] == "csrf-token"
+
+
+def test_outlook_email_skips_reserved_accounts_even_without_skip_tag_config(monkeypatch):
+    session = FakeSession(
+        [
+            FakeResponse(
+                {
+                    "success": True,
+                    "accounts": [
+                        {
+                            "id": 1,
+                            "email": "reserved@outlook.com",
+                            "status": "active",
+                            "tags": [{"id": 11, "name": "占用中"}],
+                        },
+                        {"id": 2, "email": "fresh@outlook.com", "status": "active"},
+                    ],
+                }
+            ),
+            FakeResponse({"success": True, "message": "ok"}),
+            FakeResponse({"csrf_token": "csrf-token"}),
+            FakeResponse({"success": True, "tags": [{"id": 11, "name": "占用中"}]}),
+            FakeResponse({"success": True, "message": "成功处理 1 个账号"}),
+        ]
+    )
+    monkeypatch.setattr("requests.Session", lambda: session)
+
+    mailbox = OutlookEmailMailbox(
+        api_url="https://mail.example.test",
+        api_key="fake-api-key",
+        admin_password="fake-admin-password",
+        reserve_tag_names="占用中",
+    )
+
+    account = mailbox.get_email()
+
+    assert account.email == "fresh@outlook.com"
+    assert session.calls[4]["kwargs"]["json"] == {"account_ids": [2], "tag_id": 11, "action": "add"}
+
+
 def test_outlook_email_provider_definition_and_factory_are_wired():
     ProviderDefinitionsRepository().ensure_seeded()
 
@@ -254,6 +409,9 @@ def test_outlook_email_provider_definition_and_factory_are_wired():
 
     assert definition is not None
     assert definition.driver_type == "outlook_email_api"
+    field_keys = {field["key"] for field in definition.get_fields()}
+    assert "outlook_email_reserve_tag_names" in field_keys
+    assert "outlook_email_use_aliases_only" in field_keys
     assert isinstance(mailbox, OutlookEmailMailbox)
     assert mailbox.get_email().email == "fixed@outlook.com"
 

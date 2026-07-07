@@ -164,16 +164,16 @@ docker compose up -d
 git clone https://github.com/lxf746/any-auto-register.git
 cd any-auto-register/account_manager
 
-python3 -m venv .venv && source .venv/bin/activate
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
 cd frontend && npm install && npm run build && cd ..
 
 # 可选:浏览器模式需要
-python3 -m playwright install chromium
-python3 -m camoufox fetch
+python -m playwright install chromium
+python -m camoufox fetch
 
-python3 -m uvicorn main:app --port 8000
+python -m uvicorn main:app --port 8000
 ```
 
 浏览器访问 `http://localhost:8000`。前端开发模式见 [开发文档](#开发文档)。
@@ -205,7 +205,7 @@ python3 -m uvicorn main:app --port 8000
 |------|------|
 | YesCaptcha | 填写 Client Key,在 [yescaptcha.com](https://yescaptcha.com) 注册获取 |
 | 2Captcha | 填写 API Key,在 [2captcha.com](https://2captcha.com) 注册获取 |
-| 本地 Solver | Camoufox 本地解码,需先执行 `python3 -m camoufox fetch` |
+| 本地 Solver | Camoufox 本地解码,需先执行 `python -m camoufox fetch` |
 
 ### 代理池
 
@@ -409,7 +409,7 @@ class MyPlatformPlugin(ConfiguredPlatformPlugin):
 
 `[Solver] 启动超时` 表示本地 Turnstile Solver 在 30 秒内没有通过健康检查,主服务仍然会继续启动。常见原因是首次启动需要下载或初始化 Camoufox、当前环境缺少浏览器依赖,或 8889 端口被占用。
 
-1. 本地执行 `python3 -m camoufox fetch`,然后在"全局配置"页点击"重启 Solver"
+1. 本地执行 `python -m camoufox fetch`,然后在"全局配置"页点击"重启 Solver"
 2. 如不依赖本地 Solver,配置 YesCaptcha 或 2Captcha,注册任务中选择远程验证码
 3. Docker 环境建议使用预构建镜像;本地裸跑持续超时优先检查 8889 端口和 Camoufox 安装
 

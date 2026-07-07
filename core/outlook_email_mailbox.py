@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import re
+import threading
 import time
 from urllib.parse import urlparse
 from typing import Any
@@ -85,6 +86,7 @@ class OutlookEmailMailbox(BaseMailbox):
         account_sort_order: str = "",
         account_tag_ids: str = "",
         account_include_untagged: str | bool = "",
+        use_aliases_only: str | bool = "",
         email_folder: str = "",
         email_top: str | int = "",
         email_subject_contains: str = "",
@@ -92,6 +94,7 @@ class OutlookEmailMailbox(BaseMailbox):
         email_keyword: str = "",
         poll_interval: str | int = "",
         skip_tag_names: str | list[str] = "",
+        reserve_tag_names: str | list[str] = "",
         register_success_tag_names: str | list[str] = "",
         plus_success_tag_names: str | list[str] = "",
         proxy: str | None = None,
@@ -107,6 +110,7 @@ class OutlookEmailMailbox(BaseMailbox):
         self.account_sort_order = _text(account_sort_order).lower()
         self.account_tag_ids = _text(account_tag_ids)
         self.account_include_untagged = _truthy(account_include_untagged)
+        self.use_aliases_only = _truthy(use_aliases_only)
         self.email_folder = _text(email_folder).lower() or "all"
         self.email_top = _bounded_int(email_top, default=10, minimum=1, maximum=50)
         self.email_subject_contains = _text(email_subject_contains)
@@ -114,12 +118,15 @@ class OutlookEmailMailbox(BaseMailbox):
         self.email_keyword = _text(email_keyword)
         self.poll_interval = _bounded_int(poll_interval, default=4, minimum=1, maximum=30)
         self.skip_tag_names = _split_names(skip_tag_names)
+        self.reserve_tag_names = _split_names(reserve_tag_names)
         self.register_success_tag_names = _split_names(register_success_tag_names)
         self.plus_success_tag_names = _split_names(plus_success_tag_names)
         self.proxy = {"http": proxy, "https": proxy} if proxy else None
         self._session: requests.Session | None = None
         self._admin_session: requests.Session | None = None
         self._csrf_token: str = ""
+        self._alias_queue: list[dict[str, Any]] = []
+        self._alias_lock = threading.Lock()
 
         self._assert_ready()
 
@@ -137,6 +144,7 @@ class OutlookEmailMailbox(BaseMailbox):
             account_sort_order=config.get("outlook_email_account_sort_order", ""),
             account_tag_ids=config.get("outlook_email_account_tag_ids", ""),
             account_include_untagged=config.get("outlook_email_account_include_untagged", ""),
+            use_aliases_only=config.get("outlook_email_use_aliases_only", ""),
             email_folder=config.get("outlook_email_folder", ""),
             email_top=config.get("outlook_email_top", ""),
             email_subject_contains=config.get("outlook_email_subject_contains", ""),
@@ -144,6 +152,7 @@ class OutlookEmailMailbox(BaseMailbox):
             email_keyword=config.get("outlook_email_keyword", ""),
             poll_interval=config.get("outlook_email_poll_interval", ""),
             skip_tag_names=config.get("outlook_email_skip_tag_names", ""),
+            reserve_tag_names=config.get("outlook_email_reserve_tag_names", ""),
             register_success_tag_names=config.get("outlook_email_register_success_tag_names", ""),
             plus_success_tag_names=config.get("outlook_email_plus_success_tag_names", ""),
             proxy=config.get("proxy") or config.get("mailbox_proxy"),
@@ -300,6 +309,32 @@ class OutlookEmailMailbox(BaseMailbox):
         return _text(item.get("email") or item.get("address") or item.get("mail"))
 
     @staticmethod
+    def _account_aliases(item: dict[str, Any]) -> list[str]:
+        try:
+            alias_count = int(item.get("alias_count") or 0)
+        except (TypeError, ValueError):
+            alias_count = 0
+        if alias_count <= 0:
+            return []
+
+        aliases = item.get("aliases")
+        if not isinstance(aliases, list):
+            return []
+
+        result: list[str] = []
+        seen: set[str] = set()
+        for alias in aliases:
+            if isinstance(alias, dict):
+                email = _text(alias.get("email") or alias.get("address") or alias.get("mail"))
+            else:
+                email = _text(alias)
+            key = email.lower()
+            if email and key not in seen:
+                seen.add(key)
+                result.append(email)
+        return result
+
+    @staticmethod
     def _tag_names(item: dict[str, Any]) -> set[str]:
         tags = item.get("tags") if isinstance(item.get("tags"), list) else []
         result = set()
@@ -313,13 +348,17 @@ class OutlookEmailMailbox(BaseMailbox):
         return result
 
     def _has_skip_tag(self, item: dict[str, Any]) -> bool:
-        if not self.skip_tag_names:
+        excluded_tag_names = list(self.skip_tag_names) + list(self.reserve_tag_names)
+        if not excluded_tag_names:
             return False
         account_tags = self._tag_names(item)
-        return any(name.lower() in account_tags for name in self.skip_tag_names)
+        return any(name.lower() in account_tags for name in excluded_tag_names)
 
     def _is_usable_account(self, item: dict[str, Any]) -> bool:
-        if not OutlookEmailMailbox._account_email(item):
+        if self.use_aliases_only:
+            if not self._account_aliases(item):
+                return False
+        elif not OutlookEmailMailbox._account_email(item):
             return False
         if self._has_skip_tag(item):
             return False
@@ -340,6 +379,41 @@ class OutlookEmailMailbox(BaseMailbox):
             raise RuntimeError("outlookEmail 账号列表中没有可用邮箱")
         return usable[0]
 
+    def _expand_alias_candidates(self, accounts: list[dict[str, Any]], *, fallback: bool = False) -> list[dict[str, Any]]:
+        candidates: list[dict[str, Any]] = []
+        for item in accounts:
+            if fallback:
+                if self._has_skip_tag(item):
+                    continue
+                aliases = self._account_aliases(item)
+                if not aliases:
+                    continue
+            else:
+                if not self._is_usable_account(item):
+                    continue
+                aliases = self._account_aliases(item)
+
+            for alias in aliases:
+                candidate = dict(item)
+                candidate["_selected_alias"] = alias
+                candidates.append(candidate)
+        return candidates
+
+    def _refill_alias_queue(self) -> None:
+        accounts = self._list_accounts()
+        candidates = self._expand_alias_candidates(accounts)
+        if not candidates:
+            candidates = self._expand_alias_candidates(accounts, fallback=True)
+        if not candidates:
+            raise RuntimeError("outlookEmail 账号列表中没有可用别名邮箱")
+        self._alias_queue = candidates
+
+    def _select_alias_account(self) -> dict[str, Any]:
+        with self._alias_lock:
+            if not self._alias_queue:
+                self._refill_alias_queue()
+            return self._alias_queue.pop(0)
+
     def _build_account(self, *, email: str, account_id: str = "", source: str, raw: dict[str, Any] | None = None) -> MailboxAccount:
         metadata = {
             "email": email,
@@ -347,6 +421,12 @@ class OutlookEmailMailbox(BaseMailbox):
             "source": source,
         }
         raw = raw or {}
+        if source == "account_alias":
+            source_email = self._account_email(raw)
+            alias_email = _text(raw.get("_selected_alias")) or email
+            if source_email:
+                metadata["source_email"] = source_email
+            metadata["alias_email"] = alias_email
         for key in ("id", "group_id", "group_name", "status", "account_type", "provider", "last_refresh_status"):
             value = raw.get(key)
             if value not in (None, ""):
@@ -380,11 +460,22 @@ class OutlookEmailMailbox(BaseMailbox):
     def get_email(self) -> MailboxAccount:
         if self.fixed_email:
             self._assert_fixed_email_not_skipped()
-            return self._build_account(email=self.fixed_email, account_id=self.fixed_email, source="fixed")
+            account = self._build_account(email=self.fixed_email, account_id=self.fixed_email, source="fixed")
+            self.mark_reserved(account)
+            return account
+
+        if self.use_aliases_only:
+            item = self._select_alias_account()
+            email = _text(item.get("_selected_alias"))
+            account = self._build_account(email=email, account_id=_text(item.get("id")), source="account_alias", raw=item)
+            self.mark_reserved(account)
+            return account
 
         item = self._select_account()
         email = self._account_email(item)
-        return self._build_account(email=email, account_id=_text(item.get("id")), source="account_list", raw=item)
+        account = self._build_account(email=email, account_id=_text(item.get("id")), source="account_list", raw=item)
+        self.mark_reserved(account)
+        return account
 
     def _assert_fixed_email_not_skipped(self) -> None:
         if not self.skip_tag_names:
@@ -561,6 +652,13 @@ class OutlookEmailMailbox(BaseMailbox):
             email=account.email,
             account_id=account.account_id,
             tag_names=self.register_success_tag_names,
+        )
+
+    def mark_reserved(self, account: MailboxAccount) -> list[str]:
+        return self.add_tags_to_account(
+            email=account.email,
+            account_id=account.account_id,
+            tag_names=self.reserve_tag_names,
         )
 
     def mark_plus_success(self, account: MailboxAccount) -> list[str]:
