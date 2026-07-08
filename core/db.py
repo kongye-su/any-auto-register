@@ -472,9 +472,21 @@ def _cleanup_empty_provider_settings():
             config = item.get_config() or {}
             auth = item.get_auth() or {}
             metadata = item.get_metadata() or {}
-            if not config and not auth and not metadata:
-                session.delete(item)
-                removed += 1
+            if config or auth or metadata:
+                continue
+
+            definition = session.exec(
+                select(ProviderDefinitionModel)
+                .where(ProviderDefinitionModel.provider_type == item.provider_type)
+                .where(ProviderDefinitionModel.provider_key == item.provider_key)
+            ).first()
+            if definition:
+                fields = definition.get_fields() or []
+                if definition.category == "free" or not fields:
+                    continue
+
+            session.delete(item)
+            removed += 1
         if removed:
             session.commit()
 
