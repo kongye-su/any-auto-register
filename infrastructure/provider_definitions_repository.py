@@ -299,6 +299,10 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "auth_modes": [{"value": "bearer", "label": "Bearer Token"}],
         "fields": [
             {"key": "ddg_bearer", "label": "DDG Bearer Token", "secret": True, "category": "auth"},
+            {"key": "ddg_use_cfworker", "label": "使用 CF Worker 邮箱", "type": "toggle", "default_value": "false", "category": "connection", "hint": "开启后通过 CF Worker API 读取转发到该邮箱的验证码，而非 IMAP"},
+            {"key": "ddg_cfworker_api_url", "label": "CF Worker API 地址", "placeholder": "https://your-worker.example.com", "category": "connection"},
+            {"key": "ddg_cfworker_admin_token", "label": "CF Worker Admin Token", "secret": True, "category": "auth"},
+            {"key": "ddg_cfworker_email", "label": "CF Worker 邮箱地址", "placeholder": "forward@example.com", "category": "connection", "hint": "DDG 转发的落地邮箱，即 CF Worker 收件地址"},
             {"key": "ddg_imap_host", "label": "IMAP 服务器（可选）", "placeholder": "自动推断", "category": "connection"},
             {"key": "ddg_imap_user", "label": "IMAP 用户名（转发邮箱）", "placeholder": "your@gmail.com", "category": "auth"},
             {"key": "ddg_imap_pass", "label": "IMAP 密码", "secret": True, "category": "auth"},

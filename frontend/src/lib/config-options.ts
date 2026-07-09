@@ -12,6 +12,7 @@ export type ProviderField = {
   hint?: string
   type?: 'text' | 'select' | 'textarea' | 'toggle' | 'async-select'
   options?: Array<{ value: string; label: string }>
+  default_value?: string
   asyncUrl?: string
   asyncValueKey?: string
   asyncLabelKey?: string

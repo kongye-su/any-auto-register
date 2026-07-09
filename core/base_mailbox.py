@@ -185,6 +185,10 @@ def _create_ddg_email(extra: dict, proxy: str | None) -> 'BaseMailbox':
         imap_host=extra.get("ddg_imap_host", ""),
         imap_user=extra.get("ddg_imap_user", ""),
         imap_pass=extra.get("ddg_imap_pass", ""),
+        use_cfworker=extra.get("ddg_use_cfworker", "") == "true",
+        cfworker_api_url=extra.get("ddg_cfworker_api_url", ""),
+        cfworker_admin_token=extra.get("ddg_cfworker_admin_token", ""),
+        cfworker_email=extra.get("ddg_cfworker_email", ""),
         proxy=proxy,
     )
 
@@ -1858,7 +1862,9 @@ class DDGEmailMailbox(BaseMailbox):
     }
 
     def __init__(self, bearer: str = "", imap_host: str = "",
-                 imap_user: str = "", imap_pass: str = "", proxy: str = None):
+                 imap_user: str = "", imap_pass: str = "", proxy: str = None,
+                 use_cfworker: bool = False, cfworker_api_url: str = "",
+                 cfworker_admin_token: str = "", cfworker_email: str = ""):
         self.bearer = bearer
         self.imap_host = imap_host
         self.imap_user = imap_user
@@ -1869,6 +1875,25 @@ class DDGEmailMailbox(BaseMailbox):
         if not self.imap_host and self.imap_user and "@" in self.imap_user:
             domain = self.imap_user.split("@", 1)[1].lower()
             self.imap_host = self._IMAP_HOSTS.get(domain, f"imap.{domain}")
+
+        # CF Worker 模式：通过自建 Cloudflare Worker 读取转发到落地邮箱的验证码
+        # （DDG 别名邮件转发到 cfworker_email，再由 CF Worker API 取码，替代 IMAP）
+        self.use_cfworker = bool(use_cfworker)
+        self.cfworker_email = cfworker_email or ""
+        self._cfworker = None
+        if self.use_cfworker:
+            if not cfworker_api_url:
+                raise RuntimeError("DDG Email 已启用 CF Worker 邮箱，但未配置 CF Worker API 地址")
+            if not self.cfworker_email:
+                raise RuntimeError("DDG Email 已启用 CF Worker 邮箱，但未配置 CF Worker 邮箱地址")
+            self._cfworker = CFWorkerMailbox(
+                api_url=cfworker_api_url,
+                admin_token=cfworker_admin_token,
+                domain="",
+                fingerprint="",
+                proxy=proxy,
+            )
+            print(f"[DDG Email] CF Worker 模式已启用，落地邮箱: {self.cfworker_email or '(未配置)'}")
 
     def _headers(self) -> dict:
         return {
@@ -1908,7 +1933,12 @@ class DDGEmailMailbox(BaseMailbox):
         )
 
     def get_current_ids(self, account: MailboxAccount) -> set:
+        if self.use_cfworker and self._cfworker:
+            return self._cfworker.get_current_ids(self._cfworker_account())
         return set()
+
+    def _cfworker_account(self) -> MailboxAccount:
+        return MailboxAccount(email=self.cfworker_email, account_id="")
 
     def _imap_search_code(self, alias_email: str, timeout: int, code_pattern: str = None) -> str:
         import imaplib
@@ -2010,4 +2040,12 @@ class DDGEmailMailbox(BaseMailbox):
     def wait_for_code(self, account: MailboxAccount, keyword: str = "",
                       timeout: int = 120, before_ids: set = None,
                       code_pattern: str = None) -> str:
+        if self.use_cfworker and self._cfworker:
+            return self._cfworker.wait_for_code(
+                self._cfworker_account(),
+                keyword,
+                timeout,
+                before_ids,
+                code_pattern,
+            )
         return self._imap_search_code(account.email, timeout, code_pattern)
