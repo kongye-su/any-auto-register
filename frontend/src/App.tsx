@@ -260,7 +260,7 @@ function Shell({
     <div className="flex h-screen overflow-hidden bg-[var(--bg-base)]">
       <Sidebar theme={theme} toggleTheme={toggleTheme} collapsed={collapsed} setCollapsed={setCollapsed} />
       <main className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-6xl px-6 py-6 lg:px-8">
+        <div className="w-full px-6 py-6 lg:px-8">
           <UpdateBanner />
           <Routes>
             <Route path="/" element={<Dashboard />} />

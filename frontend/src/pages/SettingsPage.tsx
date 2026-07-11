@@ -385,7 +385,7 @@ export default function SettingsPage({
   }
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="w-full">
       <h1 className="mb-6 text-xl font-semibold text-[var(--text-primary)]">
         {titles[tab] || '设置'}
       </h1>
