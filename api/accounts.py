@@ -209,6 +209,23 @@ def export_accounts_any2api(body: BatchExportRequest):
     return _stream_artifact(artifact)
 
 
+@router.post("/export/grok-sso")
+def export_accounts_grok_sso(body: BatchExportRequest):
+    try:
+        artifact = exports_service.export_grok_sso(
+            AccountExportSelection(
+                platform="grok",
+                ids=body.ids,
+                select_all=body.select_all,
+                status_filter=body.status_filter or "",
+                search_filter=body.search_filter or "",
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _stream_artifact(artifact)
+
+
 @router.post("/import")
 def import_accounts(body: ImportRequest):
     return service.import_accounts(body.platform, body.lines)

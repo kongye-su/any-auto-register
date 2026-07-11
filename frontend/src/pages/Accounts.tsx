@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { getTaskStatusText, TASK_STATUS_VARIANTS } from '@/lib/tasks'
-import { RefreshCw, Copy, ExternalLink, Download, Upload, Plus, X, Mail, Trash2, Zap } from 'lucide-react'
+import { RefreshCw, Copy, ExternalLink, Download, Upload, Plus, X, Mail, Trash2, Zap, ChevronDown } from 'lucide-react'
 
 const STATUS_VARIANT: Record<string, any> = {
   registered: 'default', trial: 'success', subscribed: 'success',
@@ -1424,12 +1424,14 @@ function ExportMenu({
   statusFilter,
   searchFilter,
   selectedIds,
+  localCsvExport,
 }: {
   platform: string
   total: number
   statusFilter: string
   searchFilter: string
   selectedIds: number[]
+  localCsvExport?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState<string | null>(null)
@@ -1448,6 +1450,11 @@ function ExportMenu({
   const doExport = async (format: string) => {
     setLoading(format)
     try {
+      if (format === 'local-csv') {
+        localCsvExport?.()
+        setOpen(false)
+        return
+      }
       const { blob, filename } = await apiDownload(`/accounts/export/${format}`, {
         method: 'POST',
         body: JSON.stringify({
@@ -1467,26 +1474,54 @@ function ExportMenu({
     }
   }
 
-  const options = [
-    { key: 'json', label: '导出 JSON' },
-    { key: 'csv', label: '导出 CSV' },
-    { key: 'any2api', label: '导出 Any2Api' },
-    { key: 'sub2api', label: '导出 Sub2Api' },
-    { key: 'cpa', label: '导出 CPA' },
-    ...(platform === 'kiro' ? [{ key: 'kiro-go', label: '导出 Kiro-Go' }] : []),
-  ]
+  const options = platform === 'grok'
+    ? [
+        { key: 'any2api', label: '导出 Any2Api' },
+        { key: 'grok-sso', label: '导出 SSO' },
+      ]
+    : [
+        { key: 'json', label: '导出 JSON' },
+        { key: 'csv', label: '导出 CSV' },
+        { key: 'any2api', label: '导出 Any2Api' },
+        { key: 'sub2api', label: '导出 Sub2Api' },
+        { key: 'cpa', label: '导出 CPA' },
+        ...(platform === 'kiro' ? [{ key: 'kiro-go', label: '导出 Kiro-Go' }] : []),
+      ]
 
   return (
     <div className="relative" ref={menuRef}>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => setOpen(v => !v)}
-        disabled={total === 0 || !!loading}
-      >
-        <Download className="h-4 w-4 mr-1" />
-        {loading ? '导出中...' : hasSelection ? `导出已选(${selectedIds.length})` : '导出'}
-      </Button>
+      {platform === 'grok' ? (
+        <div className="inline-flex h-8 overflow-hidden rounded-md border border-[var(--border)] bg-transparent">
+          <button
+            type="button"
+            onClick={() => localCsvExport?.()}
+            disabled={total === 0 || !!loading}
+            className="inline-flex items-center gap-1.5 px-3 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            导出
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpen(v => !v)}
+            disabled={total === 0 || !!loading}
+            className="inline-flex w-8 items-center justify-center border-l border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-50"
+            aria-label="更多导出选项"
+          >
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setOpen(v => !v)}
+          disabled={total === 0 || !!loading}
+        >
+          <Download className="h-4 w-4 mr-1" />
+          {loading ? '导出中...' : hasSelection ? `导出已选(${selectedIds.length})` : '导出'}
+        </Button>
+      )}
       {open && (
         <div className="absolute right-0 top-10 z-20 min-w-[148px] rounded-lg border border-[var(--border)] bg-[var(--bg-card)] py-1 shadow-lg">
           <div className="px-3 py-1 text-[11px] text-[var(--text-muted)]">
@@ -1675,13 +1710,14 @@ export default function Accounts() {
               <Upload className="mr-1.5 h-3.5 w-3.5" />
               导入
             </Button>
-            {tab === 'chatgpt' ? (
+            {tab === 'chatgpt' || tab === 'grok' ? (
               <ExportMenu
                 platform={tab}
                 total={total}
                 statusFilter={filterStatus}
                 searchFilter={debouncedSearch}
                 selectedIds={[...selectedIds]}
+                localCsvExport={exportCsv}
               />
             ) : (
               <Button size="sm" variant="outline" onClick={exportCsv} disabled={accounts.length === 0} className="h-8 bg-transparent">

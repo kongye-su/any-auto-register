@@ -15,6 +15,7 @@ from infrastructure.accounts_repository import AccountsRepository
 
 
 CHATGPT_PLATFORM = "chatgpt"
+GROK_PLATFORM = "grok"
 DEFAULT_CHATGPT_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 
 
@@ -502,5 +503,21 @@ class AccountExportsService:
         return ExportArtifact(
             filename=_timestamp_name("any2api_admin", "json"),
             media_type="application/json",
+            content=content,
+        )
+
+    def export_grok_sso(self, selection: AccountExportSelection) -> ExportArtifact:
+        selection.platform = selection.platform or GROK_PLATFORM
+        if selection.platform != GROK_PLATFORM:
+            raise ValueError("Only Grok accounts can be exported as SSO")
+        items = self.repository.select_for_export(selection)
+        content = "\n".join(
+            sso
+            for item in items
+            if (sso := _credential_value(item, "sso"))
+        )
+        return ExportArtifact(
+            filename=_timestamp_name("grok_sso", "txt"),
+            media_type="text/plain",
             content=content,
         )

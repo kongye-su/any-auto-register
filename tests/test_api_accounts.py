@@ -124,6 +124,45 @@ def test_export_any2api_multi_platform(client):
     assert "any2api_admin" in resp.headers.get("content-disposition", "")
 
 
+def test_export_grok_sso_selected_accounts_without_header(client):
+    first = client.post(
+        "/api/accounts",
+        json={
+            "platform": "grok",
+            "email": "first@grok.test",
+            "password": "",
+            "credentials": {"sso": "sso_first", "sso_rw": "rw_first"},
+        },
+    ).json()["id"]
+    client.post(
+        "/api/accounts",
+        json={
+            "platform": "grok",
+            "email": "ignored@grok.test",
+            "password": "",
+            "credentials": {"sso": "sso_ignored"},
+        },
+    )
+    second = client.post(
+        "/api/accounts",
+        json={
+            "platform": "grok",
+            "email": "second@grok.test",
+            "password": "",
+            "credentials": {"sso": "sso_second"},
+        },
+    ).json()["id"]
+
+    resp = client.post(
+        "/api/accounts/export/grok-sso",
+        json={"platform": "grok", "ids": [first, second]},
+    )
+
+    assert resp.status_code == 200
+    assert resp.text == "sso_second\nsso_first"
+    assert "grok_sso" in resp.headers.get("content-disposition", "")
+
+
 def test_export_cpa_uses_standard_payload_schema():
     exp_timestamp = 1777166030
     expected_expired = datetime.fromtimestamp(
