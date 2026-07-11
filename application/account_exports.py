@@ -303,6 +303,13 @@ def _grok_export_payload(item: AccountRecord) -> dict:
     return payload
 
 
+def _platform_export_placeholder(platform: str) -> dict:
+    return {
+        "platform": platform,
+        "accounts": [],
+    }
+
+
 def _build_any2api_admin_config(items: list[AccountRecord]) -> dict:
     """Build an Any2API admin.json from a list of accounts (multi-platform)."""
     kiro_accounts = []
@@ -363,6 +370,44 @@ def _build_any2api_admin_config(items: list[AccountRecord]) -> dict:
 class AccountExportsService:
     def __init__(self, repository: AccountsRepository | None = None):
         self.repository = repository or AccountsRepository()
+
+    def _export_platform_placeholder(self, platform: str) -> ExportArtifact:
+        content = json.dumps(_platform_export_placeholder(platform), ensure_ascii=False, indent=2)
+        return ExportArtifact(
+            filename=_timestamp_name(f"{platform}_accounts", "json"),
+            media_type="application/json",
+            content=content,
+        )
+
+    def export_chatgpt(self, selection: AccountExportSelection) -> ExportArtifact:
+        return self._export_platform_placeholder(CHATGPT_PLATFORM)
+
+    def export_kiro(self, selection: AccountExportSelection) -> ExportArtifact:
+        return self._export_platform_placeholder("kiro")
+
+    def export_cursor(self, selection: AccountExportSelection) -> ExportArtifact:
+        return self._export_platform_placeholder("cursor")
+
+    def export_windsurf(self, selection: AccountExportSelection) -> ExportArtifact:
+        return self._export_platform_placeholder("windsurf")
+
+    def export_anything(self, selection: AccountExportSelection) -> ExportArtifact:
+        return self._export_platform_placeholder("anything")
+
+    def export_blink(self, selection: AccountExportSelection) -> ExportArtifact:
+        return self._export_platform_placeholder("blink")
+
+    def export_cerebras(self, selection: AccountExportSelection) -> ExportArtifact:
+        return self._export_platform_placeholder("cerebras")
+
+    def export_openblocklabs(self, selection: AccountExportSelection) -> ExportArtifact:
+        return self._export_platform_placeholder("openblocklabs")
+
+    def export_tavily(self, selection: AccountExportSelection) -> ExportArtifact:
+        return self._export_platform_placeholder("tavily")
+
+    def export_trae(self, selection: AccountExportSelection) -> ExportArtifact:
+        return self._export_platform_placeholder("trae")
 
     def export_chatgpt_json(self, selection: AccountExportSelection) -> ExportArtifact:
         items = self._load_chatgpt_items(selection)

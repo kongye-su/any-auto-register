@@ -126,12 +126,6 @@ function getPrimaryToken(acc: any) {
   return credential?.value || ''
 }
 
-function escapeCsvField(value: unknown) {
-  const text = value == null ? '' : String(value)
-  if (!/[",\n\r]/.test(text)) return text
-  return `"${text.replace(/"/g, '""')}"`
-}
-
 async function loadPlatformActions(platform: string, options?: { force?: boolean }) {
   const key = String(platform || '').trim()
   if (!key) return []
@@ -1424,14 +1418,12 @@ function ExportMenu({
   statusFilter,
   searchFilter,
   selectedIds,
-  localCsvExport,
 }: {
   platform: string
   total: number
   statusFilter: string
   searchFilter: string
   selectedIds: number[]
-  localCsvExport?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState<string | null>(null)
@@ -1450,11 +1442,6 @@ function ExportMenu({
   const doExport = async (format: string) => {
     setLoading(format)
     try {
-      if (format === 'local-csv') {
-        localCsvExport?.()
-        setOpen(false)
-        return
-      }
       const { blob, filename } = await apiDownload(`/accounts/export/${format}`, {
         method: 'POST',
         body: JSON.stringify({
@@ -1474,32 +1461,35 @@ function ExportMenu({
     }
   }
 
-  const options = platform === 'grok'
+  const options = platform === 'chatgpt'
     ? [
-        { key: 'any2api', label: '导出 Any2Api' },
-        { key: 'grok-sso', label: '导出 SSO' },
-      ]
-    : [
         { key: 'json', label: '导出 JSON' },
         { key: 'csv', label: '导出 CSV' },
         { key: 'any2api', label: '导出 Any2Api' },
         { key: 'sub2api', label: '导出 Sub2Api' },
         { key: 'cpa', label: '导出 CPA' },
-        ...(platform === 'kiro' ? [{ key: 'kiro-go', label: '导出 Kiro-Go' }] : []),
       ]
+    : platform === 'grok'
+      ? [
+          { key: 'any2api', label: '导出 Any2Api' },
+          { key: 'grok-sso', label: '导出 SSO' },
+        ]
+      : platform === 'kiro'
+        ? [{ key: 'kiro-go', label: '导出 Kiro-Go' }]
+        : []
 
   return (
     <div className="relative" ref={menuRef}>
-      {platform === 'grok' ? (
+      {options.length > 0 ? (
         <div className="inline-flex h-8 overflow-hidden rounded-md border border-[var(--border)] bg-transparent">
           <button
             type="button"
-            onClick={() => doExport('grok')}
+            onClick={() => doExport(platform)}
             disabled={total === 0 || !!loading}
             className="inline-flex items-center gap-1.5 px-3 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5" />
-            导出
+            {loading ? '导出中...' : hasSelection ? `导出已选(${selectedIds.length})` : '导出'}
           </button>
           <button
             type="button"
@@ -1515,7 +1505,7 @@ function ExportMenu({
         <Button
           variant="outline"
           size="sm"
-          onClick={() => setOpen(v => !v)}
+          onClick={() => doExport(platform)}
           disabled={total === 0 || !!loading}
         >
           <Download className="h-4 w-4 mr-1" />
@@ -1606,24 +1596,6 @@ export default function Accounts() {
     })
   }, [accounts])
 
-  
-  const exportCsv = () => {
-    const header = 'email,password,display_status,lifecycle_status,plan_state,validity_status,cashier_url,created_at'
-    const rowsSource = selectedIds.size > 0 ? accounts.filter(a => selectedIds.has(a.id)) : accounts
-    const rows = rowsSource.map(a => [
-      a.email,
-      a.password,
-      getDisplayStatus(a),
-      getLifecycleStatus(a),
-      getPlanState(a),
-      getValidityStatus(a),
-      getCashierUrl(a),
-      a.created_at,
-    ].map(escapeCsvField).join(','))
-    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv' })
-    triggerBrowserDownload(blob, `${tab}_accounts.csv`)
-  }
-
   const pageIds = accounts.map(acc => acc.id)
   const allSelectedOnPage = pageIds.length > 0 && pageIds.every(id => selectedIds.has(id))
   const selectedCount = selectedIds.size
@@ -1710,21 +1682,13 @@ export default function Accounts() {
               <Upload className="mr-1.5 h-3.5 w-3.5" />
               导入
             </Button>
-            {tab === 'chatgpt' || tab === 'grok' ? (
-              <ExportMenu
-                platform={tab}
-                total={total}
-                statusFilter={filterStatus}
-                searchFilter={debouncedSearch}
-                selectedIds={[...selectedIds]}
-                localCsvExport={exportCsv}
-              />
-            ) : (
-              <Button size="sm" variant="outline" onClick={exportCsv} disabled={accounts.length === 0} className="h-8 bg-transparent">
-                <Download className="mr-1.5 h-3.5 w-3.5" />
-                导出
-              </Button>
-            )}
+            <ExportMenu
+              platform={tab}
+              total={total}
+              statusFilter={filterStatus}
+              searchFilter={debouncedSearch}
+              selectedIds={[...selectedIds]}
+            />
             <Button size="sm" variant="outline" onClick={() => setShowAdd(true)} className="h-8 bg-transparent">
               <Plus className="mr-1.5 h-3.5 w-3.5" />
               手动新增

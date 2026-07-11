@@ -243,6 +243,176 @@ def export_accounts_grok(body: BatchExportRequest):
     return _stream_artifact(artifact)
 
 
+@router.post("/export/chatgpt")
+def export_accounts_chatgpt(body: BatchExportRequest):
+    try:
+        artifact = exports_service.export_chatgpt(
+            AccountExportSelection(
+                platform="chatgpt",
+                ids=body.ids,
+                select_all=body.select_all,
+                status_filter=body.status_filter or "",
+                search_filter=body.search_filter or "",
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _stream_artifact(artifact)
+
+
+@router.post("/export/kiro")
+def export_accounts_kiro(body: BatchExportRequest):
+    try:
+        artifact = exports_service.export_kiro(
+            AccountExportSelection(
+                platform="kiro",
+                ids=body.ids,
+                select_all=body.select_all,
+                status_filter=body.status_filter or "",
+                search_filter=body.search_filter or "",
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _stream_artifact(artifact)
+
+
+@router.post("/export/cursor")
+def export_accounts_cursor(body: BatchExportRequest):
+    try:
+        artifact = exports_service.export_cursor(
+            AccountExportSelection(
+                platform="cursor",
+                ids=body.ids,
+                select_all=body.select_all,
+                status_filter=body.status_filter or "",
+                search_filter=body.search_filter or "",
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _stream_artifact(artifact)
+
+
+@router.post("/export/windsurf")
+def export_accounts_windsurf(body: BatchExportRequest):
+    try:
+        artifact = exports_service.export_windsurf(
+            AccountExportSelection(
+                platform="windsurf",
+                ids=body.ids,
+                select_all=body.select_all,
+                status_filter=body.status_filter or "",
+                search_filter=body.search_filter or "",
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _stream_artifact(artifact)
+
+
+@router.post("/export/anything")
+def export_accounts_anything(body: BatchExportRequest):
+    try:
+        artifact = exports_service.export_anything(
+            AccountExportSelection(
+                platform="anything",
+                ids=body.ids,
+                select_all=body.select_all,
+                status_filter=body.status_filter or "",
+                search_filter=body.search_filter or "",
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _stream_artifact(artifact)
+
+
+@router.post("/export/blink")
+def export_accounts_blink(body: BatchExportRequest):
+    try:
+        artifact = exports_service.export_blink(
+            AccountExportSelection(
+                platform="blink",
+                ids=body.ids,
+                select_all=body.select_all,
+                status_filter=body.status_filter or "",
+                search_filter=body.search_filter or "",
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _stream_artifact(artifact)
+
+
+@router.post("/export/cerebras")
+def export_accounts_cerebras(body: BatchExportRequest):
+    try:
+        artifact = exports_service.export_cerebras(
+            AccountExportSelection(
+                platform="cerebras",
+                ids=body.ids,
+                select_all=body.select_all,
+                status_filter=body.status_filter or "",
+                search_filter=body.search_filter or "",
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _stream_artifact(artifact)
+
+
+@router.post("/export/openblocklabs")
+def export_accounts_openblocklabs(body: BatchExportRequest):
+    try:
+        artifact = exports_service.export_openblocklabs(
+            AccountExportSelection(
+                platform="openblocklabs",
+                ids=body.ids,
+                select_all=body.select_all,
+                status_filter=body.status_filter or "",
+                search_filter=body.search_filter or "",
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _stream_artifact(artifact)
+
+
+@router.post("/export/tavily")
+def export_accounts_tavily(body: BatchExportRequest):
+    try:
+        artifact = exports_service.export_tavily(
+            AccountExportSelection(
+                platform="tavily",
+                ids=body.ids,
+                select_all=body.select_all,
+                status_filter=body.status_filter or "",
+                search_filter=body.search_filter or "",
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _stream_artifact(artifact)
+
+
+@router.post("/export/trae")
+def export_accounts_trae(body: BatchExportRequest):
+    try:
+        artifact = exports_service.export_trae(
+            AccountExportSelection(
+                platform="trae",
+                ids=body.ids,
+                select_all=body.select_all,
+                status_filter=body.status_filter or "",
+                search_filter=body.search_filter or "",
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _stream_artifact(artifact)
+
+
 @router.post("/import")
 def import_accounts(body: ImportRequest):
     return service.import_accounts(body.platform, body.lines)
