@@ -11,13 +11,14 @@ class GrokPlatform(BasePlatform):
     name = "grok"
     display_name = "Grok"
     version = "1.0.0"
+    supported_executors = ["headless", "headed"]
+    supported_identity_modes = ["mailbox", "oauth_browser"]
+    supported_oauth_providers = ["google", "x"]
+    protocol_captcha_order = ("yescaptcha_api", "twocaptcha_api")
 
     def __init__(self, config: RegisterConfig = None, mailbox: BaseMailbox = None):
         super().__init__(config)
         self.mailbox = mailbox
-
-    def _prepare_registration_password(self, password: str | None) -> str | None:
-        return password or ""
 
     def _map_grok_result(self, result: dict, *, password: str = "") -> RegistrationResult:
         return RegistrationResult(
