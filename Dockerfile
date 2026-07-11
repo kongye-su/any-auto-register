@@ -11,13 +11,9 @@ FROM python:3.12-slim
 
 # 系统依赖：Chromium、Xvfb、x11vnc、noVNC
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    # 浏览器运行依赖
     chromium chromium-driver \
-    # 虚拟显示 + VNC
     xvfb x11vnc \
-    # noVNC 依赖
     novnc websockify \
-    # 其他
     curl ca-certificates fonts-liberation libnss3 libatk-bridge2.0-0 \
     libdrm2 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libxkbcommon0 \
     libasound2 libpango-1.0-0 libcairo2 libgtk-3-0 \
