@@ -91,7 +91,7 @@ export default function Proxies() {
         ))}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,330px)_minmax(0,1fr)]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,330px)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
         <Card className="bg-[var(--bg-pane)]/60">
           <div className="space-y-4">
             <div>
@@ -126,14 +126,21 @@ export default function Proxies() {
             代理列表
           </div>
         <div className="glass-table-wrap">
-        <table className="w-full min-w-[760px] text-sm">
+        <table className="w-full table-fixed text-sm">
+          <colgroup>
+            <col />
+            <col className="w-[64px]" />
+            <col className="w-[96px]" />
+            <col className="w-[76px]" />
+            <col className="w-[152px]" />
+          </colgroup>
           <thead>
             <tr className="border-b border-[var(--border)] text-[var(--text-muted)]">
               <th className="px-4 py-2.5 text-left">代理地址</th>
               <th className="px-4 py-2.5 text-left">地区</th>
               <th className="px-4 py-2.5 text-left">成功/失败</th>
               <th className="px-4 py-2.5 text-left">状态</th>
-              <th className="px-4 py-2.5 text-left">操作</th>
+              <th className="px-4 py-2.5 text-right">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -146,7 +153,9 @@ export default function Proxies() {
             )}
             {proxies.map(p => (
               <tr key={p.id} className="border-b border-[var(--border)]/40 hover:bg-[var(--bg-hover)]/70">
-                <td className="px-4 py-2.5 font-mono text-xs text-[var(--text-secondary)]">{p.url}</td>
+                <td className="min-w-0 px-4 py-2.5 font-mono text-xs text-[var(--text-secondary)]">
+                  <div className="truncate" title={p.url}>{p.url}</div>
+                </td>
                 <td className="px-4 py-2.5 text-[var(--text-muted)]">{p.region || '-'}</td>
                 <td className="px-4 py-2.5">
                   <span className="text-emerald-400">{p.success_count}</span>
@@ -159,7 +168,7 @@ export default function Proxies() {
                   </Badge>
                 </td>
                 <td className="px-4 py-2.5">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-end gap-2">
                     <button onClick={() => toggle(p.id)} className="table-action-btn">
                       {p.is_active ? <ToggleRight className="mr-1.5 h-4 w-4" /> : <ToggleLeft className="mr-1.5 h-4 w-4" />}
                       {p.is_active ? '停用' : '启用'}
