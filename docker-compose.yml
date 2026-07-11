@@ -1,6 +1,7 @@
 services:
   app:
-    build: .
+    container_name: any-auto-register
+    image: fengye39/any-auto-register:latest
     ports:
       - "8000:8000"   # FastAPI / Web UI
       - "6080:6080"   # noVNC (headed 浏览器预览)
