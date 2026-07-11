@@ -163,6 +163,60 @@ def test_export_grok_sso_selected_accounts_without_header(client):
     assert "grok_sso" in resp.headers.get("content-disposition", "")
 
 
+def test_export_grok_includes_registration_fields(client):
+    exported = client.post(
+        "/api/accounts",
+        json={
+            "platform": "grok",
+            "email": "export@grok.test",
+            "password": "secret-pass",
+            "overview": {
+                "legacy_extra": {
+                    "given_name": "Ada",
+                    "family_name": "Lovelace",
+                },
+            },
+            "credentials": {
+                "sso": "sso-token",
+                "sso_rw": "rw-token",
+            },
+        },
+    ).json()["id"]
+    client.post(
+        "/api/accounts",
+        json={
+            "platform": "chatgpt",
+            "email": "ignored@test.com",
+            "password": "ignored",
+        },
+    )
+
+    resp = client.post(
+        "/api/accounts/export/grok",
+        json={"ids": [exported]},
+    )
+
+    assert resp.status_code == 200
+    assert "grok_accounts" in resp.headers.get("content-disposition", "")
+    payload = resp.json()
+    assert len(payload) == 1
+    item = payload[0]
+    assert item["id"] == exported
+    assert item["platform"] == "grok"
+    assert item["email"] == "export@grok.test"
+    assert item["password"] == "secret-pass"
+    assert item["user_id"] == ""
+    assert item["status"] == "registered"
+    assert item["sso"] == "sso-token"
+    assert item["sso_rw"] == "rw-token"
+    assert item["given_name"] == "Ada"
+    assert item["family_name"] == "Lovelace"
+    assert item["overview"]["legacy_extra"] == {"given_name": "Ada", "family_name": "Lovelace"}
+    assert item["overview"]["platform"] == "grok"
+    assert item["provider_accounts"] == []
+    assert item["provider_resources"] == []
+
+
 def test_export_cpa_uses_standard_payload_schema():
     exp_timestamp = 1777166030
     expected_expired = datetime.fromtimestamp(

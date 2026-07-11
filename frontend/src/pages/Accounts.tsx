@@ -1494,7 +1494,7 @@ function ExportMenu({
         <div className="inline-flex h-8 overflow-hidden rounded-md border border-[var(--border)] bg-transparent">
           <button
             type="button"
-            onClick={() => localCsvExport?.()}
+            onClick={() => doExport('grok')}
             disabled={total === 0 || !!loading}
             className="inline-flex items-center gap-1.5 px-3 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-50"
           >

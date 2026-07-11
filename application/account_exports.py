@@ -271,6 +271,38 @@ def _make_any2api_grok_token(item: AccountRecord) -> dict:
     }
 
 
+def _grok_export_payload(item: AccountRecord) -> dict:
+    overview = dict(item.overview or {})
+    legacy_extra = overview.get("legacy_extra")
+    if not isinstance(legacy_extra, dict):
+        legacy_extra = {}
+
+    payload = {
+        "id": item.id,
+        "platform": item.platform,
+        "email": item.email,
+        "password": item.password,
+        "user_id": item.user_id,
+        "status": item.display_status,
+    }
+    for credential in item.credentials or []:
+        if credential.get("scope") != "platform":
+            continue
+        key = str(credential.get("key") or "").strip()
+        if not key or credential.get("value") in (None, ""):
+            continue
+        payload[key] = credential.get("value")
+    for key, value in legacy_extra.items():
+        if key and key not in payload and value not in (None, "", [], {}):
+            payload[str(key)] = value
+    payload["overview"] = overview
+    payload["provider_accounts"] = list(item.provider_accounts or [])
+    payload["provider_resources"] = list(item.provider_resources or [])
+    payload["created_at"] = _isoformat(item.created_at)
+    payload["updated_at"] = _isoformat(item.updated_at)
+    return payload
+
+
 def _build_any2api_admin_config(items: list[AccountRecord]) -> dict:
     """Build an Any2API admin.json from a list of accounts (multi-platform)."""
     kiro_accounts = []
@@ -519,5 +551,15 @@ class AccountExportsService:
         return ExportArtifact(
             filename=_timestamp_name("grok_sso", "txt"),
             media_type="text/plain",
+            content=content,
+        )
+
+    def export_grok(self, selection: AccountExportSelection) -> ExportArtifact:
+        selection.platform = GROK_PLATFORM
+        items = self.repository.select_for_export(selection)
+        content = json.dumps([_grok_export_payload(item) for item in items], ensure_ascii=False, indent=2)
+        return ExportArtifact(
+            filename=_timestamp_name("grok_accounts", "json"),
+            media_type="application/json",
             content=content,
         )
