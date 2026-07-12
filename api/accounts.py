@@ -8,12 +8,14 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from application.account_exports import AccountExportsService, ExportArtifact
+from application.account_imports import AccountImportService
 from application.accounts import AccountsService
 from domain.accounts import AccountCreateCommand, AccountExportSelection, AccountQuery, AccountUpdateCommand
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 service = AccountsService()
 exports_service = AccountExportsService()
+imports_service = AccountImportService()
 
 
 class AccountCreateRequest(BaseModel):
@@ -49,8 +51,8 @@ class AccountUpdateRequest(BaseModel):
 
 
 class ImportRequest(BaseModel):
-    platform: str
     lines: list[str]
+    platform: Optional[str] = None
 
 
 class BatchExportRequest(BaseModel):
@@ -416,6 +418,61 @@ def export_accounts_trae(body: BatchExportRequest):
 @router.post("/import")
 def import_accounts(body: ImportRequest):
     return service.import_accounts(body.platform, body.lines)
+
+
+@router.post("/import/chatgpt")
+def import_accounts_chatgpt(body: ImportRequest):
+    return imports_service.import_chatgpt(body.lines)
+
+
+@router.post("/import/kiro")
+def import_accounts_kiro(body: ImportRequest):
+    return imports_service.import_kiro(body.lines)
+
+
+@router.post("/import/cursor")
+def import_accounts_cursor(body: ImportRequest):
+    return imports_service.import_cursor(body.lines)
+
+
+@router.post("/import/windsurf")
+def import_accounts_windsurf(body: ImportRequest):
+    return imports_service.import_windsurf(body.lines)
+
+
+@router.post("/import/anything")
+def import_accounts_anything(body: ImportRequest):
+    return imports_service.import_anything(body.lines)
+
+
+@router.post("/import/blink")
+def import_accounts_blink(body: ImportRequest):
+    return imports_service.import_blink(body.lines)
+
+
+@router.post("/import/cerebras")
+def import_accounts_cerebras(body: ImportRequest):
+    return imports_service.import_cerebras(body.lines)
+
+
+@router.post("/import/openblocklabs")
+def import_accounts_openblocklabs(body: ImportRequest):
+    return imports_service.import_openblocklabs(body.lines)
+
+
+@router.post("/import/tavily")
+def import_accounts_tavily(body: ImportRequest):
+    return imports_service.import_tavily(body.lines)
+
+
+@router.post("/import/trae")
+def import_accounts_trae(body: ImportRequest):
+    return imports_service.import_trae(body.lines)
+
+
+@router.post("/import/grok")
+def import_accounts_grok(body: ImportRequest):
+    return imports_service.import_grok(body.lines)
 
 
 @router.get("/{account_id}")

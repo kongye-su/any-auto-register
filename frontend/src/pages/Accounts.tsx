@@ -1383,22 +1383,40 @@ function DetailModal({ acc, onClose, onSave }: { acc: any; onClose: () => void; 
 }
 
 // ── 导入弹框 ────────────────────────────────────────────────
-function ImportModal({ platform, onClose, onDone }: { platform: string; onClose: () => void; onDone: () => void }) {
+function ImportModal({ platform, platformLabel, onClose, onDone }: { platform: string; platformLabel?: string; onClose: () => void; onDone: () => void }) {
   const [text, setText] = useState('')
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<string | null>(null)
+  // Platform is fixed by the current account page route/tab, not chosen in this dialog.
+  const importPath = platform ? `/accounts/import/${platform}` : ''
   const submit = async () => {
+    if (!platform || !importPath) {
+      setResult('失败: 当前页面未绑定平台')
+      return
+    }
     setLoading(true)
     try {
       const lines = text.trim().split('\n').filter(Boolean)
-      const res = await apiFetch('/accounts/import', { method: 'POST', body: JSON.stringify({ platform, lines }) })
-      setResult(`导入成功 ${res.created} 个`); onDone()
-    } catch (e: any) { setResult(`失败: ${e.message}`) } finally { setLoading(false) }
+      const res = await apiFetch(importPath, {
+        method: 'POST',
+        body: JSON.stringify({ lines }),
+      })
+      if (res?.status === 'not_implemented') {
+        setResult(res.message || `${platformLabel || platform} 导入尚未实现`)
+        return
+      }
+      setResult(`导入成功 ${res.created} 个`)
+      onDone()
+    } catch (e: any) {
+      setResult(`失败: ${e.message}`)
+    } finally {
+      setLoading(false)
+    }
   }
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <div className="dialog-panel dialog-panel-sm p-6" onClick={e => e.stopPropagation()}>
-        <h2 className="text-base font-semibold text-[var(--text-primary)] mb-2">批量导入</h2>
+        <h2 className="text-base font-semibold text-[var(--text-primary)] mb-2">批量导入 · {platformLabel || platform}</h2>
         <p className="text-xs text-[var(--text-muted)] mb-3">每行格式: <code className="bg-[var(--bg-hover)] px-1 rounded">email password [cashier_url]</code></p>
         <textarea value={text} onChange={e => setText(e.target.value)} rows={8}
           className="control-surface control-surface-mono resize-none mb-3" />
@@ -1633,7 +1651,7 @@ export default function Accounts() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
       {detail && <DetailModal acc={detail} onClose={() => setDetail(null)} onSave={() => { setDetail(null); load() }} />}
-      {showImport && <ImportModal platform={tab} onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); load() }} />}
+      {showImport && <ImportModal platform={tab} platformLabel={platformLabel} onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); load() }} />}
       {showAdd && <AddModal platform={tab} onClose={() => setShowAdd(false)} onDone={() => { setShowAdd(false); load() }} />}
       {showRegister && <RegisterModal platform={tab} platformMeta={platformsMap[tab]} onClose={() => setShowRegister(false)} onDone={() => load()} />}
       {actionResult && <ActionResultModal title={actionResult.title} payload={actionResult.payload} onClose={() => setActionResult(null)} />}
