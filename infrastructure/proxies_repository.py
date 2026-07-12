@@ -59,6 +59,26 @@ class ProxiesRepository:
             session.commit()
             return True
 
+    def delete_all(self) -> int:
+        with Session(engine) as session:
+            models = session.exec(select(ProxyModel)).all()
+            deleted = len(models)
+            for model in models:
+                session.delete(model)
+            session.commit()
+            return deleted
+
+    def delete_invalid(self) -> int:
+        with Session(engine) as session:
+            models = session.exec(
+                select(ProxyModel).where(ProxyModel.success_count < ProxyModel.fail_count)
+            ).all()
+            deleted = len(models)
+            for model in models:
+                session.delete(model)
+            session.commit()
+            return deleted
+
     def toggle(self, proxy_id: int) -> bool | None:
         with Session(engine) as session:
             model = session.get(ProxyModel, proxy_id)

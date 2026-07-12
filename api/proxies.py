@@ -38,6 +38,16 @@ def bulk_create_proxies(body: ProxyBulkCreateRequest):
     return service.bulk_create_proxies(ProxyBulkCreateCommand(proxies=body.proxies, region=body.region))
 
 
+@router.delete("/invalid")
+def delete_invalid_proxies():
+    return service.delete_invalid_proxies()
+
+
+@router.delete("")
+def delete_all_proxies():
+    return service.delete_all_proxies()
+
+
 @router.delete("/{proxy_id}")
 def delete_proxy(proxy_id: int):
     result = service.delete_proxy(proxy_id)

@@ -1,6 +1,10 @@
 """Proxy management endpoint tests."""
 from __future__ import annotations
 
+from sqlmodel import Session, select
+
+from core.db import ProxyModel, engine
+
 
 def test_list_proxies_empty(client):
     resp = client.get("/api/proxies")
@@ -43,3 +47,46 @@ def test_bulk_add_proxies(client):
     assert resp.status_code == 200
     list_resp = client.get("/api/proxies")
     assert len(list_resp.json()) == 2
+
+
+def test_delete_all_proxies(client):
+    client.post("/api/proxies/bulk", json={
+        "proxies": ["http://1.1.1.1:8080", "http://2.2.2.2:8080"],
+    })
+
+    resp = client.delete("/api/proxies")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"deleted": 2}
+    assert client.get("/api/proxies").json() == []
+
+
+def test_delete_invalid_proxies_only_removes_success_count_less_than_fail_count(client):
+    client.post("/api/proxies/bulk", json={
+        "proxies": [
+            "http://bad.example:8080",
+            "http://good.example:8080",
+            "http://untested.example:8080",
+        ],
+    })
+    with Session(engine) as session:
+        bad = session.exec(select(ProxyModel).where(ProxyModel.url == "http://bad.example:8080")).one()
+        bad.success_count = 1
+        bad.fail_count = 3
+        good = session.exec(select(ProxyModel).where(ProxyModel.url == "http://good.example:8080")).one()
+        good.success_count = 3
+        good.fail_count = 1
+        untested = session.exec(select(ProxyModel).where(ProxyModel.url == "http://untested.example:8080")).one()
+        untested.success_count = 0
+        untested.fail_count = 0
+        session.add(bad)
+        session.add(good)
+        session.add(untested)
+        session.commit()
+
+    resp = client.delete("/api/proxies/invalid")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"deleted": 1}
+    remaining_urls = {item["url"] for item in client.get("/api/proxies").json()}
+    assert remaining_urls == {"http://good.example:8080", "http://untested.example:8080"}

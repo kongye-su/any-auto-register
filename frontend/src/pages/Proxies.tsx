@@ -5,8 +5,17 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Plus, Trash2, RefreshCw, ToggleLeft, ToggleRight, Globe2, ShieldCheck, CircleOff, Activity } from 'lucide-react'
 
+type ProxyItem = {
+  id: number
+  url: string
+  region?: string
+  success_count?: number
+  fail_count?: number
+  is_active?: boolean
+}
+
 export default function Proxies() {
-  const [proxies, setProxies] = useState<any[]>([])
+  const [proxies, setProxies] = useState<ProxyItem[]>([])
   const [newProxy, setNewProxy] = useState('')
   const [region, setRegion] = useState('')
   const [checking, setChecking] = useState(false)
@@ -46,14 +55,29 @@ export default function Proxies() {
   const check = async () => {
     setChecking(true)
     await apiFetch('/proxies/check', { method: 'POST' })
-    setTimeout(() => { load(); setChecking(false) }, 3000)
+    setTimeout(() => {
+      load()
+      setChecking(false)
+    }, 3000)
+  }
+
+  const deleteAll = async () => {
+    if (!window.confirm('确定删除全部代理条目吗？此操作不可恢复。')) return
+    await apiFetch('/proxies', { method: 'DELETE' })
+    load()
+  }
+
+  const deleteInvalid = async () => {
+    if (!window.confirm('确定删除成功次数小于失败次数的代理吗？')) return
+    await apiFetch('/proxies/invalid', { method: 'DELETE' })
+    load()
   }
 
   const activeCount = proxies.filter((item) => item.is_active).length
   const totalSuccess = proxies.reduce((sum, item) => sum + Number(item.success_count || 0), 0)
   const totalFail = proxies.reduce((sum, item) => sum + Number(item.fail_count || 0), 0)
   const metricCards = [
-    { label: '代理数', value: proxies.length, icon: Globe2, tone: 'text-[var(--accent)]' },
+    { label: '代理数量', value: proxies.length, icon: Globe2, tone: 'text-[var(--accent)]' },
     { label: '启用', value: activeCount, icon: ShieldCheck, tone: 'text-emerald-400' },
     { label: '成功次数', value: totalSuccess, icon: Activity, tone: 'text-[var(--accent)]' },
     { label: '失败次数', value: totalFail, icon: CircleOff, tone: 'text-red-400' },
@@ -64,14 +88,24 @@ export default function Proxies() {
       <Card className="overflow-hidden p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="text-sm font-semibold text-[var(--text-primary)]">代理</div>
+            <div className="text-sm font-semibold text-[var(--text-primary)]">代理资源</div>
             <Badge variant="default">总量 {proxies.length}</Badge>
             <Badge variant="secondary">活跃 {activeCount}</Badge>
           </div>
-          <Button variant="outline" size="sm" onClick={check} disabled={checking}>
-            <RefreshCw className={`h-4 w-4 mr-1.5 ${checking ? 'animate-spin' : ''}`} />
-            检测全部
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="destructive" size="sm" onClick={deleteAll}>
+              <Trash2 className="mr-1.5 h-4 w-4" />
+              删除全部
+            </Button>
+            <Button variant="destructive" size="sm" onClick={deleteInvalid}>
+              <Trash2 className="mr-1.5 h-4 w-4" />
+              删除失效代理
+            </Button>
+            <Button variant="outline" size="sm" onClick={check} disabled={checking}>
+              <RefreshCw className={`h-4 w-4 mr-1.5 ${checking ? 'animate-spin' : ''}`} />
+              检测全部
+            </Button>
+          </div>
         </div>
       </Card>
 
