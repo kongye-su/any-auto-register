@@ -1396,16 +1396,21 @@ function ImportModal({ platform, platformLabel, onClose, onDone }: { platform: s
     }
     setLoading(true)
     try {
-      const lines = text.trim().split('\n').filter(Boolean)
+      const trimmedText = text.trim()
       const res = await apiFetch(importPath, {
         method: 'POST',
-        body: JSON.stringify({ lines }),
+        body: JSON.stringify({ text: trimmedText }),
       })
       if (res?.status === 'not_implemented') {
         setResult(res.message || `${platformLabel || platform} 导入尚未实现`)
         return
       }
-      setResult(`导入成功 ${res.created} 个`)
+      if (res?.status === 'error') {
+        setResult(res.message || '导入失败')
+        return
+      }
+      const skipped = Number(res?.skipped || 0)
+      setResult(skipped > 0 ? `导入成功 ${res.created} 个，跳过 ${skipped} 个` : `导入成功 ${res.created} 个`)
       onDone()
     } catch (e: any) {
       setResult(`失败: ${e.message}`)
@@ -1417,7 +1422,13 @@ function ImportModal({ platform, platformLabel, onClose, onDone }: { platform: s
     <div className="dialog-backdrop" onClick={onClose}>
       <div className="dialog-panel dialog-panel-sm p-6" onClick={e => e.stopPropagation()}>
         <h2 className="text-base font-semibold text-[var(--text-primary)] mb-2">批量导入 · {platformLabel || platform}</h2>
-        <p className="text-xs text-[var(--text-muted)] mb-3">每行格式: <code className="bg-[var(--bg-hover)] px-1 rounded">email password [cashier_url]</code></p>
+        <p className="text-xs text-[var(--text-muted)] mb-3">
+          {platform === 'grok' ? (
+            <>粘贴 <code className="bg-[var(--bg-hover)] px-1 rounded">/export/grok</code> 导出的备份 JSON</>
+          ) : (
+            <>每行格式: <code className="bg-[var(--bg-hover)] px-1 rounded">email password [cashier_url]</code></>
+          )}
+        </p>
         <textarea value={text} onChange={e => setText(e.target.value)} rows={8}
           className="control-surface control-surface-mono resize-none mb-3" />
         {result && <p className="text-sm text-emerald-400 mb-3">{result}</p>}

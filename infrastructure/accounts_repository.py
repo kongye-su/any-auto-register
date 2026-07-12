@@ -108,6 +108,27 @@ class AccountsRepository:
             graphs = load_account_graphs(session, account_ids)
         return [_to_record(model, graphs.get(int(model.id or 0), {})) for model in models]
 
+    @staticmethod
+    def _identity_exists(session: Session, platform: str, email: str, password: str) -> bool:
+        return (
+            session.exec(
+                select(AccountModel.id)
+                .where(AccountModel.platform == platform)
+                .where(AccountModel.email == email)
+                .where(AccountModel.password == password)
+            ).first()
+            is not None
+        )
+
+    def has_account_identity(self, platform: str, email: str, password: str) -> bool:
+        platform = str(platform or "").strip()
+        email = str(email or "").strip()
+        password = str(password or "")
+        if not platform or not email:
+            return False
+        with Session(engine) as session:
+            return self._identity_exists(session, platform, email, password)
+
     def list(self, query: AccountQuery) -> tuple[int, list[AccountRecord]]:
         page = max(query.page, 1)
         page_size = max(query.page_size, 1)
@@ -243,13 +264,19 @@ class AccountsRepository:
 
     def import_lines(self, platform: str, lines: list[AccountImportLine]) -> int:
         created = 0
+        platform = str(platform or "").strip()
+        seen: set[tuple[str, str, str]] = set()
         with Session(engine) as session:
             for line in lines:
-                model = AccountModel(
-                    platform=platform,
-                    email=line.email,
-                    password=line.password,
-                )
+                email = str(line.email or "").strip()
+                password = str(line.password or "")
+                if not platform or not email:
+                    continue
+                identity = (platform, email, password)
+                if identity in seen or self._identity_exists(session, *identity):
+                    continue
+                seen.add(identity)
+                model = AccountModel(platform=platform, email=email, password=password)
                 session.add(model)
                 created += 1
             session.commit()

@@ -1,5 +1,6 @@
-"""Platform-specific account import tests."""
 from __future__ import annotations
+
+import json
 
 from application.account_imports import AccountImportService
 
@@ -19,16 +20,111 @@ PLATFORMS = [
 ]
 
 
+class FakeRepository:
+    def __init__(self, existing: set[tuple[str, str, str]] | None = None):
+        self.existing = set(existing or set())
+        self.created: list[tuple[str, str, str]] = []
+
+    def has_account_identity(self, platform: str, email: str, password: str) -> bool:
+        return (platform, email, password) in self.existing
+
+    def create(self, command):
+        identity = (command.platform, command.email, command.password)
+        self.created.append(identity)
+        self.existing.add(identity)
+        return command
+
+
+def _grok_payload(email: str, password: str, *, user_id: str = "") -> dict:
+    return {
+        "accounts": {
+            "platform": "grok",
+            "email": email,
+            "password": password,
+            "user_id": user_id,
+        },
+        "account_overviews": {
+            "lifecycle_status": "registered",
+            "display_status": "registered",
+            "summary_json": {"cashier_url": "", "region": "", "trial_end_time": 0},
+        },
+        "account_credentials": [],
+        "provider_accounts": [],
+        "provider_resources": [],
+    }
+
+
+def _grok_backup(*items: dict) -> str:
+    return json.dumps(
+        {
+            "schema_version": 1,
+            "export_type": "full_backup",
+            "platform": "grok",
+            "accounts": list(items),
+        },
+        ensure_ascii=False,
+    )
+
+
 def test_account_import_service_methods_match_platforms():
     service = AccountImportService()
     for platform in PLATFORMS:
         method = getattr(service, f"import_{platform}")
-        result = method(["user@example.com password", " ", ""])
+        result = method("user@example.com password")
         assert result["platform"] == platform
         assert result["created"] == 0
-        assert result["status"] == "not_implemented"
-        assert result["received_lines"] == 1
-        assert "not implemented" in result["message"]
+        if platform == "grok":
+            assert result["status"] == "ok"
+            assert result["received_items"] == 0
+            assert "no grok payload" in result["message"]
+        else:
+            assert result["status"] == "not_implemented"
+            assert result["received_lines"] == 1
+            assert "not implemented" in result["message"]
+
+
+def test_grok_import_skips_duplicate_identity_in_same_payload():
+    service = AccountImportService(repository=FakeRepository())
+    payload = _grok_backup(
+        _grok_payload("dup@example.com", "secret"),
+        _grok_payload("dup@example.com", "secret"),
+    )
+
+    result = service.import_grok(payload)
+
+    assert result["created"] == 1
+    assert result["skipped"] == 1
+    assert result["status"] == "ok"
+    assert result["received_items"] == 2
+    assert len(service.repository.created) == 1
+
+
+def test_grok_import_skips_existing_identity_before_create():
+    service = AccountImportService(repository=FakeRepository({("grok", "dup@example.com", "secret")}))
+    payload = _grok_backup(_grok_payload("dup@example.com", "secret"))
+
+    result = service.import_grok(payload)
+
+    assert result["created"] == 0
+    assert result["skipped"] == 1
+    assert result["status"] == "ok"
+    assert result["received_items"] == 1
+    assert service.repository.created == []
+
+
+def test_grok_import_allows_same_email_with_different_password():
+    service = AccountImportService(repository=FakeRepository())
+    payload = _grok_backup(
+        _grok_payload("same@example.com", "secret-1"),
+        _grok_payload("same@example.com", "secret-2"),
+    )
+
+    result = service.import_grok(payload)
+
+    assert result["created"] == 2
+    assert result["skipped"] == 0
+    assert result["status"] == "ok"
+    assert len(service.repository.created) == 2
 
 
 def test_platform_import_routes_registered():

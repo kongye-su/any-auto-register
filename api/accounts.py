@@ -51,8 +51,12 @@ class AccountUpdateRequest(BaseModel):
 
 
 class ImportRequest(BaseModel):
-    lines: list[str]
     platform: Optional[str] = None
+    lines: list[str] = Field(default_factory=list)
+
+
+class PlatformImportRequest(BaseModel):
+    text: str = ""
 
 
 class BatchExportRequest(BaseModel):
@@ -421,58 +425,58 @@ def import_accounts(body: ImportRequest):
 
 
 @router.post("/import/chatgpt")
-def import_accounts_chatgpt(body: ImportRequest):
-    return imports_service.import_chatgpt(body.lines)
+def import_accounts_chatgpt(body: PlatformImportRequest):
+    return imports_service.import_chatgpt(body.text)
 
 
 @router.post("/import/kiro")
-def import_accounts_kiro(body: ImportRequest):
-    return imports_service.import_kiro(body.lines)
+def import_accounts_kiro(body: PlatformImportRequest):
+    return imports_service.import_kiro(body.text)
 
 
 @router.post("/import/cursor")
-def import_accounts_cursor(body: ImportRequest):
-    return imports_service.import_cursor(body.lines)
+def import_accounts_cursor(body: PlatformImportRequest):
+    return imports_service.import_cursor(body.text)
 
 
 @router.post("/import/windsurf")
-def import_accounts_windsurf(body: ImportRequest):
-    return imports_service.import_windsurf(body.lines)
+def import_accounts_windsurf(body: PlatformImportRequest):
+    return imports_service.import_windsurf(body.text)
 
 
 @router.post("/import/anything")
-def import_accounts_anything(body: ImportRequest):
-    return imports_service.import_anything(body.lines)
+def import_accounts_anything(body: PlatformImportRequest):
+    return imports_service.import_anything(body.text)
 
 
 @router.post("/import/blink")
-def import_accounts_blink(body: ImportRequest):
-    return imports_service.import_blink(body.lines)
+def import_accounts_blink(body: PlatformImportRequest):
+    return imports_service.import_blink(body.text)
 
 
 @router.post("/import/cerebras")
-def import_accounts_cerebras(body: ImportRequest):
-    return imports_service.import_cerebras(body.lines)
+def import_accounts_cerebras(body: PlatformImportRequest):
+    return imports_service.import_cerebras(body.text)
 
 
 @router.post("/import/openblocklabs")
-def import_accounts_openblocklabs(body: ImportRequest):
-    return imports_service.import_openblocklabs(body.lines)
+def import_accounts_openblocklabs(body: PlatformImportRequest):
+    return imports_service.import_openblocklabs(body.text)
 
 
 @router.post("/import/tavily")
-def import_accounts_tavily(body: ImportRequest):
-    return imports_service.import_tavily(body.lines)
+def import_accounts_tavily(body: PlatformImportRequest):
+    return imports_service.import_tavily(body.text)
 
 
 @router.post("/import/trae")
-def import_accounts_trae(body: ImportRequest):
-    return imports_service.import_trae(body.lines)
+def import_accounts_trae(body: PlatformImportRequest):
+    return imports_service.import_trae(body.text)
 
 
 @router.post("/import/grok")
-def import_accounts_grok(body: ImportRequest):
-    return imports_service.import_grok(body.lines)
+def import_accounts_grok(body: PlatformImportRequest):
+    return imports_service.import_grok(body.text)
 
 
 @router.get("/{account_id}")

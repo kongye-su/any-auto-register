@@ -271,36 +271,86 @@ def _make_any2api_grok_token(item: AccountRecord) -> dict:
     }
 
 
-def _grok_export_payload(item: AccountRecord) -> dict:
-    overview = dict(item.overview or {})
-    legacy_extra = overview.get("legacy_extra")
-    if not isinstance(legacy_extra, dict):
-        legacy_extra = {}
+def _json_ready(value):
+    if isinstance(value, datetime):
+        return _isoformat(value)
+    return value
 
-    payload = {
-        "id": item.id,
-        "platform": item.platform,
-        "email": item.email,
-        "password": item.password,
-        "user_id": item.user_id,
-        "status": item.display_status,
+
+def _grok_export_payload(item: AccountRecord) -> dict:
+    """Export one Grok account as a 5-table full backup object.
+
+    Shape matches the tables:
+    accounts / account_overviews / account_credentials /
+    provider_accounts / provider_resources
+    """
+    overview = dict(item.overview or {})
+    checked_at = overview.get("checked_at")
+    return {
+        "accounts": {
+            "id": item.id,
+            "platform": item.platform,
+            "email": item.email,
+            "password": item.password,
+            "user_id": item.user_id,
+            "created_at": _isoformat(item.created_at),
+            "updated_at": _isoformat(item.updated_at),
+        },
+        "account_overviews": {
+            "account_id": item.id,
+            "lifecycle_status": item.lifecycle_status,
+            "validity_status": item.validity_status,
+            "plan_state": item.plan_state,
+            "plan_name": item.plan_name,
+            "display_status": item.display_status,
+            "remote_email": str(overview.get("remote_email") or ""),
+            "checked_at": _json_ready(checked_at),
+            "summary_json": overview,
+        },
+        "account_credentials": [
+            {
+                "id": credential.get("id"),
+                "account_id": item.id,
+                "scope": credential.get("scope") or "platform",
+                "provider_name": credential.get("provider_name") or item.platform,
+                "credential_type": credential.get("credential_type") or "",
+                "key": credential.get("key") or "",
+                "value": credential.get("value") or "",
+                "is_primary": bool(credential.get("is_primary")),
+                "source": credential.get("source") or "",
+                "metadata_json": dict(credential.get("metadata") or {}),
+            }
+            for credential in (item.credentials or [])
+            if str(credential.get("key") or "").strip()
+        ],
+        "provider_accounts": [
+            {
+                "id": provider_account.get("id"),
+                "account_id": item.id,
+                "provider_type": provider_account.get("provider_type") or "",
+                "provider_name": provider_account.get("provider_name") or "",
+                "login_identifier": provider_account.get("login_identifier") or "",
+                "display_name": provider_account.get("display_name") or "",
+                "credentials_json": dict(provider_account.get("credentials") or {}),
+                "metadata_json": dict(provider_account.get("metadata") or {}),
+            }
+            for provider_account in (item.provider_accounts or [])
+        ],
+        "provider_resources": [
+            {
+                "id": provider_resource.get("id"),
+                "account_id": item.id,
+                "provider_type": provider_resource.get("provider_type") or "",
+                "provider_name": provider_resource.get("provider_name") or "",
+                "resource_type": provider_resource.get("resource_type") or "",
+                "resource_identifier": provider_resource.get("resource_identifier") or "",
+                "handle": provider_resource.get("handle") or "",
+                "display_name": provider_resource.get("display_name") or "",
+                "metadata_json": dict(provider_resource.get("metadata") or {}),
+            }
+            for provider_resource in (item.provider_resources or [])
+        ],
     }
-    for credential in item.credentials or []:
-        if credential.get("scope") != "platform":
-            continue
-        key = str(credential.get("key") or "").strip()
-        if not key or credential.get("value") in (None, ""):
-            continue
-        payload[key] = credential.get("value")
-    for key, value in legacy_extra.items():
-        if key and key not in payload and value not in (None, "", [], {}):
-            payload[str(key)] = value
-    payload["overview"] = overview
-    payload["provider_accounts"] = list(item.provider_accounts or [])
-    payload["provider_resources"] = list(item.provider_resources or [])
-    payload["created_at"] = _isoformat(item.created_at)
-    payload["updated_at"] = _isoformat(item.updated_at)
-    return payload
 
 
 def _platform_export_placeholder(platform: str) -> dict:
@@ -602,9 +652,16 @@ class AccountExportsService:
     def export_grok(self, selection: AccountExportSelection) -> ExportArtifact:
         selection.platform = GROK_PLATFORM
         items = self.repository.select_for_export(selection)
-        content = json.dumps([_grok_export_payload(item) for item in items], ensure_ascii=False, indent=2)
+        payload = {
+            "schema_version": 1,
+            "export_type": "full_backup",
+            "platform": GROK_PLATFORM,
+            "exported_at": _isoformat(datetime.now(timezone.utc)),
+            "accounts": [_grok_export_payload(item) for item in items],
+        }
+        content = json.dumps(payload, ensure_ascii=False, indent=2)
         return ExportArtifact(
-            filename=_timestamp_name("grok_accounts", "json"),
+            filename=_timestamp_name("grok_accounts_backup", "json"),
             media_type="application/json",
             content=content,
         )

@@ -199,20 +199,23 @@ def test_export_grok_includes_registration_fields(client):
     assert resp.status_code == 200
     assert "grok_accounts" in resp.headers.get("content-disposition", "")
     payload = resp.json()
-    assert len(payload) == 1
-    item = payload[0]
-    assert item["id"] == exported
-    assert item["platform"] == "grok"
-    assert item["email"] == "export@grok.test"
-    assert item["password"] == "secret-pass"
-    assert item["user_id"] == ""
-    assert item["status"] == "registered"
-    assert item["sso"] == "sso-token"
-    assert item["sso_rw"] == "rw-token"
-    assert item["given_name"] == "Ada"
-    assert item["family_name"] == "Lovelace"
-    assert item["overview"]["legacy_extra"] == {"given_name": "Ada", "family_name": "Lovelace"}
-    assert item["overview"]["platform"] == "grok"
+    assert payload["schema_version"] == 1
+    assert payload["export_type"] == "full_backup"
+    assert payload["platform"] == "grok"
+    assert len(payload["accounts"]) == 1
+    item = payload["accounts"][0]
+    account = item["accounts"]
+    overview = item["account_overviews"]
+    credentials = {row["key"]: row for row in item["account_credentials"]}
+    assert account["id"] == exported
+    assert account["platform"] == "grok"
+    assert account["email"] == "export@grok.test"
+    assert account["password"] == "secret-pass"
+    assert account["user_id"] == ""
+    assert overview["lifecycle_status"] == "registered"
+    assert overview["summary_json"]["legacy_extra"] == {"given_name": "Ada", "family_name": "Lovelace"}
+    assert credentials["sso"]["value"] == "sso-token"
+    assert credentials["sso_rw"]["value"] == "rw-token"
     assert item["provider_accounts"] == []
     assert item["provider_resources"] == []
 
