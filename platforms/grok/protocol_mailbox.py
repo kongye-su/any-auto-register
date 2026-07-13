@@ -1,11 +1,189 @@
 """Grok 协议邮箱注册 worker。"""
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
+import secrets
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 from curl_cffi import requests as cffi_requests
 
 from platforms.grok.core import GrokRegister, _rand_name, _rand_password
+
+
+GROK_OAUTH_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828"
+GROK_OAUTH_ISSUER = "https://auth.x.ai"
+GROK_OAUTH_AUTHORIZE_URL = f"{GROK_OAUTH_ISSUER}/oauth2/authorize"
+GROK_OAUTH_TOKEN_URL = f"{GROK_OAUTH_ISSUER}/oauth2/token"
+GROK_OAUTH_REDIRECT_URI = "http://127.0.0.1:56121/callback"
+GROK_OAUTH_SCOPE = (
+    "openid profile email offline_access grok-cli:access api:access "
+    "conversations:read conversations:write"
+)
+GROK_OAUTH_REFERRER = "grok-build"
+GROK_OAUTH_VERSION = "0.2.93"
+GROK_OAUTH_NEXT_ACTION = "4005315a1d7e426de592990bb54bb37471f39dd6d2"
+GROK_BROWSER_UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
+)
+GROK_TOKEN_UA = f"grok-pager/{GROK_OAUTH_VERSION} grok-shell/{GROK_OAUTH_VERSION} (linux; x86_64)"
+
+
+def _base64url(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+def _new_auth_code_flow() -> dict[str, str]:
+    code_verifier = _base64url(secrets.token_bytes(32))
+    return {
+        "state": _base64url(secrets.token_bytes(16)),
+        "nonce": _base64url(secrets.token_bytes(16)),
+        "code_verifier": code_verifier,
+        "code_challenge": _base64url(hashlib.sha256(code_verifier.encode("ascii")).digest()),
+    }
+
+
+def _browser_headers() -> dict[str, str]:
+    return {
+        "User-Agent": GROK_BROWSER_UA,
+        "Sec-CH-UA": '"Not(A:Brand";v="99", "Google Chrome";v="133", "Chromium";v="133"',
+        "Sec-CH-UA-Mobile": "?0",
+        "Sec-CH-UA-Platform": '"Linux"',
+        "Accept-Language": "en-US,en;q=0.9",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7",
+        "Upgrade-Insecure-Requests": "1",
+        "Sec-Fetch-Site": "none",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Dest": "document",
+    }
+
+
+def _consent_headers(consent_url: str) -> dict[str, str]:
+    return {
+        "User-Agent": GROK_BROWSER_UA,
+        "Sec-CH-UA": '"Not(A:Brand";v="99", "Google Chrome";v="133", "Chromium";v="133"',
+        "Sec-CH-UA-Mobile": "?0",
+        "Sec-CH-UA-Platform": '"Linux"',
+        "Accept-Language": "en-US,en;q=0.9",
+        "Accept": "text/x-component",
+        "Content-Type": "text/plain;charset=UTF-8",
+        "Origin": "https://accounts.x.ai",
+        "Referer": consent_url,
+        "Sec-Fetch-Site": "same-origin",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Dest": "empty",
+        "Next-Action": GROK_OAUTH_NEXT_ACTION,
+    }
+
+
+def _token_headers() -> dict[str, str]:
+    return {
+        "User-Agent": GROK_TOKEN_UA,
+        "Accept": "*/*",
+        "X-Grok-Client-Version": GROK_OAUTH_VERSION,
+        "Content-Type": "application/x-www-form-urlencoded",
+    }
+
+
+def _consent_payload(flow: dict[str, str]) -> dict[str, str]:
+    return {
+        "action": "allow",
+        "clientId": GROK_OAUTH_CLIENT_ID,
+        "redirectUri": GROK_OAUTH_REDIRECT_URI,
+        "scope": GROK_OAUTH_SCOPE,
+        "state": flow["state"],
+        "codeChallenge": flow["code_challenge"],
+        "codeChallengeMethod": "S256",
+        "nonce": flow["nonce"],
+        "principalType": "User",
+        "principalId": "",
+        "referrer": GROK_OAUTH_REFERRER,
+    }
+
+
+def _require_success(response, stage: str) -> None:
+    status_code = int(response.status_code)
+    if not 200 <= status_code < 300:
+        raise RuntimeError(f"Grok OAuth {stage} HTTP {status_code}")
+
+
+def _parse_consent_code(body: str) -> str:
+    for line in str(body or "").splitlines():
+        json_start = line.find("{")
+        if json_start < 0:
+            continue
+        try:
+            payload = json.loads(line[json_start:])
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        if payload.get("success") is False:
+            detail = str(payload.get("error") or payload.get("action") or "unknown error")
+            raise RuntimeError(f"Grok OAuth consent 失败: {detail}")
+        code = str(payload.get("code") or "").strip()
+        if code:
+            return code
+    raise RuntimeError("Grok OAuth consent 响应缺少 code")
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _format_utc(value: datetime) -> str:
+    return value.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _jwt_exp(access_token: str) -> datetime | None:
+    parts = str(access_token or "").split(".")
+    if len(parts) < 2:
+        return None
+    try:
+        payload_part = parts[1] + "=" * (-len(parts[1]) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(payload_part).decode("utf-8"))
+        exp = float(payload.get("exp") or 0)
+        if exp <= 0:
+            return None
+        return datetime.fromtimestamp(exp, tz=timezone.utc)
+    except (TypeError, ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+
+
+def _normalize_expires_in(value) -> int:
+    try:
+        expires_in = int(value)
+    except (TypeError, ValueError):
+        expires_in = 0
+    return expires_in if expires_in > 0 else 21600
+
+
+def _token_metadata(payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise RuntimeError("Grok OAuth token 响应不是 JSON 对象")
+    access_token = str(payload.get("access_token") or "").strip()
+    refresh_token = str(payload.get("refresh_token") or "").strip()
+    if not access_token:
+        raise RuntimeError("Grok OAuth token 响应缺少 access_token")
+    if not refresh_token:
+        raise RuntimeError("Grok OAuth token 响应缺少 refresh_token")
+
+    now = _utc_now()
+    expires_in = _normalize_expires_in(payload.get("expires_in"))
+    expired = _jwt_exp(access_token) or (now + timedelta(seconds=expires_in))
+    return {
+        "auth_kind": "oauth",
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "id_token": str(payload.get("id_token") or "").strip(),
+        "token_type": str(payload.get("token_type") or "Bearer").strip() or "Bearer",
+        "expires_in": expires_in,
+        "expired": _format_utc(expired),
+        "last_refresh": _format_utc(now),
+    }
 
 
 class GrokProtocolOauthWorker:
@@ -24,7 +202,7 @@ class GrokProtocolOauthWorker:
         session = cffi_requests.Session(impersonate="chrome131")
         if self.proxy:
             session.proxies = {"http": self.proxy, "https": self.proxy}
-        session.headers.update({"user-agent": UA})
+        session.headers.update({"user-agent": GROK_BROWSER_UA})
         return session
 
     @staticmethod
@@ -52,7 +230,63 @@ class GrokProtocolOauthWorker:
         return self.run_with_session(session)
 
     def _authorize(self, session) -> dict:
-        raise NotImplementedError
+        flow = _new_auth_code_flow()
+        self.log("Grok OAuth: 发起授权")
+        authorize_response = session.get(
+            GROK_OAUTH_AUTHORIZE_URL,
+            params={
+                "response_type": "code",
+                "client_id": GROK_OAUTH_CLIENT_ID,
+                "redirect_uri": GROK_OAUTH_REDIRECT_URI,
+                "scope": GROK_OAUTH_SCOPE,
+                "code_challenge": flow["code_challenge"],
+                "code_challenge_method": "S256",
+                "state": flow["state"],
+                "nonce": flow["nonce"],
+                "referrer": GROK_OAUTH_REFERRER,
+            },
+            headers=_browser_headers(),
+            allow_redirects=True,
+            timeout=15,
+        )
+        _require_success(authorize_response, "authorize")
+        consent_url = str(authorize_response.url or "")
+        if "sign-in" in consent_url or "sign-up" in consent_url:
+            raise RuntimeError("Grok OAuth SSO Cookie 无效")
+        if "/oauth2/consent" not in consent_url:
+            raise RuntimeError(f"Grok OAuth 未进入 consent 页面: {consent_url}")
+
+        self.log("Grok OAuth: 确认授权")
+        consent_response = session.post(
+            consent_url,
+            data=json.dumps([_consent_payload(flow)], separators=(",", ":")),
+            headers=_consent_headers(consent_url),
+            timeout=15,
+        )
+        _require_success(consent_response, "consent")
+        code = _parse_consent_code(consent_response.text)
+
+        self.log("Grok OAuth: 交换 Token")
+        token_response = session.post(
+            GROK_OAUTH_TOKEN_URL,
+            data={
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": GROK_OAUTH_REDIRECT_URI,
+                "client_id": GROK_OAUTH_CLIENT_ID,
+                "code_verifier": flow["code_verifier"],
+            },
+            headers=_token_headers(),
+            timeout=15,
+        )
+        _require_success(token_response, "token")
+        try:
+            token_payload = token_response.json()
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("Grok OAuth token 响应不是有效 JSON") from exc
+        result = _token_metadata(token_payload)
+        self.log(f"Grok OAuth: 授权完成，有效期 {result['expired']}")
+        return result
 
 
 class GrokProtocolMailboxWorker:

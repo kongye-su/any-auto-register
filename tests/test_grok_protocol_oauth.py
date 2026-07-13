@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import base64
+import json
 import sys
 import types
+from datetime import datetime, timezone
 
 import pytest
 
@@ -16,6 +19,7 @@ if "curl_cffi" not in sys.modules:
     curl_cffi.requests = types.SimpleNamespace(Session=_SessionPlaceholder)
     sys.modules["curl_cffi"] = curl_cffi
 
+from platforms.grok import protocol_mailbox
 from platforms.grok.protocol_mailbox import GrokProtocolOauthWorker
 
 
@@ -37,12 +41,42 @@ class FakeCookies:
         self.values.append(FakeCookie(name, value))
 
 
+class FakeResponse:
+    def __init__(self, status_code: int, *, url: str = "", text: str = "", json_data=None):
+        self.status_code = status_code
+        self.url = url
+        self.text = text
+        self._json_data = json_data
+
+    def json(self):
+        return self._json_data
+
+
 class FakeSession:
-    def __init__(self, cookies=()):
+    def __init__(self, cookies=(), responses=()):
         self.cookies = FakeCookies(cookies)
         self.proxies = {}
         self.headers = {}
         self.calls = []
+        self.responses = list(responses)
+
+    def _request(self, method, url, **kwargs):
+        self.calls.append((method, url, kwargs))
+        return self.responses.pop(0)
+
+    def get(self, url, **kwargs):
+        return self._request("GET", url, **kwargs)
+
+    def post(self, url, **kwargs):
+        return self._request("POST", url, **kwargs)
+
+
+def jwt_with_payload(payload: dict) -> str:
+    def encode(value: dict) -> str:
+        raw = json.dumps(value, separators=(",", ":")).encode()
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+    return f"{encode({'alg': 'none'})}.{encode(payload)}.signature"
 
 
 def test_run_with_session_requires_both_sso_cookies():
@@ -68,3 +102,69 @@ def test_run_with_cookies_injects_both_cookies(monkeypatch):
         "sso": "read-token",
         "sso-rw": "write-token",
     }
+
+
+def test_run_with_session_completes_oauth_and_returns_metadata(monkeypatch):
+    now = datetime(2026, 7, 13, 6, 0, tzinfo=timezone.utc)
+    access_token = jwt_with_payload({"exp": now.timestamp() + 3600})
+    session = FakeSession(
+        (("sso", "read-token"), ("sso-rw", "write-token")),
+        responses=[
+            FakeResponse(
+                200,
+                url="https://auth.x.ai/oauth2/consent?request=1",
+                text="consent",
+            ),
+            FakeResponse(
+                200,
+                text='1:{"success":true,"action":"allow","code":"auth-code"}',
+            ),
+            FakeResponse(
+                200,
+                json_data={
+                    "access_token": access_token,
+                    "refresh_token": "refresh-token",
+                    "id_token": "id-token",
+                    "token_type": "Bearer",
+                    "expires_in": 7200,
+                },
+            ),
+        ],
+    )
+    worker = GrokProtocolOauthWorker(log_fn=lambda message: None)
+    monkeypatch.setattr(protocol_mailbox, "_utc_now", lambda: now, raising=False)
+
+    result = worker.run_with_session(session)
+
+    assert [call[0] for call in session.calls] == ["GET", "POST", "POST"]
+    assert session.calls[0][1] == "https://auth.x.ai/oauth2/authorize"
+    assert session.calls[1][2]["headers"]["Next-Action"] == protocol_mailbox.GROK_OAUTH_NEXT_ACTION
+    consent_payload = json.loads(session.calls[1][2]["data"])
+    assert consent_payload[0]["action"] == "allow"
+    assert session.calls[2][2]["data"]["code"] == "auth-code"
+    assert result == {
+        "auth_kind": "oauth",
+        "access_token": access_token,
+        "refresh_token": "refresh-token",
+        "id_token": "id-token",
+        "token_type": "Bearer",
+        "expires_in": 7200,
+        "expired": "2026-07-13T07:00:00Z",
+        "last_refresh": "2026-07-13T06:00:00Z",
+    }
+
+
+def test_token_metadata_falls_back_to_expires_in(monkeypatch):
+    now = datetime(2026, 7, 13, 6, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(protocol_mailbox, "_utc_now", lambda: now)
+
+    result = protocol_mailbox._token_metadata(
+        {
+            "access_token": "not-a-jwt",
+            "refresh_token": "refresh-token",
+            "expires_in": 120,
+        }
+    )
+
+    assert result["expired"] == "2026-07-13T06:02:00Z"
+    assert result["last_refresh"] == "2026-07-13T06:00:00Z"
