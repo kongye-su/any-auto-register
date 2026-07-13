@@ -11,6 +11,7 @@ from core.datetime_utils import ensure_utc_datetime, serialize_datetime
 from core.db import (
     AccountCredentialModel,
     AccountModel,
+    AccountOAuthCredentialModel,
     AccountOverviewModel,
     ProviderAccountModel,
     ProviderResourceModel,
@@ -1019,6 +1020,7 @@ def sync_all_account_graphs(session: Session) -> None:
 
 def purge_account_graph(session: Session, account_id: int) -> None:
     session.exec(delete(AccountCredentialModel).where(AccountCredentialModel.account_id == account_id))
+    session.exec(delete(AccountOAuthCredentialModel).where(AccountOAuthCredentialModel.account_id == account_id))
     session.exec(delete(ProviderResourceModel).where(ProviderResourceModel.account_id == account_id))
     session.exec(delete(ProviderAccountModel).where(ProviderAccountModel.account_id == account_id))
     session.exec(delete(AccountOverviewModel).where(AccountOverviewModel.account_id == account_id))

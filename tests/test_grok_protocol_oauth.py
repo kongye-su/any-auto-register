@@ -104,6 +104,37 @@ def test_run_with_cookies_injects_both_cookies(monkeypatch):
     }
 
 
+def test_refresh_with_token_uses_refresh_grant_and_allows_rotating_refresh_token(monkeypatch):
+    now = datetime(2026, 7, 13, 6, 0, tzinfo=timezone.utc)
+    session = FakeSession(
+        responses=[
+            FakeResponse(
+                200,
+                json_data={
+                    "access_token": jwt_with_payload({"exp": now.timestamp() + 3600}),
+                    "expires_in": 3600,
+                    "token_type": "Bearer",
+                },
+            )
+        ]
+    )
+    worker = GrokProtocolOauthWorker(log_fn=lambda message: None)
+    monkeypatch.setattr(worker, "_new_session", lambda: session)
+    monkeypatch.setattr(protocol_mailbox, "_utc_now", lambda: now)
+
+    result = worker.refresh_with_token("old-refresh-token")
+
+    assert session.calls[0][0] == "POST"
+    assert session.calls[0][1] == protocol_mailbox.GROK_OAUTH_TOKEN_URL
+    assert session.calls[0][2]["data"] == {
+        "grant_type": "refresh_token",
+        "refresh_token": "old-refresh-token",
+        "client_id": protocol_mailbox.GROK_OAUTH_CLIENT_ID,
+    }
+    assert result["refresh_token"] == ""
+    assert result["expired"] == "2026-07-13T07:00:00Z"
+
+
 def test_run_with_session_completes_oauth_and_returns_metadata(monkeypatch):
     now = datetime(2026, 7, 13, 6, 0, tzinfo=timezone.utc)
     access_token = jwt_with_payload({"exp": now.timestamp() + 3600})

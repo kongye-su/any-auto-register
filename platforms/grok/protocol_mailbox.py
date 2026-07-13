@@ -161,14 +161,14 @@ def _normalize_expires_in(value) -> int:
     return expires_in if expires_in > 0 else 21600
 
 
-def _token_metadata(payload: dict) -> dict:
+def _token_metadata(payload: dict, *, require_refresh_token: bool = True) -> dict:
     if not isinstance(payload, dict):
         raise RuntimeError("Grok OAuth token 响应不是 JSON 对象")
     access_token = str(payload.get("access_token") or "").strip()
     refresh_token = str(payload.get("refresh_token") or "").strip()
     if not access_token:
         raise RuntimeError("Grok OAuth token 响应缺少 access_token")
-    if not refresh_token:
+    if require_refresh_token and not refresh_token:
         raise RuntimeError("Grok OAuth token 响应缺少 refresh_token")
 
     now = _utc_now()
@@ -228,6 +228,32 @@ class GrokProtocolOauthWorker:
         for name, value in values.items():
             session.cookies.set(name, value, domain=".x.ai", path="/")
         return self.run_with_session(session)
+
+    def refresh_with_token(self, refresh_token: str) -> dict:
+        refresh_token = str(refresh_token or "").strip()
+        if not refresh_token:
+            raise RuntimeError("Grok OAuth 缺少 refresh_token")
+
+        self.log("Grok OAuth: 刷新 Token")
+        session = self._new_session()
+        response = session.post(
+            GROK_OAUTH_TOKEN_URL,
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "client_id": GROK_OAUTH_CLIENT_ID,
+            },
+            headers=_token_headers(),
+            timeout=15,
+        )
+        _require_success(response, "refresh")
+        try:
+            payload = response.json()
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("Grok OAuth refresh 响应不是有效 JSON") from exc
+        result = _token_metadata(payload, require_refresh_token=False)
+        self.log(f"Grok OAuth: 刷新完成，有效期 {result['expired']}")
+        return result
 
     def _authorize(self, session) -> dict:
         flow = _new_auth_code_flow()

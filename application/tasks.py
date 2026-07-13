@@ -21,12 +21,15 @@ from core.datetime_utils import format_local_clock, serialize_datetime
 from core.db import AccountModel, TaskEventModel, TaskLog, TaskModel, engine, save_account
 from core.platform_accounts import build_platform_account
 from core.registry import get
+from application.grok_oauth import GrokOAuthService
+from infrastructure.accounts_repository import AccountsRepository
 from infrastructure.platform_runtime import PlatformRuntime
 
 TASK_TYPE_REGISTER = "register"
 TASK_TYPE_ACCOUNT_CHECK = "account_check"
 TASK_TYPE_ACCOUNT_CHECK_ALL = "account_check_all"
 TASK_TYPE_PLATFORM_ACTION = "platform_action"
+TASK_TYPE_OAUTH = "oauth"
 
 TASK_STATUS_PENDING = "pending"
 TASK_STATUS_CLAIMED = "claimed"
@@ -119,6 +122,13 @@ def _task_result_seed(result: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def _task_account_keys(task_type: str, payload: dict[str, Any]) -> list[str]:
+    if task_type == TASK_TYPE_OAUTH:
+        account_ids = {
+            int(value)
+            for value in payload.get("account_ids", [])
+            if int(value or 0) > 0
+        }
+        return [f"account:{account_id}" for account_id in sorted(account_ids)]
     if task_type in {TASK_TYPE_ACCOUNT_CHECK, TASK_TYPE_PLATFORM_ACTION}:
         account_id = int(payload.get("account_id", 0) or 0)
         if account_id > 0:
@@ -237,6 +247,20 @@ def create_platform_action_task(payload: dict[str, Any]) -> dict[str, Any]:
         platform=str(payload.get("platform", "")),
         payload=payload,
         progress_total=1,
+    )
+
+
+def create_oauth_task(platform: str, account_ids: list[int], mode: str) -> dict[str, Any]:
+    platform = str(platform or "").strip()
+    normalized_ids = [int(account_id) for account_id in account_ids]
+    return create_task(
+        task_type=TASK_TYPE_OAUTH,
+        platform=platform,
+        payload={"platform": platform, "account_ids": normalized_ids, "mode": mode},
+        progress_total=len(normalized_ids),
+        result_seed={
+            "data": {"authorized": 0, "refreshed": 0, "skipped": 0, "failed": 0}
+        },
     )
 
 
@@ -660,6 +684,7 @@ def execute_task(task_id: str) -> None:
         TASK_TYPE_ACCOUNT_CHECK: _execute_account_check_task,
         TASK_TYPE_ACCOUNT_CHECK_ALL: _execute_account_check_all_task,
         TASK_TYPE_PLATFORM_ACTION: _execute_platform_action_task,
+        TASK_TYPE_OAUTH: _execute_oauth_task,
     }
     handler = handlers.get(task_type)
     if not handler:
@@ -1024,3 +1049,59 @@ def _execute_account_check_all_task(payload: dict[str, Any], logger: TaskLogger)
         logger.set_progress(completed, total)
     logger.set_result_data(results)
     logger.finish(TASK_STATUS_SUCCEEDED)
+
+
+def _execute_oauth_task(payload: dict[str, Any], logger: TaskLogger) -> None:
+    command_platform = str(payload.get("platform") or "").strip()
+    account_ids = [int(value) for value in payload.get("account_ids", [])]
+    mode = str(payload.get("mode") or "")
+    if mode not in {"authorize", "refresh"}:
+        logger.finish(TASK_STATUS_FAILED, error=f"Unsupported OAuth mode: {mode}")
+        return
+
+    results = {"authorized": 0, "refreshed": 0, "skipped": 0, "failed": 0}
+    total = len(account_ids)
+    logger.set_progress(0, total)
+    service_factory = {"grok": GrokOAuthService}.get(command_platform)
+    if service_factory is None:
+        logger.finish(TASK_STATUS_FAILED, error=f"Unsupported OAuth platform: {command_platform}")
+        return
+    repository = AccountsRepository()
+    service = service_factory()
+
+    for index, account_id in enumerate(account_ids, start=1):
+        if logger.is_cancel_requested():
+            logger.set_result_data(results)
+            logger.finish(TASK_STATUS_CANCELLED, error="OAuth task cancelled")
+            return
+        account = repository.get(account_id)
+        email = account.email if account else f"account {account_id}"
+        try:
+            if account is None or account.platform != command_platform:
+                raise ValueError(f"{command_platform} account does not exist")
+            outcome = service.process_account(account, mode=mode, log_fn=logger.log)
+            action = str(outcome.get("action") or "")
+            if action not in {"authorized", "refreshed", "skipped"}:
+                raise RuntimeError(f"Unknown Grok OAuth result: {action}")
+            results[action] += 1
+            logger.record_success()
+            logger.log(f"{email}: OAuth {action}")
+        except Exception as exc:
+            results["failed"] += 1
+            error = f"{email}: {exc}"
+            logger.record_error(error)
+            logger.log(error, level="error")
+        logger.set_progress(index, total)
+
+    logger.set_result_data(results)
+    logger.log(
+        "OAuth completed: "
+        f"authorized {results['authorized']}, refreshed {results['refreshed']}, "
+        f"skipped {results['skipped']}, failed {results['failed']}",
+        event_type="summary",
+    )
+    completed = results["authorized"] + results["refreshed"] + results["skipped"]
+    if results["failed"] and completed == 0:
+        logger.finish(TASK_STATUS_FAILED, error="All OAuth operations failed")
+    else:
+        logger.finish(TASK_STATUS_SUCCEEDED)

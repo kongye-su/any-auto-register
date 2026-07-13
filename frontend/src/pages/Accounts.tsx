@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { getTaskStatusText, TASK_STATUS_VARIANTS } from '@/lib/tasks'
-import { RefreshCw, Copy, ExternalLink, Download, Upload, Plus, X, Mail, Trash2, Zap, ChevronDown } from 'lucide-react'
+import { RefreshCw, Copy, ExternalLink, Download, Upload, Plus, X, Mail, Trash2, Zap, ChevronDown, KeyRound } from 'lucide-react'
 
 const STATUS_VARIANT: Record<string, any> = {
   registered: 'default', trial: 'success', subscribed: 'success',
@@ -1561,6 +1561,85 @@ function ExportMenu({
   )
 }
 
+function GrokOAuthMenu({
+  total,
+  selectedIds,
+  disabled = false,
+  onTask,
+}: {
+  total: number
+  selectedIds: number[]
+  disabled?: boolean
+  onTask: (task: any, mode: 'authorize' | 'refresh') => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState<'authorize' | 'refresh' | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const hasSelection = selectedIds.length > 0
+
+  useEffect(() => {
+    if (!open) return
+    const handler = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [open])
+
+  const run = async (mode: 'authorize' | 'refresh') => {
+    setLoading(mode)
+    try {
+      const task = await apiFetch('/oauth/grok', {
+        method: 'POST',
+        body: JSON.stringify({ ids: hasSelection ? selectedIds : [], mode }),
+      })
+      if (!task?.task_id) throw new Error('OAuth 任务创建失败')
+      setOpen(false)
+      onTask(task, mode)
+    } catch (error: any) {
+      window.alert(error?.message || 'OAuth 认证失败')
+    } finally {
+      setLoading(null)
+    }
+  }
+
+  return (
+    <div className="relative" ref={menuRef}>
+      <div className="inline-flex h-8 overflow-hidden rounded-md border border-[var(--border)] bg-transparent">
+        <button
+          type="button"
+          onClick={() => run('authorize')}
+          disabled={disabled || total === 0 || !!loading}
+          className="inline-flex items-center gap-1.5 px-3 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-50"
+        >
+          <KeyRound className="h-3.5 w-3.5" />
+          {loading ? '认证中...' : hasSelection ? `OAuth认证(${selectedIds.length})` : 'OAuth认证'}
+        </button>
+        <button
+          type="button"
+          onClick={() => setOpen(value => !value)}
+          disabled={disabled || total === 0 || !!loading}
+          className="inline-flex w-8 items-center justify-center border-l border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-50"
+          aria-label="更多 OAuth 选项"
+        >
+          <ChevronDown className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      {open && (
+        <div className="absolute right-0 top-10 z-20 min-w-[148px] rounded-lg border border-[var(--border)] bg-[var(--bg-card)] py-1 shadow-lg">
+          <button
+            type="button"
+            onClick={() => run('refresh')}
+            className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            刷新 OAuth
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ── Main ────────────────────────────────────────────────────
 export default function Accounts() {
   const { platform } = useParams<{ platform: string }>()
@@ -1584,6 +1663,7 @@ export default function Accounts() {
   const [batchRefreshing, setBatchRefreshing] = useState(false)
   const [batchTask, setBatchTask] = useState<{ taskId: string; title: string } | null>(null)
   const [batchTaskStatus, setBatchTaskStatus] = useState<string | null>(null)
+  const [oauthRunning, setOauthRunning] = useState(false)
 
   useEffect(() => {
     getPlatforms().then((list: any[]) => {
@@ -1675,11 +1755,13 @@ export default function Accounts() {
             setBatchTask(null)
             setBatchTaskStatus(null)
             setBatchRefreshing(false)
+            setOauthRunning(false)
             load()
           }}
           onDone={(status) => {
             setBatchTaskStatus(status)
             setBatchRefreshing(false)
+            setOauthRunning(false)
             load()
           }}
         />
@@ -1722,6 +1804,21 @@ export default function Accounts() {
               <Plus className="mr-1.5 h-3.5 w-3.5" />
               手动新增
             </Button>
+            {tab === 'grok' && (
+              <GrokOAuthMenu
+                total={total}
+                selectedIds={[...selectedIds]}
+                disabled={oauthRunning || !!batchTask}
+                onTask={(task, mode) => {
+                  setOauthRunning(true)
+                  setBatchTask({
+                    taskId: task.task_id,
+                    title: mode === 'refresh' ? '刷新 Grok OAuth' : 'Grok OAuth认证',
+                  })
+                  setBatchTaskStatus(null)
+                }}
+              />
+            )}
           </div>
         </div>
         

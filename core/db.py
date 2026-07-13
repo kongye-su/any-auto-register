@@ -79,6 +79,23 @@ class AccountCredentialModel(SQLModel, table=True):
         self.metadata_json = json.dumps(data or {}, ensure_ascii=False)
 
 
+class AccountOAuthCredentialModel(SQLModel, table=True):
+    __tablename__ = "account_oauth_credentials"
+    __table_args__ = (
+        UniqueConstraint("account_id", "platform", name="uq_account_oauth_credentials_account_platform"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    account_id: int = Field(index=True, foreign_key="accounts.id")
+    platform: str = Field(index=True)
+    access_token: str = ""
+    refresh_token: str = ""
+    expires_at: Optional[datetime] = Field(default=None, index=True)
+    last_refresh_at: Optional[datetime] = Field(default=None)
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
+
+
 class ProviderAccountModel(SQLModel, table=True):
     __tablename__ = "provider_accounts"
 
