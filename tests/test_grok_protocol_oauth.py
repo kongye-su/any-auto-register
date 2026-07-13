@@ -168,3 +168,74 @@ def test_token_metadata_falls_back_to_expires_in(monkeypatch):
 
     assert result["expired"] == "2026-07-13T06:02:00Z"
     assert result["last_refresh"] == "2026-07-13T06:00:00Z"
+
+
+def test_run_with_cookies_rejects_blank_values():
+    worker = GrokProtocolOauthWorker(log_fn=lambda message: None)
+
+    with pytest.raises(RuntimeError, match="sso-rw"):
+        worker.run_with_cookies(sso="read-token", sso_rw=" ")
+
+
+@pytest.mark.parametrize(
+    ("responses", "message"),
+    [
+        ([FakeResponse(401, url="https://auth.x.ai/oauth2/authorize")], "authorize HTTP 401"),
+        ([FakeResponse(200, url="https://accounts.x.ai/sign-in")], "SSO Cookie 无效"),
+        ([FakeResponse(200, url="https://auth.x.ai/unexpected")], "未进入 consent"),
+        (
+            [
+                FakeResponse(200, url="https://auth.x.ai/oauth2/consent"),
+                FakeResponse(200, text="no code"),
+            ],
+            "缺少 code",
+        ),
+    ],
+)
+def test_oauth_rejects_invalid_responses(responses, message):
+    session = FakeSession((("sso", "read"), ("sso-rw", "write")), responses=responses)
+    worker = GrokProtocolOauthWorker(log_fn=lambda value: None)
+
+    with pytest.raises(RuntimeError, match=message):
+        worker.run_with_session(session)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"refresh_token": "refresh-token"},
+        {"access_token": "access-token"},
+    ],
+)
+def test_token_metadata_requires_access_and_refresh_tokens(payload):
+    with pytest.raises(RuntimeError, match="token 响应缺少"):
+        protocol_mailbox._token_metadata(payload)
+
+
+def test_success_logs_do_not_contain_credentials(monkeypatch):
+    now = datetime(2026, 7, 13, 6, 0, tzinfo=timezone.utc)
+    access_token = jwt_with_payload({"exp": now.timestamp() + 3600})
+    session = FakeSession(
+        (("sso", "read-token"), ("sso-rw", "write-token")),
+        responses=[
+            FakeResponse(200, url="https://auth.x.ai/oauth2/consent"),
+            FakeResponse(200, text='1:{"success":true,"code":"auth-code"}'),
+            FakeResponse(
+                200,
+                json_data={
+                    "access_token": access_token,
+                    "refresh_token": "refresh-token",
+                    "expires_in": 3600,
+                },
+            ),
+        ],
+    )
+    messages = []
+    worker = GrokProtocolOauthWorker(log_fn=messages.append)
+    monkeypatch.setattr(protocol_mailbox, "_utc_now", lambda: now)
+
+    worker.run_with_session(session)
+
+    combined = "\n".join(messages)
+    for secret in ("read-token", "write-token", "auth-code", "refresh-token", access_token):
+        assert secret not in combined
