@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from application.account_exports import AccountExportsService
 from core.account_graph import patch_account_graph
 from core.db import AccountModel, engine
-from domain.accounts import AccountCreateCommand, AccountExportSelection
+from domain.accounts import AccountCreateCommand, AccountExportSelection, AccountQuery
 from infrastructure.account_oauth_repository import AccountOAuthRepository
 from infrastructure.accounts_repository import AccountsRepository
 from sqlmodel import Session
@@ -100,6 +100,68 @@ def test_list_accounts_after_create(client):
     data = resp.json()
     assert data["total"] == 1
     assert data["items"][0]["email"] == "test@example.com"
+
+
+def test_list_accounts_respects_page_size_for_large_platform(client):
+    for index in range(105):
+        _create_account(
+            client,
+            platform="grok",
+            email=f"grok-{index:03d}@example.com",
+            password=f"pass-{index}",
+        )
+    for index in range(3):
+        _create_account(
+            client,
+            platform="cursor",
+            email=f"cursor-{index:03d}@example.com",
+            password=f"pass-{index}",
+        )
+
+    first_page = client.get(
+        "/api/accounts",
+        params={"platform": "grok", "page": 1, "page_size": 100},
+    )
+    first_data = first_page.json()
+    second_page = client.get(
+        "/api/accounts",
+        params={"platform": "grok", "page": 2, "page_size": 100},
+    )
+    second_data = second_page.json()
+
+    assert first_page.status_code == 200
+    assert first_data["total"] == 105
+    assert len(first_data["items"]) == 100
+    assert {item["platform"] for item in first_data["items"]} == {"grok"}
+    assert second_page.status_code == 200
+    assert second_data["total"] == 105
+    assert len(second_data["items"]) == 5
+    assert {item["platform"] for item in second_data["items"]} == {"grok"}
+
+
+def test_accounts_repository_loads_only_requested_page_models(client, monkeypatch):
+    for index in range(105):
+        _create_account(
+            client,
+            platform="grok",
+            email=f"paged-{index:03d}@example.com",
+            password=f"pass-{index}",
+        )
+
+    loaded_model_counts: list[int] = []
+    original_load_records = AccountsRepository._load_records
+
+    def capture_loaded_models(session, models):
+        loaded_model_counts.append(len(models))
+        return original_load_records(session, models)
+
+    monkeypatch.setattr(AccountsRepository, "_load_records", staticmethod(capture_loaded_models))
+
+    total, items = AccountsRepository().list(AccountQuery(platform="grok", page=1, page_size=100))
+
+    assert total == 105
+    assert len(items) == 100
+    assert loaded_model_counts == [100]
 
 
 def test_get_account_by_id(client):

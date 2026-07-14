@@ -4,7 +4,7 @@ import csv
 import io
 from datetime import datetime, timezone
 
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from core.datetime_utils import ensure_utc_datetime, serialize_datetime
 from core.account_display import build_account_display_summary
@@ -125,13 +125,24 @@ class AccountsRepository:
     def list(self, query: AccountQuery) -> tuple[int, list[AccountRecord]]:
         page = max(query.page, 1)
         page_size = max(query.page_size, 1)
+        start = (page - 1) * page_size
         with Session(engine) as session:
             statement = select(AccountModel)
+            total_statement = select(func.count()).select_from(AccountModel)
             if query.platform:
                 statement = statement.where(AccountModel.platform == query.platform)
+                total_statement = total_statement.where(AccountModel.platform == query.platform)
             if query.email:
                 statement = statement.where(AccountModel.email.contains(query.email))
+                total_statement = total_statement.where(AccountModel.email.contains(query.email))
             statement = statement.order_by(AccountModel.created_at.desc(), AccountModel.id.desc())
+
+            has_graph_filters = bool(query.lifecycle_status or query.validity_status or query.plan)
+            if not has_graph_filters:
+                total = int(session.exec(total_statement).one() or 0)
+                models = session.exec(statement.offset(start).limit(page_size)).all()
+                return total, self._load_records(session, models)
+
             models = session.exec(statement).all()
             records = self._load_records(session, models)
             if query.lifecycle_status:
@@ -141,7 +152,6 @@ class AccountsRepository:
             if query.plan:
                 records = [item for item in records if item.plan == query.plan]
         total = len(records)
-        start = (page - 1) * page_size
         end = start + page_size
         return total, records[start:end]
 

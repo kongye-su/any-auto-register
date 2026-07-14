@@ -5,13 +5,14 @@ import { getConfig, getConfigOptions, getPlatforms } from '@/lib/app-data'
 import type { ConfigOptionsResponse } from '@/lib/config-options'
 import { getCaptchaStrategyLabel } from '@/lib/config-options'
 import { apiDownload, apiFetch, triggerBrowserDownload } from '@/lib/utils'
+import { ACCOUNT_PAGE_SIZE, ACCOUNT_PAGE_SIZE_OPTIONS, buildAccountListParams, clampAccountPage, getAccountPageCount } from '@/lib/account-list'
 import { buildExecutorOptions, buildRegistrationOptions, hasReusableOAuthBrowser, pickOAuthExecutor } from '@/lib/registration'
 import { TaskLogPanel } from '@/components/tasks/TaskLogPanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { getTaskStatusText, TASK_STATUS_VARIANTS } from '@/lib/tasks'
-import { RefreshCw, Copy, ExternalLink, Download, Upload, Plus, X, Mail, Trash2, Zap, ChevronDown, KeyRound } from 'lucide-react'
+import { RefreshCw, Copy, ExternalLink, Download, Upload, Plus, X, Mail, Trash2, Zap, ChevronDown, ChevronLeft, ChevronRight, KeyRound } from 'lucide-react'
 
 const STATUS_VARIANT: Record<string, any> = {
   registered: 'default', trial: 'success', subscribed: 'success',
@@ -53,29 +54,6 @@ function getPlan(acc: any) {
 
 function getValidityStatus(acc: any) {
   return getDisplaySummary(acc)?.status?.validity || acc?.validity_status || acc?.overview?.validity_status || 'unknown'
-}
-
-function getCompactStatusMeta(acc: any) {
-  const summary = getDisplaySummary(acc)
-  const primaryMetrics = Array.isArray(summary?.primary_metrics) ? summary.primary_metrics : []
-  if (primaryMetrics.length > 0) {
-    return primaryMetrics.slice(0, 2).map((item: any) => {
-      const sub = item?.sub ? ` · ${item.sub}` : ''
-      return `${item?.label || ''}:${item?.value || '-'}${sub}`
-    }).join(' / ')
-  }
-  const overview = getAccountOverview(acc)
-  const parts = [
-    `生命周期:${getLifecycleStatus(acc)}`,
-    `套餐:${getPlan(acc)}`,
-    `有效:${getValidityStatus(acc)}`,
-  ]
-  const remainingCredits = overview?.remaining_credits
-  const usageTotal = overview?.usage_total
-  if (remainingCredits || usageTotal) {
-    parts.push(`额度:${remainingCredits || '-'} / 已用:${usageTotal || '-'}`)
-  }
-  return parts.join(' / ')
 }
 
 function StatusPill({ label, value }: { label: string; value: string }) {
@@ -1642,6 +1620,8 @@ export default function Accounts() {
 
   const [accounts, setAccounts] = useState<any[]>([])
   const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState<number>(ACCOUNT_PAGE_SIZE)
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -1689,6 +1669,7 @@ export default function Accounts() {
   }, [search])
 
   useEffect(() => {
+    setPage(1)
     setSelectedIds(new Set())
   }, [tab, lifecycleStatusFilter, validityStatusFilter, planFilter, debouncedSearch])
 
@@ -1698,28 +1679,38 @@ export default function Accounts() {
     lifecycle = lifecycleStatusFilter,
     validity = validityStatusFilter,
     selectedPlan = planFilter,
+    currentPage = page,
+    currentPageSize = pageSize,
   ) => {
     const requestId = ++loadRequestId.current
     setLoading(true)
     try {
-      const params = new URLSearchParams({ platform: p, page: '1', page_size: '100' })
-      if (s) params.set('email', s)
-      if (lifecycle) params.set('lifecycle_status', lifecycle)
-      if (validity) params.set('validity_status', validity)
-      if (selectedPlan) params.set('plan', selectedPlan)
+      const params = buildAccountListParams({
+        platform: p,
+        page: currentPage,
+        pageSize: currentPageSize,
+        email: s,
+        lifecycleStatus: lifecycle,
+        validityStatus: validity,
+        plan: selectedPlan,
+      })
       const data = await apiFetch(`/accounts?${params}`)
       if (requestId === loadRequestId.current) {
-        setAccounts(data.items)
-        setTotal(data.total)
+        const nextItems = Array.isArray(data.items) ? data.items : []
+        const nextTotal = Number(data.total || 0)
+        setAccounts(nextItems)
+        setTotal(nextTotal)
+        const normalizedPage = clampAccountPage(currentPage, nextTotal, currentPageSize)
+        if (normalizedPage !== currentPage) setPage(normalizedPage)
       }
     } finally {
       if (requestId === loadRequestId.current) setLoading(false)
     }
-  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter])
+  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize])
 
   useEffect(() => {
-    load(tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter)
-  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, load])
+    load(tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize)
+  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, load])
 
   useEffect(() => {
     setSelectedIds(prev => {
@@ -1731,6 +1722,9 @@ export default function Accounts() {
   const pageIds = accounts.map(acc => acc.id)
   const allSelectedOnPage = pageIds.length > 0 && pageIds.every(id => selectedIds.has(id))
   const selectedCount = selectedIds.size
+  const pageCount = getAccountPageCount(total, pageSize)
+  const pageStart = total === 0 || accounts.length === 0 ? 0 : (page - 1) * pageSize + 1
+  const pageEnd = total === 0 || accounts.length === 0 ? 0 : Math.min(total, (page - 1) * pageSize + accounts.length)
 
   const toggleOne = (id: number) => {
     setSelectedIds(prev => {
@@ -1802,6 +1796,7 @@ export default function Accounts() {
             <div className="h-4 w-[1px] bg-[var(--border)]"></div>
             <div className="flex items-center gap-1.5 text-xs">
               <span className="text-[var(--text-muted)]">共 {total} 个</span>
+              {total > pageSize && <span className="text-[var(--text-muted)]">第 {page}/{pageCount} 页</span>}
               {visibleTrial > 0 && <span className="flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-500 ring-1 ring-inset ring-emerald-500/20">试用 {visibleTrial}</span>}
               {visibleSubscribed > 0 && <span className="flex items-center rounded-full bg-blue-500/10 px-2 py-0.5 font-medium text-blue-500 ring-1 ring-inset ring-blue-500/20">订阅 {visibleSubscribed}</span>}
               {linkedCashier > 0 && <span className="flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 font-medium text-amber-500 ring-1 ring-inset ring-amber-500/20">链接 {linkedCashier}</span>}
@@ -1965,7 +1960,7 @@ export default function Accounts() {
             <col className="w-[12%]" />
             <col className="w-[12%]" />
           </colgroup>
-          <thead className="sticky top-0 z-10  bg-[var(--bg-pane)]/80">
+          <thead className="sticky top-0 z-10 bg-[var(--bg-pane)]">
             <tr className="border-b border-[var(--border)] text-xs uppercase tracking-wider font-medium text-[var(--text-muted)]">
               <th className="w-10 px-3 py-2 text-left">
                 <input
@@ -2056,7 +2051,7 @@ export default function Accounts() {
                       <StatusPill label="有效性" value={getValidityStatus(acc)} />
                       <StatusPill label="套餐" value={getPlan(acc)} />
                     </div>
-                    {primaryMetrics.length > 0 ? (
+                    {primaryMetrics.length > 0 && (
                       <div className="flex max-w-full flex-col gap-1">
                         {primaryMetrics.slice(0, 2).map((metric: any) => (
                           <div key={metric.key || metric.label} className="flex items-center gap-1.5">
@@ -2067,13 +2062,6 @@ export default function Accounts() {
                             </span>
                           </div>
                         ))}
-                      </div>
-                    ) : (
-                      <div
-                        className="truncate text-xs text-[var(--text-muted)]"
-                        title={getCompactStatusMeta(acc)}
-                      >
-                        {getCompactStatusMeta(acc)}
                       </div>
                     )}
                   </div>
@@ -2110,6 +2098,49 @@ export default function Accounts() {
             ))}
           </tbody>
         </table>
+          </div>
+          <div className="flex shrink-0 flex-col gap-2 border-t border-[var(--border)] bg-[var(--bg-pane)]/30 px-4 py-2.5 text-xs text-[var(--text-muted)] sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              显示 {pageStart}-{pageEnd} / {total}
+            </span>
+            <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+              <select
+                aria-label="每页账号数"
+                value={pageSize}
+                onChange={event => {
+                  setPageSize(Number(event.target.value))
+                  setPage(1)
+                }}
+                className="h-7 max-w-full rounded-md border border-[var(--border)] bg-transparent px-2 text-xs text-[var(--text-secondary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
+              >
+                {ACCOUNT_PAGE_SIZE_OPTIONS.map(option => (
+                  <option key={option} value={option}>{option} 条/页</option>
+                ))}
+              </select>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 w-7 p-0"
+                disabled={loading || page <= 1}
+                title="上一页"
+                onClick={() => setPage(value => Math.max(1, value - 1))}
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </Button>
+              <span className="min-w-16 text-center font-medium text-[var(--text-secondary)]">
+                {page} / {pageCount}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 w-7 p-0"
+                disabled={loading || page >= pageCount}
+                title="下一页"
+                onClick={() => setPage(value => Math.min(pageCount, value + 1))}
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
           </div>
         </div>
       </Card>
