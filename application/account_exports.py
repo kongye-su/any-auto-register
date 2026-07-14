@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from core.datetime_utils import serialize_datetime
 from domain.accounts import AccountExportSelection, AccountRecord
+from infrastructure.account_oauth_repository import AccountOAuthRepository
 from infrastructure.accounts_repository import AccountsRepository
 
 
@@ -279,11 +280,11 @@ def _json_ready(value):
     return value
 
 
-def _grok_export_payload(item: AccountRecord) -> dict:
-    """Export one Grok account as a 5-table full backup object.
+def _grok_export_payload(item: AccountRecord, oauth_credentials: list | None = None) -> dict:
+    """Export one Grok account as a 6-table full backup object.
 
     Shape matches the tables:
-    accounts / account_overviews / account_credentials /
+    accounts / account_overviews / account_credentials / account_oauth_credentials /
     provider_accounts / provider_resources
     """
     overview = dict(item.overview or {})
@@ -322,6 +323,20 @@ def _grok_export_payload(item: AccountRecord) -> dict:
             }
             for credential in (item.credentials or [])
             if str(credential.get("key") or "").strip()
+        ],
+        "account_oauth_credentials": [
+            {
+                "id": credential.id,
+                "account_id": item.id,
+                "platform": credential.platform,
+                "access_token": credential.access_token,
+                "refresh_token": credential.refresh_token,
+                "expires_at": _isoformat(credential.expires_at),
+                "last_refresh_at": _isoformat(credential.last_refresh_at),
+                "created_at": _isoformat(credential.created_at),
+                "updated_at": _isoformat(credential.updated_at),
+            }
+            for credential in (oauth_credentials or [])
         ],
         "provider_accounts": [
             {
@@ -418,8 +433,13 @@ def _build_any2api_admin_config(items: list[AccountRecord]) -> dict:
 
 
 class AccountExportsService:
-    def __init__(self, repository: AccountsRepository | None = None):
+    def __init__(
+        self,
+        repository: AccountsRepository | None = None,
+        oauth_repository: AccountOAuthRepository | None = None,
+    ):
         self.repository = repository or AccountsRepository()
+        self.oauth_repository = oauth_repository or AccountOAuthRepository()
 
     def _export_platform_placeholder(self, platform: str) -> ExportArtifact:
         content = json.dumps(_platform_export_placeholder(platform), ensure_ascii=False, indent=2)
@@ -658,12 +678,18 @@ class AccountExportsService:
     def export_grok(self, selection: AccountExportSelection) -> ExportArtifact:
         selection.platform = GROK_PLATFORM
         items = self.repository.select_for_export(selection)
+        oauth_by_account: dict[int, list] = {}
+        for credential in self.oauth_repository.list_for_account_ids([item.id for item in items]):
+            oauth_by_account.setdefault(int(credential.account_id), []).append(credential)
         payload = {
-            "schema_version": 1,
+            "schema_version": 2,
             "export_type": "full_backup",
             "platform": GROK_PLATFORM,
             "exported_at": _isoformat(datetime.now(timezone.utc)),
-            "accounts": [_grok_export_payload(item) for item in items],
+            "accounts": [
+                _grok_export_payload(item, oauth_by_account.get(item.id, []))
+                for item in items
+            ],
         }
         content = json.dumps(payload, ensure_ascii=False, indent=2)
         return ExportArtifact(

@@ -9,6 +9,7 @@ from application.account_exports import AccountExportsService
 from core.account_graph import patch_account_graph
 from core.db import AccountModel, engine
 from domain.accounts import AccountCreateCommand, AccountExportSelection
+from infrastructure.account_oauth_repository import AccountOAuthRepository
 from infrastructure.accounts_repository import AccountsRepository
 from sqlmodel import Session
 
@@ -303,6 +304,16 @@ def test_export_grok_includes_registration_fields(client):
             },
         },
     ).json()["id"]
+    expires_at = datetime(2026, 7, 14, 12, 30, tzinfo=timezone.utc)
+    last_refresh_at = datetime(2026, 7, 14, 11, 45, tzinfo=timezone.utc)
+    AccountOAuthRepository().save(
+        account_id=exported,
+        platform="grok",
+        access_token="oauth-access",
+        refresh_token="oauth-refresh",
+        expires_at=expires_at,
+        last_refresh_at=last_refresh_at,
+    )
     client.post(
         "/api/accounts",
         json={
@@ -320,7 +331,7 @@ def test_export_grok_includes_registration_fields(client):
     assert resp.status_code == 200
     assert "grok_accounts" in resp.headers.get("content-disposition", "")
     payload = resp.json()
-    assert payload["schema_version"] == 1
+    assert payload["schema_version"] == 2
     assert payload["export_type"] == "full_backup"
     assert payload["platform"] == "grok"
     assert len(payload["accounts"]) == 1
@@ -328,6 +339,7 @@ def test_export_grok_includes_registration_fields(client):
     account = item["accounts"]
     overview = item["account_overviews"]
     credentials = {row["key"]: row for row in item["account_credentials"]}
+    oauth_credentials = item["account_oauth_credentials"]
     assert account["id"] == exported
     assert account["platform"] == "grok"
     assert account["email"] == "export@grok.test"
@@ -341,6 +353,15 @@ def test_export_grok_includes_registration_fields(client):
     assert overview["summary_json"]["legacy_extra"] == {"given_name": "Ada", "family_name": "Lovelace"}
     assert credentials["sso"]["value"] == "sso-token"
     assert credentials["sso_rw"]["value"] == "rw-token"
+    assert len(oauth_credentials) == 1
+    assert oauth_credentials[0]["account_id"] == exported
+    assert oauth_credentials[0]["platform"] == "grok"
+    assert oauth_credentials[0]["access_token"] == "oauth-access"
+    assert oauth_credentials[0]["refresh_token"] == "oauth-refresh"
+    assert oauth_credentials[0]["expires_at"] == "2026-07-14T12:30:00Z"
+    assert oauth_credentials[0]["last_refresh_at"] == "2026-07-14T11:45:00Z"
+    assert oauth_credentials[0]["created_at"]
+    assert oauth_credentials[0]["updated_at"]
     assert item["provider_accounts"] == []
     assert item["provider_resources"] == []
 

@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 
 from application.account_imports import AccountImportService
+from core.datetime_utils import ensure_utc_datetime
+from core.db import AccountModel, engine
+from infrastructure.account_oauth_repository import AccountOAuthRepository
+from sqlmodel import Session, select
 
 
 PLATFORMS = [
@@ -57,10 +62,10 @@ def _grok_payload(email: str, password: str, *, user_id: str = "") -> dict:
     }
 
 
-def _grok_backup(*items: dict) -> str:
+def _grok_backup(*items: dict, schema_version: int = 1) -> str:
     return json.dumps(
         {
-            "schema_version": 1,
+            "schema_version": schema_version,
             "export_type": "full_backup",
             "platform": "grok",
             "accounts": list(items),
@@ -160,6 +165,40 @@ def test_grok_backup_import_preserves_lifecycle_and_validity_but_resets_plan():
     assert command.overview["plan"] == "unknown"
     assert "plan_state" not in command.overview
     assert "display_status" not in command.overview
+
+
+def test_grok_schema_v2_import_persists_oauth_credentials_with_new_account_id():
+    item = _grok_payload("oauth-import@example.com", "secret")
+    item["account_oauth_credentials"] = [
+        {
+            "id": 99,
+            "account_id": 88,
+            "platform": "grok",
+            "access_token": "oauth-access",
+            "refresh_token": "oauth-refresh",
+            "expires_at": "2026-07-14T12:30:00Z",
+            "last_refresh_at": "2026-07-14T11:45:00Z",
+            "created_at": "2026-07-14T10:00:00Z",
+            "updated_at": "2026-07-14T11:45:00Z",
+        }
+    ]
+
+    result = AccountImportService().import_grok(
+        _grok_backup(item, schema_version=2)
+    )
+
+    assert result["created"] == 1
+    with Session(engine) as session:
+        account = session.exec(
+            select(AccountModel).where(AccountModel.email == "oauth-import@example.com")
+        ).one()
+    stored = AccountOAuthRepository().get(int(account.id or 0), "grok")
+    assert stored is not None
+    assert stored.account_id == account.id
+    assert stored.access_token == "oauth-access"
+    assert stored.refresh_token == "oauth-refresh"
+    assert ensure_utc_datetime(stored.expires_at) == datetime(2026, 7, 14, 12, 30, tzinfo=timezone.utc)
+    assert ensure_utc_datetime(stored.last_refresh_at) == datetime(2026, 7, 14, 11, 45, tzinfo=timezone.utc)
 
 
 def test_platform_import_routes_registered():

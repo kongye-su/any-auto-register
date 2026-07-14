@@ -49,6 +49,7 @@ class AccountCreateCommand:
     plan: str = "unknown"
     overview: dict = field(default_factory=dict)
     credentials: dict = field(default_factory=dict)
+    oauth_credentials: list[dict] = field(default_factory=list)
     provider_accounts: list[dict] = field(default_factory=list)
     provider_resources: list[dict] = field(default_factory=list)
     primary_token: str = ""

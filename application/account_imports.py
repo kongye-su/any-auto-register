@@ -3,7 +3,7 @@ from __future__ import annotations
 """Platform-specific account import service.
 
 Mirrors AccountExportsService: each platform has a dedicated import entrypoint.
-Grok supports full 5-table backup import produced by /export/grok.
+Grok supports full 6-table backup import produced by /export/grok.
 Other platforms remain placeholders until their formats are implemented.
 """
 
@@ -18,6 +18,7 @@ GROK_BACKUP_TABLES = (
     "accounts",
     "account_overviews",
     "account_credentials",
+    "account_oauth_credentials",
     "provider_accounts",
     "provider_resources",
 )
@@ -212,6 +213,23 @@ class AccountImportService:
         if not primary_token:
             primary_token = str(credentials.get("sso") or credentials.get("sso_rw") or "")
 
+        oauth_by_platform: dict[str, dict[str, Any]] = {}
+        for row in list(payload.get("account_oauth_credentials") or []):
+            if not isinstance(row, dict):
+                continue
+            oauth_platform = str(row.get("platform") or GROK_PLATFORM).strip()
+            if not oauth_platform:
+                continue
+            oauth_by_platform[oauth_platform] = {
+                "platform": oauth_platform,
+                "access_token": str(row.get("access_token") or ""),
+                "refresh_token": str(row.get("refresh_token") or ""),
+                "expires_at": row.get("expires_at"),
+                "last_refresh_at": row.get("last_refresh_at"),
+                "created_at": row.get("created_at"),
+                "updated_at": row.get("updated_at"),
+            }
+
         provider_accounts = []
         for row in list(payload.get("provider_accounts") or []):
             if not isinstance(row, dict):
@@ -266,6 +284,7 @@ class AccountImportService:
             plan="unknown",
             overview=overview,
             credentials=credentials,
+            oauth_credentials=list(oauth_by_platform.values()),
             provider_accounts=provider_accounts,
             provider_resources=provider_resources,
             primary_token=primary_token,

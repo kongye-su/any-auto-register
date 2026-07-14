@@ -8,6 +8,19 @@ from core.db import AccountOAuthCredentialModel, engine
 
 
 class AccountOAuthRepository:
+    def list_for_account_ids(self, account_ids: list[int]) -> list[AccountOAuthCredentialModel]:
+        normalized_ids = [int(account_id) for account_id in account_ids if int(account_id or 0) > 0]
+        if not normalized_ids:
+            return []
+        with Session(engine) as session:
+            return list(
+                session.exec(
+                    select(AccountOAuthCredentialModel)
+                    .where(AccountOAuthCredentialModel.account_id.in_(normalized_ids))
+                    .order_by(AccountOAuthCredentialModel.account_id, AccountOAuthCredentialModel.platform)
+                ).all()
+            )
+
     def get(self, account_id: int, platform: str) -> AccountOAuthCredentialModel | None:
         with Session(engine) as session:
             return session.exec(

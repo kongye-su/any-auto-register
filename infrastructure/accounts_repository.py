@@ -6,9 +6,9 @@ from datetime import datetime, timezone
 
 from sqlmodel import Session, select
 
-from core.datetime_utils import serialize_datetime
+from core.datetime_utils import ensure_utc_datetime, serialize_datetime
 from core.account_display import build_account_display_summary
-from core.db import AccountModel, engine
+from core.db import AccountModel, AccountOAuthCredentialModel, engine
 from core.account_graph import (
     compute_account_stats,
     load_account_graphs,
@@ -208,6 +208,24 @@ class AccountsRepository:
                 replace_provider_accounts=bool(command.provider_accounts),
                 replace_provider_resources=bool(command.provider_resources),
             )
+            for oauth in command.oauth_credentials:
+                platform = str(oauth.get("platform") or model.platform).strip()
+                if not platform:
+                    continue
+                created_at = ensure_utc_datetime(oauth.get("created_at")) or datetime.now(timezone.utc)
+                updated_at = ensure_utc_datetime(oauth.get("updated_at")) or created_at
+                session.add(
+                    AccountOAuthCredentialModel(
+                        account_id=int(model.id or 0),
+                        platform=platform,
+                        access_token=str(oauth.get("access_token") or ""),
+                        refresh_token=str(oauth.get("refresh_token") or ""),
+                        expires_at=ensure_utc_datetime(oauth.get("expires_at")),
+                        last_refresh_at=ensure_utc_datetime(oauth.get("last_refresh_at")),
+                        created_at=created_at,
+                        updated_at=updated_at,
+                    )
+                )
             session.commit()
             return self._load_records(session, [model])[0]
 
