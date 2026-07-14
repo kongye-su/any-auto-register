@@ -12,7 +12,6 @@ from core.db import AccountModel, engine
 from core.account_graph import (
     compute_account_stats,
     load_account_graphs,
-    matches_status_filter,
     patch_account_graph,
     purge_account_graph,
     sync_account_graph,
@@ -57,9 +56,7 @@ def _to_record(model: AccountModel, graph: dict | None = None) -> AccountRecord:
     overview = graph.get("overview") or {}
     lifecycle_status = graph.get("lifecycle_status") or "registered"
     validity_status = graph.get("validity_status") or "unknown"
-    plan_state = graph.get("plan_state") or "unknown"
-    plan_name = graph.get("plan_name") or ""
-    display_status = graph.get("display_status") or "registered"
+    plan = graph.get("plan") or "unknown"
     provider_resources = list(graph.get("provider_resources") or [])
     return AccountRecord(
         id=int(model.id or 0),
@@ -72,18 +69,14 @@ def _to_record(model: AccountModel, graph: dict | None = None) -> AccountRecord:
         cashier_url=str(overview.get("cashier_url") or ""),
         lifecycle_status=lifecycle_status,
         validity_status=validity_status,
-        plan_state=plan_state,
-        plan_name=plan_name,
-        display_status=display_status,
+        plan=plan,
         overview=overview,
         display_summary=build_account_display_summary(
             platform=model.platform,
             email=model.email,
             lifecycle_status=lifecycle_status,
             validity_status=validity_status,
-            plan_state=plan_state,
-            plan_name=plan_name,
-            display_status=display_status,
+            plan=plan,
             overview=overview,
             provider_resources=provider_resources,
         ),
@@ -141,13 +134,12 @@ class AccountsRepository:
             statement = statement.order_by(AccountModel.created_at.desc(), AccountModel.id.desc())
             models = session.exec(statement).all()
             records = self._load_records(session, models)
-            if query.status:
-                records = [item for item in records if matches_status_filter({
-                    "display_status": item.display_status,
-                    "lifecycle_status": item.lifecycle_status,
-                    "plan_state": item.plan_state,
-                    "validity_status": item.validity_status,
-                }, query.status)]
+            if query.lifecycle_status:
+                records = [item for item in records if item.lifecycle_status == query.lifecycle_status]
+            if query.validity_status:
+                records = [item for item in records if item.validity_status == query.validity_status]
+            if query.plan:
+                records = [item for item in records if item.plan == query.plan]
         total = len(records)
         start = (page - 1) * page_size
         end = start + page_size
@@ -162,24 +154,25 @@ class AccountsRepository:
             return records[0] if records else None
 
     def select_for_export(self, selection: AccountExportSelection) -> list[AccountRecord]:
+        explicit_selection = bool(selection.ids) and not selection.select_all
         with Session(engine) as session:
             statement = select(AccountModel)
             if selection.platform:
                 statement = statement.where(AccountModel.platform == selection.platform)
-            if selection.search_filter:
+            if selection.search_filter and not explicit_selection:
                 statement = statement.where(AccountModel.email.contains(selection.search_filter))
-            if not selection.select_all and selection.ids:
+            if explicit_selection:
                 statement = statement.where(AccountModel.id.in_(selection.ids))
             statement = statement.order_by(AccountModel.created_at.desc(), AccountModel.id.desc())
             models = session.exec(statement).all()
             records = self._load_records(session, models)
-        if selection.status_filter:
-            records = [item for item in records if matches_status_filter({
-                "display_status": item.display_status,
-                "lifecycle_status": item.lifecycle_status,
-                "plan_state": item.plan_state,
-                "validity_status": item.validity_status,
-            }, selection.status_filter)]
+        apply_filters = not explicit_selection
+        if apply_filters and selection.lifecycle_status_filter:
+            records = [item for item in records if item.lifecycle_status == selection.lifecycle_status_filter]
+        if apply_filters and selection.validity_status_filter:
+            records = [item for item in records if item.validity_status == selection.validity_status_filter]
+        if apply_filters and selection.plan_filter:
+            records = [item for item in records if item.plan == selection.plan_filter]
         return records
 
     def create(self, command: AccountCreateCommand) -> AccountRecord:
@@ -197,6 +190,8 @@ class AccountsRepository:
                 session,
                 model,
                 lifecycle_status=command.lifecycle_status,
+                validity_status=command.validity_status,
+                plan=command.plan,
                 primary_token=command.primary_token or None,
                 cashier_url=command.cashier_url or None,
                 region=command.region or None,
@@ -233,6 +228,8 @@ class AccountsRepository:
                 session,
                 model,
                 lifecycle_status=command.lifecycle_status,
+                validity_status=command.validity_status,
+                plan=command.plan,
                 primary_token=command.primary_token,
                 cashier_url=command.cashier_url,
                 region=command.region,
@@ -297,6 +294,19 @@ class AccountsRepository:
                 for key in ("trial_end_time", "cashier_url", "region", "remote_email", "checked_at"):
                     if key in extra and key not in summary_updates:
                         summary_updates[key] = extra[key]
+                for key in (
+                    "status",
+                    "lifecycle_status",
+                    "validity_status",
+                    "valid",
+                    "plan",
+                    "plan_state",
+                    "plan_name",
+                    "display_status",
+                    "membership_type",
+                    "individual_membership_type",
+                ):
+                    summary_updates.pop(key, None)
                 legacy_extra = {
                     key: value
                     for key, value in extra.items()
@@ -306,6 +316,9 @@ class AccountsRepository:
                         "primary_token",
                         "token",
                         "lifecycle_status",
+                        "validity_status",
+                        "valid",
+                        "plan",
                         "status",
                         "cashier_url",
                         "trial_end_time",
@@ -345,7 +358,9 @@ class AccountsRepository:
                 patch_account_graph(
                     session,
                     model,
-                    lifecycle_status=str(extra.get("lifecycle_status") or extra.get("status") or "registered"),
+                    lifecycle_status="registered",
+                    validity_status="unknown",
+                    plan="unknown",
                     primary_token=str(primary_token or "") or None,
                     cashier_url=str(extra.get("cashier_url") or "") or None,
                     summary_updates=summary_updates or None,
@@ -366,9 +381,8 @@ class AccountsRepository:
             [
                 {
                     "lifecycle_status": item.lifecycle_status,
-                    "plan_state": item.plan_state,
                     "validity_status": item.validity_status,
-                    "display_status": item.display_status,
+                    "plan": item.plan,
                 }
                 for item in records
             ],
@@ -377,11 +391,9 @@ class AccountsRepository:
         return AccountStats(
             total=len(records),
             by_platform=stats["by_platform"],
-            by_status=stats["by_display_status"],
             by_lifecycle_status=stats["by_lifecycle_status"],
-            by_plan_state=stats["by_plan_state"],
             by_validity_status=stats["by_validity_status"],
-            by_display_status=stats["by_display_status"],
+            by_plan=stats["by_plan"],
         )
 
     def export_csv(self, query: AccountQuery) -> str:
@@ -394,10 +406,9 @@ class AccountsRepository:
                 "email",
                 "password",
                 "user_id",
-                "display_status",
                 "lifecycle_status",
-                "plan_state",
                 "validity_status",
+                "plan",
                 "cashier_url",
                 "created_at",
             ]
@@ -408,10 +419,9 @@ class AccountsRepository:
                 item.email,
                 item.password,
                 item.user_id,
-                item.display_status,
                 item.lifecycle_status,
-                item.plan_state,
                 item.validity_status,
+                item.plan,
                 item.cashier_url,
                 serialize_datetime(item.created_at) or "",
             ])

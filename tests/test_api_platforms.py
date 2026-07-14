@@ -22,3 +22,13 @@ def test_platform_has_required_fields(client):
         assert "version" in platform
         assert "supported_executors" in platform
         assert isinstance(platform["supported_executors"], list)
+        assert platform["allowed_plans"] == ["unknown"]
+
+
+def test_platform_plan_normalizer_rejects_undeclared_values():
+    from core.registry import load_all, normalize_platform_plan
+
+    load_all()
+
+    assert normalize_platform_plan("grok", "unknown") == "unknown"
+    assert normalize_platform_plan("grok", "super-grok") == "unknown"

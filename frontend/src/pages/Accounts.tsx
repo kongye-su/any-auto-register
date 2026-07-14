@@ -47,12 +47,8 @@ function getLifecycleStatus(acc: any) {
   return getDisplaySummary(acc)?.status?.lifecycle || acc?.lifecycle_status || 'registered'
 }
 
-function getDisplayStatus(acc: any) {
-  return getDisplaySummary(acc)?.status?.display || acc?.display_status || acc?.plan_state || getLifecycleStatus(acc)
-}
-
-function getPlanState(acc: any) {
-  return getDisplaySummary(acc)?.status?.plan_state || acc?.plan_state || acc?.overview?.plan_state || 'unknown'
+function getPlan(acc: any) {
+  return getDisplaySummary(acc)?.status?.plan || acc?.plan || acc?.overview?.plan || 'unknown'
 }
 
 function getValidityStatus(acc: any) {
@@ -71,7 +67,7 @@ function getCompactStatusMeta(acc: any) {
   const overview = getAccountOverview(acc)
   const parts = [
     `生命周期:${getLifecycleStatus(acc)}`,
-    `套餐:${getPlanState(acc)}`,
+    `套餐:${getPlan(acc)}`,
     `有效:${getValidityStatus(acc)}`,
   ]
   const remainingCredits = overview?.remaining_credits
@@ -80,6 +76,23 @@ function getCompactStatusMeta(acc: any) {
     parts.push(`额度:${remainingCredits || '-'} / 已用:${usageTotal || '-'}`)
   }
   return parts.join(' / ')
+}
+
+function StatusPill({ label, value }: { label: string; value: string }) {
+  const variant = String(STATUS_VARIANT[value] || 'secondary')
+  const styles = ({
+    success: 'bg-emerald-500/10 text-emerald-500 ring-emerald-500/20',
+    warning: 'bg-amber-500/10 text-amber-500 ring-amber-500/20',
+    danger: 'bg-red-500/10 text-red-500 ring-red-500/20',
+    secondary: 'bg-[var(--text-primary)]/5 text-[var(--text-secondary)] ring-[var(--border)]',
+    default: 'bg-blue-500/10 text-blue-500 ring-blue-500/20',
+  } as Record<string, string>)[variant]
+  return (
+    <span className={`inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${styles}`}>
+      <span className="text-[10px] text-[var(--text-muted)]">{label}</span>
+      <span className="truncate">{value}</span>
+    </span>
+  )
 }
 
 function getPrimaryMetrics(acc: any) {
@@ -475,7 +488,7 @@ function RegisterModal({
 
 // ── 新增账号弹框 ─────────────────────────────────────────
 function AddModal({ platform, onClose, onDone }: { platform: string; onClose: () => void; onDone: () => void }) {
-  const [form, setForm] = useState({ email: '', password: '', lifecycle_status: 'registered', primary_token: '', cashier_url: '' })
+  const [form, setForm] = useState({ email: '', password: '', primary_token: '', cashier_url: '' })
   const [saving, setSaving] = useState(false)
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
 
@@ -506,15 +519,6 @@ function AddModal({ platform, onClose, onDone }: { platform: string; onClose: ()
                 className="control-surface" />
             </div>
           ))}
-          <div>
-            <label className="text-xs text-[var(--text-muted)] block mb-1">生命周期状态</label>
-            <select value={form.lifecycle_status} onChange={e => set('lifecycle_status', e.target.value)}
-              className="control-surface appearance-none">
-              <option value="registered">已注册</option>
-              <option value="trial">试用中</option>
-              <option value="subscribed">已订阅</option>
-            </select>
-          </div>
         </div>
         <div className="flex gap-3 px-6 py-4 border-t border-[var(--border)]">
           <Button onClick={save} disabled={saving} className="flex-1">{saving ? '保存中...' : '保存'}</Button>
@@ -1201,12 +1205,10 @@ function ActionMenu({
 // ── 账号详情弹框 ───────────────────────────────────────────
 function DetailModal({ acc, onClose, onSave }: { acc: any; onClose: () => void; onSave: () => void }) {
   const [form, setForm] = useState({
-    lifecycle_status: getLifecycleStatus(acc),
     primary_token: getPrimaryToken(acc),
     cashier_url: getCashierUrl(acc),
   })
   const [saving, setSaving] = useState(false)
-  const overview = getAccountOverview(acc)
   const verificationMailbox = getVerificationMailbox(acc)
   const providerAccounts = getProviderAccounts(acc)
   const credentials = getCredentials(acc)
@@ -1241,15 +1243,9 @@ function DetailModal({ acc, onClose, onSave }: { acc: any; onClose: () => void; 
         <div className="px-6 py-4 space-y-3 flex-1 overflow-y-auto min-h-0">
           <div className="relative overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--accent-soft)] p-4 shadow-[var(--shadow-soft)]">
             <div className="pointer-events-none absolute -right-16 -top-20 h-44 w-44 rounded-full bg-[var(--accent-soft)] blur-3xl" />
-            <div className="relative flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="text-xs uppercase tracking-[0.18em] text-[var(--text-muted)]">核心状态</div>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <Badge variant={STATUS_VARIANT[getDisplayStatus(acc)] || 'secondary'}>{getDisplayStatus(acc)}</Badge>
-                  <span className="text-lg font-semibold tracking-[-0.03em] text-[var(--text-primary)]">{acc.plan_name || overview.plan_name || overview.plan || getPlanState(acc)}</span>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-right text-[11px] text-[var(--text-muted)] sm:grid-cols-3">
+            <div className="relative">
+              <div className="text-xs uppercase tracking-[0.18em] text-[var(--text-muted)]">账号状态</div>
+              <div className="mt-2 grid grid-cols-1 gap-2 text-[11px] text-[var(--text-muted)] sm:grid-cols-3">
                 <div className="rounded-xl border border-[var(--border-soft)] bg-black/10 px-2.5 py-2">
                   <div className="uppercase tracking-[0.12em]">生命周期</div>
                   <div className="mt-1 text-[var(--text-primary)]">{getLifecycleStatus(acc)}</div>
@@ -1259,8 +1255,8 @@ function DetailModal({ acc, onClose, onSave }: { acc: any; onClose: () => void; 
                   <div className="mt-1 text-[var(--text-primary)]">{getValidityStatus(acc)}</div>
                 </div>
                 <div className="rounded-xl border border-[var(--border-soft)] bg-black/10 px-2.5 py-2">
-                  <div className="uppercase tracking-[0.12em]">套餐状态</div>
-                  <div className="mt-1 text-[var(--text-primary)]">{getPlanState(acc)}</div>
+                  <div className="uppercase tracking-[0.12em]">套餐</div>
+                  <div className="mt-1 text-[var(--text-primary)]">{getPlan(acc)}</div>
                 </div>
               </div>
             </div>
@@ -1355,13 +1351,6 @@ function DetailModal({ acc, onClose, onSave }: { acc: any; onClose: () => void; 
             </div>
           )}
           <div>
-            <label className="text-xs text-[var(--text-muted)] block mb-1">生命周期状态</label>
-            <select value={form.lifecycle_status} onChange={e => setForm(f => ({ ...f, lifecycle_status: e.target.value }))}
-              className="control-surface appearance-none">
-              {['registered','trial','subscribed','expired','invalid'].map(s => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </div>
-          <div>
             <label className="text-xs text-[var(--text-muted)] block mb-1">主凭证</label>
             <textarea value={form.primary_token} onChange={e => setForm(f => ({ ...f, primary_token: e.target.value }))}
               rows={2} className="control-surface control-surface-mono resize-none" />
@@ -1444,13 +1433,17 @@ function ImportModal({ platform, platformLabel, onClose, onDone }: { platform: s
 function ExportMenu({
   platform,
   total,
-  statusFilter,
+  lifecycleStatusFilter,
+  validityStatusFilter,
+  planFilter,
   searchFilter,
   selectedIds,
 }: {
   platform: string
   total: number
-  statusFilter: string
+  lifecycleStatusFilter: string
+  validityStatusFilter: string
+  planFilter: string
   searchFilter: string
   selectedIds: number[]
 }) {
@@ -1477,7 +1470,9 @@ function ExportMenu({
           platform,
           ids: hasSelection ? selectedIds : [],
           select_all: !hasSelection,
-          status_filter: !hasSelection ? statusFilter || null : null,
+          lifecycle_status_filter: !hasSelection ? lifecycleStatusFilter || null : null,
+          validity_status_filter: !hasSelection ? validityStatusFilter || null : null,
+          plan_filter: !hasSelection ? planFilter || null : null,
           search_filter: !hasSelection ? searchFilter || null : null,
         }),
       })
@@ -1644,14 +1639,15 @@ function GrokOAuthMenu({
 export default function Accounts() {
   const { platform } = useParams<{ platform: string }>()
   const [tab, setTab] = useState(platform || '')
-  useEffect(() => { if (platform) { setTab(platform) } }, [platform])
 
   const [accounts, setAccounts] = useState<any[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [filterStatus, setFilterStatus] = useState('')
+  const [lifecycleStatusFilter, setLifecycleStatusFilter] = useState('')
+  const [validityStatusFilter, setValidityStatusFilter] = useState('')
+  const [planFilter, setPlanFilter] = useState('')
   const [detail, setDetail] = useState<any | null>(null)
   const [showImport, setShowImport] = useState(false)
   const [showAdd, setShowAdd] = useState(false)
@@ -1664,6 +1660,17 @@ export default function Accounts() {
   const [batchTask, setBatchTask] = useState<{ taskId: string; title: string } | null>(null)
   const [batchTaskStatus, setBatchTaskStatus] = useState<string | null>(null)
   const [oauthRunning, setOauthRunning] = useState(false)
+  const loadRequestId = useRef(0)
+
+  useEffect(() => {
+    if (platform) setTab(platform)
+  }, [platform])
+
+  useEffect(() => {
+    setLifecycleStatusFilter('')
+    setValidityStatusFilter('')
+    setPlanFilter('')
+  }, [tab])
 
   useEffect(() => {
     getPlatforms().then((list: any[]) => {
@@ -1683,20 +1690,36 @@ export default function Accounts() {
 
   useEffect(() => {
     setSelectedIds(new Set())
-  }, [tab, filterStatus, debouncedSearch])
+  }, [tab, lifecycleStatusFilter, validityStatusFilter, planFilter, debouncedSearch])
 
-  const load = useCallback(async (p = tab, s = debouncedSearch, fs = filterStatus) => {
+  const load = useCallback(async (
+    p = tab,
+    s = debouncedSearch,
+    lifecycle = lifecycleStatusFilter,
+    validity = validityStatusFilter,
+    selectedPlan = planFilter,
+  ) => {
+    const requestId = ++loadRequestId.current
     setLoading(true)
     try {
       const params = new URLSearchParams({ platform: p, page: '1', page_size: '100' })
       if (s) params.set('email', s)
-      if (fs) params.set('status', fs)
+      if (lifecycle) params.set('lifecycle_status', lifecycle)
+      if (validity) params.set('validity_status', validity)
+      if (selectedPlan) params.set('plan', selectedPlan)
       const data = await apiFetch(`/accounts?${params}`)
-      setAccounts(data.items); setTotal(data.total)
-    } finally { setLoading(false) }
-  }, [tab, debouncedSearch, filterStatus])
+      if (requestId === loadRequestId.current) {
+        setAccounts(data.items)
+        setTotal(data.total)
+      }
+    } finally {
+      if (requestId === loadRequestId.current) setLoading(false)
+    }
+  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter])
 
-  useEffect(() => { load(tab, debouncedSearch, filterStatus) }, [tab, debouncedSearch, filterStatus])
+  useEffect(() => {
+    load(tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter)
+  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, load])
 
   useEffect(() => {
     setSelectedIds(prev => {
@@ -1734,8 +1757,11 @@ export default function Accounts() {
 
   const currentPlatformMeta = platformsMap[tab]
   const platformLabel = currentPlatformMeta?.display_name || tab
-  const visibleTrial = accounts.filter(acc => getPlanState(acc) === 'trial').length
-  const visibleSubscribed = accounts.filter(acc => getPlanState(acc) === 'subscribed').length
+  const allowedPlans: string[] = Array.isArray(currentPlatformMeta?.allowed_plans) && currentPlatformMeta.allowed_plans.length > 0
+    ? currentPlatformMeta.allowed_plans
+    : ['unknown']
+  const visibleTrial = accounts.filter(acc => getLifecycleStatus(acc) === 'trial').length
+  const visibleSubscribed = accounts.filter(acc => getLifecycleStatus(acc) === 'subscribed').length
   const visibleInvalid = accounts.filter(acc => getValidityStatus(acc) === 'invalid' || getLifecycleStatus(acc) === 'invalid').length
   const linkedCashier = accounts.filter(acc => Boolean(getCashierUrl(acc))).length
 
@@ -1796,7 +1822,9 @@ export default function Accounts() {
             <ExportMenu
               platform={tab}
               total={total}
-              statusFilter={filterStatus}
+              lifecycleStatusFilter={lifecycleStatusFilter}
+              validityStatusFilter={validityStatusFilter}
+              planFilter={planFilter}
               searchFilter={debouncedSearch}
               selectedIds={[...selectedIds]}
             />
@@ -1824,8 +1852,8 @@ export default function Accounts() {
         
         {/* Search & Filter Toolbar */}
         <div className="flex items-center justify-between gap-4 px-5 py-2.5 bg-[var(--bg-pane)]/20">
-          <div className="flex flex-1 items-center gap-3">
-            <div className="relative flex-1 max-w-sm">
+          <div className="flex flex-1 flex-wrap items-center gap-2">
+            <div className="relative min-w-[220px] flex-1 max-w-sm">
               <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-[var(--text-muted)]">
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
               </div>
@@ -1838,19 +1866,34 @@ export default function Accounts() {
               />
             </div>
             <select
-              value={filterStatus}
-              onChange={e => setFilterStatus(e.target.value)}
-              className="rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)] appearance-none"
-              style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")`, backgroundPosition: 'right 8px center', backgroundRepeat: 'no-repeat' }}
+              value={lifecycleStatusFilter}
+              onChange={e => setLifecycleStatusFilter(e.target.value)}
+              className="min-w-[150px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
             >
-              <option value="">全部状态</option>
+              <option value="">全部生命周期</option>
               <option value="registered">已注册</option>
               <option value="trial">试用中</option>
               <option value="subscribed">已订阅</option>
-              <option value="free">免费</option>
-              <option value="eligible">可试用</option>
               <option value="expired">已过期</option>
               <option value="invalid">已失效</option>
+            </select>
+            <select
+              value={validityStatusFilter}
+              onChange={e => setValidityStatusFilter(e.target.value)}
+              className="min-w-[150px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
+            >
+              <option value="">全部有效性</option>
+              <option value="unknown">未检测</option>
+              <option value="valid">有效</option>
+              <option value="invalid">失效</option>
+            </select>
+            <select
+              value={planFilter}
+              onChange={e => setPlanFilter(e.target.value)}
+              className="min-w-[150px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
+            >
+              <option value="">全部套餐</option>
+              {allowedPlans.map(plan => <option key={plan} value={plan}>{plan}</option>)}
             </select>
           </div>
           
@@ -1934,7 +1977,7 @@ export default function Accounts() {
               </th>
               <th className="px-3 py-2 text-left">邮箱 (Email)</th>
               <th className="px-3 py-2 text-left">密码 (Pwd)</th>
-              <th className="px-3 py-2 text-left">状态 (Status)</th>
+              <th className="px-3 py-2 text-left">生命周期 / 有效性 / 套餐</th>
               <th className="px-3 py-2 text-left">试用链接 (Link)</th>
               <th className="px-3 py-2 text-left">注册时间 (Date)</th>
               <th className="px-3 py-2 text-right">操作 (Action)</th>
@@ -2008,24 +2051,11 @@ export default function Accounts() {
                 </td>
                 <td className="px-3 py-2.5 align-top">
                   <div className="min-w-0 flex flex-col items-start gap-1.5">
-                    {(() => {
-                      const status = getDisplayStatus(acc);
-                      const variant = String(STATUS_VARIANT[status] || 'secondary');
-                      const styles = (({
-                        success: "bg-emerald-500/10 text-emerald-500 ring-emerald-500/20",
-                        warning: "bg-amber-500/10 text-amber-500 ring-amber-500/20",
-                        danger: "bg-red-500/10 text-red-500 ring-red-500/20",
-                        secondary: "bg-[var(--text-primary)]/5 text-[var(--text-secondary)] ring-[var(--border)]",
-                        default: "bg-blue-500/10 text-blue-500 ring-blue-500/20"
-                      } as Record<string, string>)[variant]) || "bg-[var(--text-primary)]/5 text-[var(--text-secondary)] ring-[var(--border)]";
-                      
-                      return (
-                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${styles}`}>
-                          <span className={`mr-1 h-1 w-1 rounded-full ${variant === 'success' ? 'bg-emerald-500 shadow-[0_0_4px_rgba(16,185,129,0.6)]' : variant === 'warning' ? 'bg-amber-500 shadow-[0_0_4px_rgba(245,158,11,0.6)]' : variant === 'danger' ? 'bg-red-500 shadow-[0_0_4px_rgba(239,68,68,0.6)]' : variant === 'default' ? 'bg-blue-500' : 'bg-gray-400'}`}></span>
-                          {status}
-                        </span>
-                      );
-                    })()}
+                    <div className="flex max-w-full flex-wrap gap-1">
+                      <StatusPill label="生命周期" value={getLifecycleStatus(acc)} />
+                      <StatusPill label="有效性" value={getValidityStatus(acc)} />
+                      <StatusPill label="套餐" value={getPlan(acc)} />
+                    </div>
                     {primaryMetrics.length > 0 ? (
                       <div className="flex max-w-full flex-col gap-1">
                         {primaryMetrics.slice(0, 2).map((metric: any) => (

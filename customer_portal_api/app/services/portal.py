@@ -12,7 +12,13 @@ from fastapi import HTTPException, status
 from fastapi.responses import StreamingResponse
 from sqlmodel import Session, select
 
-from app.catalog import collect_platform_choice_options, platform_payload
+from app.account_status import sanitize_account_overview
+from app.catalog import (
+    allowed_plans_for_platform,
+    collect_platform_choice_options,
+    normalize_platform_plan,
+    platform_payload,
+)
 from app.db import utcnow
 from app.models import (
     PortalAccount,
@@ -495,13 +501,27 @@ class PortalService:
             "items": [self._serialize_task_log(item) for item in rows[start:end]],
         }
 
-    def list_accounts(self, *, platform: str = "", status_value: str = "", email: str = "", page: int = 1, page_size: int = 20) -> dict:
+    def list_accounts(
+        self,
+        *,
+        platform: str = "",
+        lifecycle_status: str = "",
+        validity_status: str = "",
+        plan: str = "",
+        email: str = "",
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict:
         rows = self.session.exec(select(PortalAccount).order_by(PortalAccount.created_at.desc())).all()
         result = []
         for item in rows:
             if platform and item.platform_code != platform:
                 continue
-            if status_value and item.display_status != status_value and item.lifecycle_status != status_value:
+            if lifecycle_status and item.lifecycle_status != lifecycle_status:
+                continue
+            if validity_status and item.validity_status != validity_status:
+                continue
+            if plan and item.plan != plan:
                 continue
             if email and email.lower() not in item.email.lower():
                 continue
@@ -525,6 +545,9 @@ class PortalService:
         if not platform_code or not email or not password:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="platform、email、password 必填")
         self._require_platform(platform_code)
+        lifecycle_status = "registered"
+        validity_status = "unknown"
+        plan = normalize_platform_plan(platform_code, "unknown")
         item = PortalAccount(
             platform_code=platform_code,
             email=email,
@@ -533,12 +556,18 @@ class PortalService:
             primary_token=str(data.get("primary_token", "") or ""),
             trial_end_time=int(data.get("trial_end_time", 0) or 0),
             cashier_url=str(data.get("cashier_url", "") or ""),
-            lifecycle_status=str(data.get("lifecycle_status", "registered") or "registered"),
-            validity_status=str(data.get("validity_status", "unknown") or "unknown"),
-            plan_state=str(data.get("plan_state", "unknown") or "unknown"),
-            plan_name=str(data.get("plan_name", "") or ""),
-            display_status=str(data.get("display_status", data.get("lifecycle_status", "registered")) or "registered"),
-            overview_json=json.dumps(data.get("overview") or {}, ensure_ascii=False),
+            lifecycle_status=lifecycle_status,
+            validity_status=validity_status,
+            plan=plan,
+            overview_json=json.dumps(
+                sanitize_account_overview(
+                    data.get("overview"),
+                    lifecycle_status=lifecycle_status,
+                    validity_status=validity_status,
+                    plan=plan,
+                ),
+                ensure_ascii=False,
+            ),
             credentials_json=json.dumps(data.get("credentials") or {}, ensure_ascii=False),
             provider_accounts_json=json.dumps(data.get("provider_accounts") or [], ensure_ascii=False),
             provider_resources_json=json.dumps(data.get("provider_resources") or [], ensure_ascii=False),
@@ -559,18 +588,22 @@ class PortalService:
             "user_id": "user_id",
             "primary_token": "primary_token",
             "cashier_url": "cashier_url",
-            "lifecycle_status": "lifecycle_status",
-            "validity_status": "validity_status",
-            "plan_state": "plan_state",
-            "plan_name": "plan_name",
-            "display_status": "display_status",
             "trial_end_time": "trial_end_time",
         }
         for source_key, target_key in mapping.items():
             if source_key in data and data[source_key] is not None:
                 setattr(item, target_key, data[source_key])
-        if "overview" in data and data["overview"] is not None:
-            item.overview_json = json.dumps(data["overview"], ensure_ascii=False)
+        overview = data.get("overview") if data.get("overview") is not None else item.overview_json
+        item.overview_json = json.dumps(
+            sanitize_account_overview(
+                overview,
+                lifecycle_status=item.lifecycle_status,
+                validity_status=item.validity_status,
+                plan=normalize_platform_plan(item.platform_code, item.plan),
+            ),
+            ensure_ascii=False,
+        )
+        item.plan = normalize_platform_plan(item.platform_code, item.plan)
         if "credentials" in data and data["credentials"] is not None:
             item.credentials_json = json.dumps(data["credentials"], ensure_ascii=False)
         if "provider_accounts" in data and data["provider_accounts"] is not None:
@@ -594,26 +627,20 @@ class PortalService:
     def get_account_stats(self) -> dict:
         rows = self.session.exec(select(PortalAccount)).all()
         by_platform: dict[str, int] = {}
-        by_status: dict[str, int] = {}
         by_lifecycle_status: dict[str, int] = {}
-        by_plan_state: dict[str, int] = {}
         by_validity_status: dict[str, int] = {}
-        by_display_status: dict[str, int] = {}
+        by_plan: dict[str, int] = {}
         for item in rows:
             by_platform[item.platform_code] = by_platform.get(item.platform_code, 0) + 1
-            by_status[item.display_status] = by_status.get(item.display_status, 0) + 1
             by_lifecycle_status[item.lifecycle_status] = by_lifecycle_status.get(item.lifecycle_status, 0) + 1
-            by_plan_state[item.plan_state] = by_plan_state.get(item.plan_state, 0) + 1
             by_validity_status[item.validity_status] = by_validity_status.get(item.validity_status, 0) + 1
-            by_display_status[item.display_status] = by_display_status.get(item.display_status, 0) + 1
+            by_plan[item.plan] = by_plan.get(item.plan, 0) + 1
         return {
             "total": len(rows),
             "by_platform": by_platform,
-            "by_status": by_status,
             "by_lifecycle_status": by_lifecycle_status,
-            "by_plan_state": by_plan_state,
             "by_validity_status": by_validity_status,
-            "by_display_status": by_display_status,
+            "by_plan": by_plan,
         }
 
     def import_accounts(self, platform: str, lines: list[str]) -> dict:
@@ -630,13 +657,27 @@ class PortalService:
             created += 1
         return {"created": created}
 
-    def export_accounts_csv_stream(self, *, platform: str = "", status_value: str = "") -> StreamingResponse:
-        rows = self.list_accounts(platform=platform, status_value=status_value, page=1, page_size=100000)["items"]
+    def export_accounts_csv_stream(
+        self,
+        *,
+        platform: str = "",
+        lifecycle_status: str = "",
+        validity_status: str = "",
+        plan: str = "",
+    ) -> StreamingResponse:
+        rows = self.list_accounts(
+            platform=platform,
+            lifecycle_status=lifecycle_status,
+            validity_status=validity_status,
+            plan=plan,
+            page=1,
+            page_size=100000,
+        )["items"]
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerow(["ID", "Platform", "Email", "Password", "Status", "Plan State", "Created At"])
+        writer.writerow(["ID", "Platform", "Email", "Password", "Lifecycle Status", "Validity Status", "Plan", "Created At"])
         for item in rows:
-            writer.writerow([item["id"], item["platform"], item["email"], item["password"], item["display_status"], item["plan_state"], item["created_at"] or ""])
+            writer.writerow([item["id"], item["platform"], item["email"], item["password"], item["lifecycle_status"], item["validity_status"], item["plan"], item["created_at"] or ""])
         return StreamingResponse(
             iter([output.getvalue()]),
             media_type="text/csv",
@@ -652,9 +693,9 @@ class PortalService:
         rows = self._select_accounts_for_export(data)
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerow(["email", "password", "platform", "user_id", "status"])
+        writer.writerow(["email", "password", "platform", "user_id", "lifecycle_status", "validity_status", "plan"])
         for item in rows:
-            writer.writerow([item["email"], item["password"], item["platform"], item["user_id"], item["display_status"]])
+            writer.writerow([item["email"], item["password"], item["platform"], item["user_id"], item["lifecycle_status"], item["validity_status"], item["plan"]])
         return self._stream_bytes(output.getvalue().encode("utf-8"), "text/csv", "accounts.csv")
 
     def export_accounts_sub2api(self, data: dict[str, Any]) -> StreamingResponse:
@@ -846,7 +887,9 @@ class PortalService:
         platform = str(data.get("platform", "") or "")
         ids = {int(item) for item in (data.get("ids") or [])}
         select_all = bool(data.get("select_all"))
-        status_filter = str(data.get("status_filter", "") or "")
+        lifecycle_status_filter = str(data.get("lifecycle_status_filter", "") or "")
+        validity_status_filter = str(data.get("validity_status_filter", "") or "")
+        plan_filter = str(data.get("plan_filter", "") or "")
         search_filter = str(data.get("search_filter", "") or "").lower()
         rows = self.session.exec(select(PortalAccount).order_by(PortalAccount.created_at.desc())).all()
         result = []
@@ -855,9 +898,15 @@ class PortalService:
                 continue
             if ids and not select_all and int(item.id or 0) not in ids:
                 continue
-            if status_filter and item.display_status != status_filter and item.lifecycle_status != status_filter:
-                continue
-            if search_filter and search_filter not in item.email.lower():
+            apply_status_filters = select_all or not ids
+            if apply_status_filters:
+                if lifecycle_status_filter and item.lifecycle_status != lifecycle_status_filter:
+                    continue
+                if validity_status_filter and item.validity_status != validity_status_filter:
+                    continue
+                if plan_filter and item.plan != plan_filter:
+                    continue
+            if (select_all or not ids) and search_filter and search_filter not in item.email.lower():
                 continue
             result.append(self._serialize_account(item))
         return result
@@ -944,6 +993,7 @@ class PortalService:
                 "supported_executors": json.loads(item.supported_executors_json or "[]"),
                 "supported_identity_modes": json.loads(item.supported_identity_modes_json or "[]"),
                 "supported_oauth_providers": json.loads(item.supported_oauth_providers_json or "[]"),
+                "allowed_plans": allowed_plans_for_platform(item.platform_code),
             }
         )
 
@@ -1081,9 +1131,7 @@ class PortalService:
             "cashier_url": item.cashier_url,
             "lifecycle_status": item.lifecycle_status,
             "validity_status": item.validity_status,
-            "plan_state": item.plan_state,
-            "plan_name": item.plan_name,
-            "display_status": item.display_status,
+            "plan": item.plan,
             "overview": json.loads(item.overview_json or "{}"),
             "credentials": json.loads(item.credentials_json or "{}"),
             "provider_accounts": json.loads(item.provider_accounts_json or "[]"),

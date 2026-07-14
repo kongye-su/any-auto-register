@@ -126,11 +126,9 @@ class AccountsService:
         return {
             "total": stats.total,
             "by_platform": stats.by_platform,
-            "by_status": stats.by_status,
             "by_lifecycle_status": stats.by_lifecycle_status,
-            "by_plan_state": stats.by_plan_state,
             "by_validity_status": stats.by_validity_status,
-            "by_display_status": stats.by_display_status,
+            "by_plan": stats.by_plan,
         }
 
     @staticmethod
@@ -146,9 +144,7 @@ class AccountsService:
             "cashier_url": item.cashier_url,
             "lifecycle_status": item.lifecycle_status,
             "validity_status": item.validity_status,
-            "plan_state": item.plan_state,
-            "plan_name": item.plan_name,
-            "display_status": item.display_status,
+            "plan": item.plan,
             "overview": item.overview,
             "display_summary": item.display_summary,
             "credentials": item.credentials,

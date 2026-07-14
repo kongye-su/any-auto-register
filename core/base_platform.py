@@ -50,6 +50,7 @@ class BasePlatform(ABC):
     supported_executors: list = []
     supported_identity_modes: list = []
     supported_oauth_providers: list = []
+    allowed_plans: tuple[str, ...] = ("unknown",)
     protocol_captcha_order: tuple[str, ...] = ()
     # Declarative capabilities - override in subclasses
     capabilities: list[str] = []
@@ -79,6 +80,11 @@ class BasePlatform(ABC):
 
     def log(self, message: str):
         self._log_fn(message)
+
+    @classmethod
+    def normalize_plan(cls, value: object) -> str:
+        candidate = str(value or "").strip()
+        return candidate if candidate in cls.allowed_plans else "unknown"
 
     def _make_random_password(self, length: int = 16, charset: Optional[str] = None) -> str:
         chars = charset or (string.ascii_letters + string.digits + "!@#$")

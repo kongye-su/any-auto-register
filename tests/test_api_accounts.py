@@ -6,8 +6,11 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from application.account_exports import AccountExportsService
+from core.account_graph import patch_account_graph
+from core.db import AccountModel, engine
 from domain.accounts import AccountCreateCommand, AccountExportSelection
 from infrastructure.accounts_repository import AccountsRepository
+from sqlmodel import Session
 
 
 def _make_jwt(payload: dict) -> str:
@@ -26,6 +29,19 @@ def _create_account(client, **overrides):
     return client.post("/api/accounts", json=payload)
 
 
+def _set_account_statuses(account_id: int, *, lifecycle: str, validity: str, plan: str = "unknown"):
+    with Session(engine) as session:
+        model = session.get(AccountModel, account_id)
+        patch_account_graph(
+            session,
+            model,
+            lifecycle_status=lifecycle,
+            validity_status=validity,
+            plan=plan,
+        )
+        session.commit()
+
+
 def test_create_account(client):
     resp = _create_account(client)
     assert resp.status_code == 200
@@ -33,6 +49,40 @@ def test_create_account(client):
     assert data["platform"] == "chatgpt"
     assert data["email"] == "test@example.com"
     assert "id" in data
+    assert data["lifecycle_status"] == "registered"
+    assert data["validity_status"] == "unknown"
+    assert data["plan"] == "unknown"
+    assert "plan_state" not in data
+    assert "display_status" not in data
+
+
+def test_account_statuses_are_read_only_in_create_and_patch(client):
+    created = _create_account(
+        client,
+        lifecycle_status="invalid",
+        validity_status="invalid",
+        plan="super-plan",
+        overview={"valid": False, "lifecycle_status": "invalid", "plan": "super-plan"},
+    )
+    assert created.status_code == 200
+    account_id = created.json()["id"]
+    assert created.json()["lifecycle_status"] == "registered"
+    assert created.json()["validity_status"] == "unknown"
+    assert created.json()["plan"] == "unknown"
+
+    updated = client.patch(
+        f"/api/accounts/{account_id}",
+        json={
+            "lifecycle_status": "invalid",
+            "validity_status": "invalid",
+            "plan": "super-plan",
+            "overview": {"valid": False},
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["lifecycle_status"] == "registered"
+    assert updated.json()["validity_status"] == "unknown"
+    assert updated.json()["plan"] == "unknown"
 
 
 def test_list_accounts_empty(client):
@@ -94,10 +144,81 @@ def test_filter_accounts_by_platform(client):
     assert data["items"][0]["platform"] == "cursor"
 
 
+def test_account_filters_use_strict_and_semantics(client):
+    first = _create_account(client, platform="grok", email="first@grok.test").json()["id"]
+    second = _create_account(client, platform="grok", email="second@grok.test").json()["id"]
+    third = _create_account(client, platform="cursor", email="third@cursor.test").json()["id"]
+    _set_account_statuses(first, lifecycle="registered", validity="valid")
+    _set_account_statuses(second, lifecycle="invalid", validity="invalid")
+    _set_account_statuses(third, lifecycle="registered", validity="valid")
+
+    response = client.get(
+        "/api/accounts",
+        params={
+            "platform": "grok",
+            "lifecycle_status": "registered",
+            "validity_status": "valid",
+            "plan": "unknown",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["total"] == 1
+    assert [item["id"] for item in response.json()["items"]] == [first]
+
+    mismatch = client.get(
+        "/api/accounts",
+        params={"platform": "grok", "lifecycle_status": "registered", "validity_status": "invalid"},
+    )
+    assert mismatch.json()["total"] == 0
+
+    unknown_plan = client.get("/api/accounts", params={"platform": "grok", "plan": "not-declared"})
+    assert unknown_plan.json()["total"] == 0
+
+
+def test_export_filters_apply_only_to_select_all():
+    repository = AccountsRepository()
+    first = repository.create(AccountCreateCommand(platform="grok", email="selected@grok.test", password="x"))
+    second = repository.create(AccountCreateCommand(platform="grok", email="filtered@grok.test", password="x"))
+    _set_account_statuses(first.id, lifecycle="registered", validity="valid")
+    _set_account_statuses(second.id, lifecycle="invalid", validity="invalid")
+
+    selected = repository.select_for_export(AccountExportSelection(
+        platform="grok",
+        ids=[first.id],
+        select_all=False,
+        lifecycle_status_filter="invalid",
+        validity_status_filter="invalid",
+        plan_filter="unknown",
+        search_filter="does-not-match",
+    ))
+    assert [item.id for item in selected] == [first.id]
+
+    filtered = repository.select_for_export(AccountExportSelection(
+        platform="grok",
+        select_all=True,
+        lifecycle_status_filter="invalid",
+        validity_status_filter="invalid",
+        plan_filter="unknown",
+        search_filter="filtered",
+    ))
+    assert [item.id for item in filtered] == [second.id]
+
+
 def test_account_stats(client):
     _create_account(client)
     resp = client.get("/api/accounts/stats")
     assert resp.status_code == 200
+    payload = resp.json()
+    assert set(payload) == {
+        "total",
+        "by_platform",
+        "by_lifecycle_status",
+        "by_validity_status",
+        "by_plan",
+    }
+    assert payload["by_lifecycle_status"] == {"registered": 1}
+    assert payload["by_validity_status"] == {"unknown": 1}
+    assert payload["by_plan"] == {"unknown": 1}
 
 
 def test_export_kiro_go(client):
@@ -213,6 +334,10 @@ def test_export_grok_includes_registration_fields(client):
     assert account["password"] == "secret-pass"
     assert account["user_id"] == ""
     assert overview["lifecycle_status"] == "registered"
+    assert overview["validity_status"] == "unknown"
+    assert overview["plan"] == "unknown"
+    assert "plan_state" not in overview
+    assert "display_status" not in overview
     assert overview["summary_json"]["legacy_extra"] == {"given_name": "Ada", "family_name": "Lovelace"}
     assert credentials["sso"]["value"] == "sso-token"
     assert credentials["sso_rw"]["value"] == "rw-token"

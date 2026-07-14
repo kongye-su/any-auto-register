@@ -24,12 +24,14 @@ class FakeRepository:
     def __init__(self, existing: set[tuple[str, str, str]] | None = None):
         self.existing = set(existing or set())
         self.created: list[tuple[str, str, str]] = []
+        self.commands = []
 
     def has_account_identity(self, platform: str, email: str, password: str) -> bool:
         return (platform, email, password) in self.existing
 
     def create(self, command):
         identity = (command.platform, command.email, command.password)
+        self.commands.append(command)
         self.created.append(identity)
         self.existing.add(identity)
         return command
@@ -45,7 +47,8 @@ def _grok_payload(email: str, password: str, *, user_id: str = "") -> dict:
         },
         "account_overviews": {
             "lifecycle_status": "registered",
-            "display_status": "registered",
+            "validity_status": "unknown",
+            "plan": "unknown",
             "summary_json": {"cashier_url": "", "region": "", "trial_end_time": 0},
         },
         "account_credentials": [],
@@ -125,6 +128,38 @@ def test_grok_import_allows_same_email_with_different_password():
     assert result["skipped"] == 0
     assert result["status"] == "ok"
     assert len(service.repository.created) == 2
+
+
+def test_grok_backup_import_preserves_lifecycle_and_validity_but_resets_plan():
+    repository = FakeRepository()
+    service = AccountImportService(repository=repository)
+    item = _grok_payload("status@example.com", "secret")
+    item["account_overviews"].update(
+        {
+            "lifecycle_status": "trial",
+            "validity_status": "valid",
+            "plan": "legacy-pro",
+            "plan_state": "subscribed",
+            "display_status": "subscribed",
+            "summary_json": {
+                "valid": True,
+                "plan": "legacy-pro",
+                "plan_state": "subscribed",
+                "display_status": "subscribed",
+            },
+        }
+    )
+
+    result = service.import_grok(_grok_backup(item))
+
+    assert result["created"] == 1
+    command = repository.commands[0]
+    assert command.lifecycle_status == "trial"
+    assert command.validity_status == "valid"
+    assert command.plan == "unknown"
+    assert command.overview["plan"] == "unknown"
+    assert "plan_state" not in command.overview
+    assert "display_status" not in command.overview
 
 
 def test_platform_import_routes_registered():

@@ -38,6 +38,15 @@ def get(name: str) -> Type[BasePlatform]:
     return _registry[name]
 
 
+def normalize_platform_plan(name: str, value: object) -> str:
+    if name not in _registry:
+        load_all()
+    platform_cls = _registry.get(name)
+    if platform_cls is None:
+        return "unknown"
+    return platform_cls.normalize_plan(value)
+
+
 def _class_defaults(cls: Type[BasePlatform]) -> dict[str, list[str]]:
     """从类属性获取 fallback 默认值（仅在 DB 无数据时使用）。"""
     return {
@@ -118,6 +127,7 @@ def list_platforms() -> list:
                 "name": cls.name,
                 "display_name": cls.display_name,
                 "version": cls.version,
+                "allowed_plans": list(cls.allowed_plans),
                 **caps,
             })
         return result

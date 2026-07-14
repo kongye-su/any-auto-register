@@ -227,9 +227,7 @@ class PortalAccount(SQLModel, table=True):
     cashier_url: str = ""
     lifecycle_status: str = Field(default="registered", index=True)
     validity_status: str = Field(default="unknown", index=True)
-    plan_state: str = Field(default="unknown", index=True)
-    plan_name: str = ""
-    display_status: str = Field(default="registered", index=True)
+    plan: str = Field(default="unknown", index=True)
     overview_json: str = "{}"
     credentials_json: str = "{}"
     provider_accounts_json: str = "[]"

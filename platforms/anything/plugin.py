@@ -26,6 +26,7 @@ class AnythingPlatform(BasePlatform):
     name = "anything"
     display_name = "Anything"
     version = "1.0.0"
+    allowed_plans = ("unknown",)
 
     def __init__(self, config: RegisterConfig = None, mailbox: BaseMailbox = None):
         super().__init__(config)

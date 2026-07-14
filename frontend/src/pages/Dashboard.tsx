@@ -71,9 +71,9 @@ export default function Dashboard() {
 
   const statCards = [
     { label: '总账号数', value: stats?.total ?? '-', icon: Users, color: 'text-[var(--text-accent)]' },
-    { label: '试用中', value: stats?.by_plan_state?.trial ?? 0, icon: Clock, color: 'text-amber-400' },
-    { label: '已订阅', value: stats?.by_plan_state?.subscribed ?? 0, icon: CheckCircle, color: 'text-emerald-400' },
-    { label: '已失效', value: (stats?.by_display_status?.expired ?? 0) + (stats?.by_validity_status?.invalid ?? 0), icon: XCircle, color: 'text-red-400' },
+    { label: '试用生命周期', value: stats?.by_lifecycle_status?.trial ?? 0, icon: Clock, color: 'text-amber-400' },
+    { label: '订阅生命周期', value: stats?.by_lifecycle_status?.subscribed ?? 0, icon: CheckCircle, color: 'text-emerald-400' },
+    { label: '有效性失效', value: stats?.by_validity_status?.invalid ?? 0, icon: XCircle, color: 'text-red-400' },
   ]
   const platformEntries = Object.entries(stats?.by_platform || {})
   const totalCount = Math.max(Number(stats?.total || 0), 0)
@@ -188,7 +188,7 @@ export default function Dashboard() {
       <Card>
         <CardHeader><CardTitle>状态分布</CardTitle></CardHeader>
         <CardContent className="grid gap-4 xl:grid-cols-3">
-          {renderStatusGroup('套餐', stats?.by_plan_state, '暂无套餐分布数据')}
+          {renderStatusGroup('套餐', stats?.by_plan, '暂无套餐分布数据')}
           {renderStatusGroup('生命周期', stats?.by_lifecycle_status, '暂无生命周期分布数据')}
           {renderStatusGroup('有效性', stats?.by_validity_status, '暂无有效性分布数据')}
         </CardContent>

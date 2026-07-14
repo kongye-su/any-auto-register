@@ -34,7 +34,6 @@ class AccountCreateRequest(BaseModel):
     email: str
     password: str
     user_id: str = ""
-    lifecycle_status: str = "registered"
     overview: dict = Field(default_factory=dict)
     credentials: dict = Field(default_factory=dict)
     provider_accounts: list[dict] = Field(default_factory=list)
@@ -48,7 +47,6 @@ class AccountCreateRequest(BaseModel):
 class AccountUpdateRequest(BaseModel):
     password: str | None = None
     user_id: str | None = None
-    lifecycle_status: str | None = None
     overview: dict | None = None
     credentials: dict | None = None
     provider_accounts: list[dict] | None = None
@@ -70,7 +68,9 @@ class BatchExportRequest(BaseModel):
     platform: str = "chatgpt"
     ids: list[int] = Field(default_factory=list)
     select_all: bool = False
-    status_filter: str | None = None
+    lifecycle_status_filter: str | None = None
+    validity_status_filter: str | None = None
+    plan_filter: str | None = None
     search_filter: str | None = None
 
 
@@ -319,14 +319,24 @@ def cancel_task(
 @router.get("/accounts")
 def list_accounts(
     platform: str = "",
-    status: str = "",
+    lifecycle_status: str = "",
+    validity_status: str = "",
+    plan: str = "",
     email: str = "",
     page: int = 1,
     page_size: int = 20,
     _: PortalUser = Depends(require_admin),
     session: Session = Depends(get_db_session),
 ):
-    return PortalService(session).list_accounts(platform=platform, status_value=status, email=email, page=page, page_size=page_size)
+    return PortalService(session).list_accounts(
+        platform=platform,
+        lifecycle_status=lifecycle_status,
+        validity_status=validity_status,
+        plan=plan,
+        email=email,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.post("/accounts")
@@ -358,11 +368,18 @@ def import_accounts(
 @router.get("/accounts/export")
 def export_accounts(
     platform: str = "",
-    status: str = "",
+    lifecycle_status: str = "",
+    validity_status: str = "",
+    plan: str = "",
     _: PortalUser = Depends(require_admin),
     session: Session = Depends(get_db_session),
 ):
-    return PortalService(session).export_accounts_csv_stream(platform=platform, status_value=status)
+    return PortalService(session).export_accounts_csv_stream(
+        platform=platform,
+        lifecycle_status=lifecycle_status,
+        validity_status=validity_status,
+        plan=plan,
+    )
 
 
 @router.post("/accounts/export/json")

@@ -112,91 +112,27 @@ def _dedupe_chips(*groups: list[Any]) -> list[str]:
     return result
 
 
-def _normalize_plan_state(value: Any) -> str:
-    raw = _text(value).lower()
-    if not raw:
-        return ""
-    if raw in {"trial", "trialing", "free_trial", "trial-active", "trial_active"}:
-        return "trial"
-    if raw in {"expired", "cancelled", "canceled", "inactive", "ended"}:
-        return "expired"
-    if raw in {"free", "basic", "starter", "hobby"}:
-        return "free"
-    if raw in {"eligible", "trial_eligible"}:
-        return "eligible"
-    subscribed_hints = (
-        "pro",
-        "plus",
-        "premium",
-        "paid",
-        "student",
-        "team",
-        "business",
-        "enterprise",
-        "member",
-    )
-    if any(token in raw for token in subscribed_hints):
-        return "subscribed"
-    return raw
+LEGACY_STATUS_SUMMARY_KEYS = {
+    "status",
+    "plan_state",
+    "plan_name",
+    "display_status",
+    "membership_type",
+    "individual_membership_type",
+}
 
 
-def _derive_plan_name(overview: dict[str, Any]) -> str:
-    return _text(
-        overview.get("plan_name")
-        or overview.get("plan")
-        or overview.get("membership_type")
-        or overview.get("individual_membership_type")
-    )
-
-
-def _derive_validity_status(lifecycle_status: str, overview: dict[str, Any]) -> str:
+def _derive_validity_status(
+    lifecycle_status: str,
+    overview: dict[str, Any],
+    current_validity_status: str = "unknown",
+) -> str:
     if lifecycle_status == "invalid":
         return "invalid"
     if "valid" in overview:
         return "valid" if bool(overview.get("valid")) else "invalid"
-    return "unknown"
-
-
-def _derive_plan_state(
-    lifecycle_status: str,
-    overview: dict[str, Any],
-    trial_end_time: int,
-) -> str:
-    explicit = _normalize_plan_state(overview.get("plan_state"))
-    if explicit:
-        return explicit
-
-    candidates = [
-        overview.get("membership_type"),
-        overview.get("plan"),
-        overview.get("plan_name"),
-    ]
-    for candidate in candidates:
-        normalized = _normalize_plan_state(candidate)
-        if normalized:
-            return normalized
-
-    if lifecycle_status in {"trial", "subscribed", "expired"}:
-        return lifecycle_status
-    if overview.get("trial_eligible") and not trial_end_time:
-        return "eligible"
-    return "unknown"
-
-
-def _derive_display_status(
-    lifecycle_status: str,
-    validity_status: str,
-    plan_state: str,
-) -> str:
-    if validity_status == "invalid":
-        return "invalid"
-    if plan_state == "expired" or lifecycle_status == "expired":
-        return "expired"
-    if plan_state == "subscribed":
-        return "subscribed"
-    if plan_state == "trial":
-        return "trial"
-    return lifecycle_status or "registered"
+    current = _text(current_validity_status)
+    return current if current in {"unknown", "valid", "invalid"} else "unknown"
 
 
 def recover_lifecycle_status_for_valid_account(graph: dict[str, Any]) -> str:
@@ -207,11 +143,9 @@ def recover_lifecycle_status_for_valid_account(graph: dict[str, Any]) -> str:
     if lifecycle_status and lifecycle_status != "invalid":
         return lifecycle_status
 
-    plan_state = _normalize_plan_state(
-        graph.get("plan_state") or _safe_dict(graph.get("overview")).get("plan_state")
-    )
-    if plan_state in {"trial", "subscribed", "expired"}:
-        return plan_state
+    previous = _text(_safe_dict(graph.get("overview")).get("previous_lifecycle_status"))
+    if previous in {"registered", "trial", "subscribed", "expired"}:
+        return previous
     return "registered"
 
 
@@ -256,9 +190,16 @@ def _normalize_overview_summary(
     *,
     platform: str,
     lifecycle_status: str,
+    validity_status: str,
+    plan: str,
     summary: dict[str, Any],
 ) -> dict[str, Any]:
+    from core.registry import normalize_platform_plan
+
     payload = _safe_dict(summary)
+    for key in LEGACY_STATUS_SUMMARY_KEYS:
+        payload.pop(key, None)
+    payload.pop("plan", None)
     payload["platform"] = platform
 
     trial_end_time = int(payload.get("trial_end_time") or 0)
@@ -266,10 +207,8 @@ def _normalize_overview_summary(
     payload["cashier_url"] = _text(payload.get("cashier_url"))
     payload["region"] = _text(payload.get("region"))
 
-    validity_status = _derive_validity_status(lifecycle_status, payload)
-    plan_state = _derive_plan_state(lifecycle_status, payload, trial_end_time)
-    plan_name = _derive_plan_name(payload)
-    display_status = _derive_display_status(lifecycle_status, validity_status, plan_state)
+    normalized_validity = _derive_validity_status(lifecycle_status, payload, validity_status)
+    normalized_lifecycle = "invalid" if normalized_validity == "invalid" else lifecycle_status
 
     payload["chips"] = _dedupe_chips(payload.get("chips") or [])
     if bool(payload.get("local_matches_target")) and "当前" not in payload["chips"]:
@@ -277,11 +216,9 @@ def _normalize_overview_summary(
 
     payload.update(
         {
-            "lifecycle_status": lifecycle_status,
-            "validity_status": validity_status,
-            "plan_state": plan_state,
-            "plan_name": plan_name,
-            "display_status": display_status,
+            "lifecycle_status": normalized_lifecycle,
+            "validity_status": normalized_validity,
+            "plan": normalize_platform_plan(platform, plan),
         }
     )
     payload["remote_email"] = _text(payload.get("remote_email"))
@@ -558,9 +495,7 @@ def _serialize_overview_model(model: AccountOverviewModel) -> dict[str, Any]:
         {
             "lifecycle_status": model.lifecycle_status,
             "validity_status": model.validity_status,
-            "plan_state": model.plan_state,
-            "plan_name": model.plan_name,
-            "display_status": model.display_status,
+            "plan": model.plan,
             "remote_email": model.remote_email,
             "checked_at": model.checked_at,
         }
@@ -639,9 +574,7 @@ def load_account_graphs(session: Session, account_ids: list[int]) -> dict[int, d
         overview = _safe_dict(payload.get("overview"))
         payload["lifecycle_status"] = _text(overview.get("lifecycle_status") or "registered") or "registered"
         payload["validity_status"] = _text(overview.get("validity_status") or "unknown") or "unknown"
-        payload["plan_state"] = _text(overview.get("plan_state") or "unknown") or "unknown"
-        payload["plan_name"] = _text(overview.get("plan_name"))
-        payload["display_status"] = _text(overview.get("display_status") or payload["lifecycle_status"]) or "registered"
+        payload["plan"] = _text(overview.get("plan") or "unknown") or "unknown"
         payload["verification_mailbox"] = next(
             (
                 resource
@@ -663,9 +596,7 @@ def _graph_for_account(session: Session, account_id: int) -> dict[str, Any]:
             "provider_resources": [],
             "lifecycle_status": "registered",
             "validity_status": "unknown",
-            "plan_state": "unknown",
-            "plan_name": "",
-            "display_status": "registered",
+            "plan": "unknown",
             "verification_mailbox": None,
         },
     )
@@ -676,6 +607,9 @@ def _persist_account_graph(
     *,
     account_id: int,
     platform: str,
+    lifecycle_status: str,
+    validity_status: str,
+    plan: str,
     summary: dict[str, Any],
     platform_credentials: list[dict[str, Any]],
     provider_accounts: list[dict[str, Any]],
@@ -683,7 +617,9 @@ def _persist_account_graph(
 ) -> None:
     normalized_summary = _normalize_overview_summary(
         platform=platform,
-        lifecycle_status=_text(summary.get("lifecycle_status") or "registered") or "registered",
+        lifecycle_status=_text(lifecycle_status) or "registered",
+        validity_status=_text(validity_status) or "unknown",
+        plan=_text(plan) or "unknown",
         summary=summary,
     )
     overview = session.exec(
@@ -693,9 +629,7 @@ def _persist_account_graph(
         overview = AccountOverviewModel(account_id=account_id)
     overview.lifecycle_status = normalized_summary["lifecycle_status"]
     overview.validity_status = normalized_summary["validity_status"]
-    overview.plan_state = normalized_summary["plan_state"]
-    overview.plan_name = normalized_summary["plan_name"]
-    overview.display_status = normalized_summary["display_status"]
+    overview.plan = normalized_summary["plan"]
     overview.remote_email = _text(normalized_summary.get("remote_email"))
     overview.checked_at = _parse_checked_at(normalized_summary.get("checked_at"))
     overview.set_summary(normalized_summary)
@@ -780,6 +714,8 @@ def sync_legacy_account_graph(
     legacy_summary = _normalize_overview_summary(
         platform=platform,
         lifecycle_status=_text(lifecycle_status) or "registered",
+        validity_status=_text(current.get("validity_status")) or "unknown",
+        plan="unknown",
         summary=legacy_summary,
     )
 
@@ -813,6 +749,9 @@ def sync_legacy_account_graph(
         session,
         account_id=account_id,
         platform=platform,
+        lifecycle_status=_text(summary.get("lifecycle_status")) or "registered",
+        validity_status=_text(current.get("validity_status")) or "unknown",
+        plan="unknown",
         summary=summary,
         platform_credentials=credentials,
         provider_accounts=provider_accounts,
@@ -839,6 +778,9 @@ def sync_account_graph(session: Session, model: AccountModel) -> None:
         session,
         account_id=account_id,
         platform=platform,
+        lifecycle_status=_text(current.get("lifecycle_status")) or "registered",
+        validity_status=_text(current.get("validity_status")) or "unknown",
+        plan=_text(current.get("plan")) or "unknown",
         summary=summary,
         platform_credentials=credentials,
         provider_accounts=provider_accounts,
@@ -899,6 +841,9 @@ def sync_platform_account_graph(session: Session, model: AccountModel, account: 
         session,
         account_id=account_id,
         platform=platform,
+        lifecycle_status=lifecycle_status,
+        validity_status=_text(current.get("validity_status")) or "unknown",
+        plan=_text(current.get("plan")) or "unknown",
         summary=summary,
         platform_credentials=credentials,
         provider_accounts=provider_accounts,
@@ -911,6 +856,8 @@ def patch_account_graph(
     model: AccountModel,
     *,
     lifecycle_status: str | None = None,
+    validity_status: str | None = None,
+    plan: str | None = None,
     primary_token: str | None = None,
     cashier_url: str | None = None,
     region: str | None = None,
@@ -936,8 +883,31 @@ def patch_account_graph(
         summary["region"] = region
     if trial_end_time is not None:
         summary["trial_end_time"] = int(trial_end_time or 0)
-    effective_lifecycle = _text(lifecycle_status) or _text(current.get("lifecycle_status")) or "registered"
+    current_lifecycle = _text(current.get("lifecycle_status")) or "registered"
+    effective_lifecycle = _text(lifecycle_status) or current_lifecycle or "registered"
+    if validity_status is not None:
+        effective_validity = _text(validity_status) or "unknown"
+        if effective_validity == "valid":
+            summary["valid"] = True
+        elif effective_validity == "invalid":
+            summary["valid"] = False
+        else:
+            summary.pop("valid", None)
+    else:
+        effective_validity = _derive_validity_status(
+            effective_lifecycle,
+            summary,
+            _text(current.get("validity_status")) or "unknown",
+        )
+
+    if effective_validity == "invalid":
+        effective_lifecycle = "invalid"
+    if effective_lifecycle == "invalid" and current_lifecycle != "invalid":
+        summary["previous_lifecycle_status"] = current_lifecycle
+    elif effective_lifecycle != "invalid":
+        summary.pop("previous_lifecycle_status", None)
     summary["lifecycle_status"] = effective_lifecycle
+    effective_plan = _text(plan) or _text(current.get("plan")) or "unknown"
 
     existing_credentials = [item for item in current.get("credentials") or [] if item.get("scope") == "platform"]
     incoming_credentials: list[dict[str, Any]] = []
@@ -1003,6 +973,9 @@ def patch_account_graph(
         session,
         account_id=account_id,
         platform=model.platform,
+        lifecycle_status=effective_lifecycle,
+        validity_status=effective_validity,
+        plan=effective_plan,
         summary=summary,
         platform_credentials=credentials,
         provider_accounts=next_provider_accounts,
@@ -1026,37 +999,22 @@ def purge_account_graph(session: Session, account_id: int) -> None:
     session.exec(delete(AccountOverviewModel).where(AccountOverviewModel.account_id == account_id))
 
 
-def matches_status_filter(graph: dict[str, Any], status: str) -> bool:
-    expected = _text(status)
-    if not expected:
-        return True
-    return expected in {
-        _text(graph.get("display_status")),
-        _text(graph.get("lifecycle_status")),
-        _text(graph.get("plan_state")),
-        _text(graph.get("validity_status")),
-    }
-
-
 def compute_account_stats(graphs: list[dict[str, Any]], platforms: list[str]) -> dict[str, dict[str, int]]:
     by_platform: dict[str, int] = defaultdict(int)
     by_lifecycle_status: dict[str, int] = defaultdict(int)
-    by_plan_state: dict[str, int] = defaultdict(int)
     by_validity_status: dict[str, int] = defaultdict(int)
-    by_display_status: dict[str, int] = defaultdict(int)
+    by_plan: dict[str, int] = defaultdict(int)
 
     for platform in platforms:
         by_platform[platform] += 1
     for graph in graphs:
         by_lifecycle_status[_text(graph.get("lifecycle_status") or "registered")] += 1
-        by_plan_state[_text(graph.get("plan_state") or "unknown")] += 1
         by_validity_status[_text(graph.get("validity_status") or "unknown")] += 1
-        by_display_status[_text(graph.get("display_status") or "registered")] += 1
+        by_plan[_text(graph.get("plan") or "unknown")] += 1
 
     return {
         "by_platform": dict(by_platform),
         "by_lifecycle_status": dict(by_lifecycle_status),
-        "by_plan_state": dict(by_plan_state),
         "by_validity_status": dict(by_validity_status),
-        "by_display_status": dict(by_display_status),
+        "by_plan": dict(by_plan),
     }

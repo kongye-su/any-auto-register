@@ -17,9 +17,7 @@ class AccountRecord:
     cashier_url: str = ""
     lifecycle_status: str = "registered"
     validity_status: str = "unknown"
-    plan_state: str = "unknown"
-    plan_name: str = ""
-    display_status: str = "registered"
+    plan: str = "unknown"
     overview: dict = field(default_factory=dict)
     display_summary: dict = field(default_factory=dict)
     credentials: list[dict] = field(default_factory=list)
@@ -32,7 +30,9 @@ class AccountRecord:
 @dataclass(slots=True)
 class AccountQuery:
     platform: str = ""
-    status: str = ""
+    lifecycle_status: str = ""
+    validity_status: str = ""
+    plan: str = ""
     email: str = ""
     page: int = 1
     page_size: int = 20
@@ -45,6 +45,8 @@ class AccountCreateCommand:
     password: str
     user_id: str = ""
     lifecycle_status: str = "registered"
+    validity_status: str = "unknown"
+    plan: str = "unknown"
     overview: dict = field(default_factory=dict)
     credentials: dict = field(default_factory=dict)
     provider_accounts: list[dict] = field(default_factory=list)
@@ -60,6 +62,8 @@ class AccountUpdateCommand:
     password: Optional[str] = None
     user_id: Optional[str] = None
     lifecycle_status: Optional[str] = None
+    validity_status: Optional[str] = None
+    plan: Optional[str] = None
     overview: Optional[dict] = None
     credentials: Optional[dict] = None
     provider_accounts: Optional[list[dict]] = None
@@ -83,11 +87,9 @@ class AccountImportLine:
 class AccountStats:
     total: int
     by_platform: dict[str, int]
-    by_status: dict[str, int]
     by_lifecycle_status: dict[str, int] = field(default_factory=dict)
-    by_plan_state: dict[str, int] = field(default_factory=dict)
     by_validity_status: dict[str, int] = field(default_factory=dict)
-    by_display_status: dict[str, int] = field(default_factory=dict)
+    by_plan: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -95,5 +97,7 @@ class AccountExportSelection:
     platform: str = ""
     ids: list[int] = field(default_factory=list)
     select_all: bool = False
-    status_filter: str = ""
+    lifecycle_status_filter: str = ""
+    validity_status_filter: str = ""
+    plan_filter: str = ""
     search_filter: str = ""

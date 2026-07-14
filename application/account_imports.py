@@ -157,9 +157,6 @@ class AccountImportService:
         for key in (
             "lifecycle_status",
             "validity_status",
-            "plan_state",
-            "plan_name",
-            "display_status",
             "remote_email",
             "checked_at",
             "cashier_url",
@@ -172,10 +169,32 @@ class AccountImportService:
         lifecycle_status = str(
             overview_row.get("lifecycle_status")
             or overview.get("lifecycle_status")
-            or overview_row.get("display_status")
-            or overview.get("display_status")
             or "registered"
         ).strip() or "registered"
+        validity_status = str(
+            overview_row.get("validity_status")
+            or overview.get("validity_status")
+            or "unknown"
+        ).strip() or "unknown"
+        for key in (
+            "status",
+            "plan",
+            "plan_state",
+            "plan_name",
+            "display_status",
+            "membership_type",
+            "individual_membership_type",
+        ):
+            overview.pop(key, None)
+        overview["lifecycle_status"] = lifecycle_status
+        overview["validity_status"] = validity_status
+        overview["plan"] = "unknown"
+        if validity_status == "valid":
+            overview["valid"] = True
+        elif validity_status == "invalid":
+            overview["valid"] = False
+        else:
+            overview.pop("valid", None)
 
         credentials: dict[str, Any] = {}
         primary_token = ""
@@ -243,6 +262,8 @@ class AccountImportService:
             password=password,
             user_id=user_id,
             lifecycle_status=lifecycle_status,
+            validity_status=validity_status,
+            plan="unknown",
             overview=overview,
             credentials=credentials,
             provider_accounts=provider_accounts,

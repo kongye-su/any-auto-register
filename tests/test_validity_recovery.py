@@ -64,11 +64,11 @@ def test_single_account_check_recovers_previously_invalid_account(monkeypatch):
     overview = _overview(account_id)
     assert overview.lifecycle_status == "registered"
     assert overview.validity_status == "valid"
-    assert overview.display_status == "registered"
+    assert overview.plan == "unknown"
     assert overview.checked_at
 
 
-def test_lifecycle_validity_check_does_not_overwrite_lifecycle_status(monkeypatch):
+def test_lifecycle_validity_check_marks_lifecycle_invalid_when_validity_fails(monkeypatch):
     account_id = _create_account(lifecycle_status="registered")
     monkeypatch.setattr("core.lifecycle.get", lambda _platform: _AlwaysInvalidPlatform)
 
@@ -76,10 +76,28 @@ def test_lifecycle_validity_check_does_not_overwrite_lifecycle_status(monkeypatc
 
     assert results["invalid"] == 1
     overview = _overview(account_id)
-    assert overview.lifecycle_status == "registered"
+    assert overview.lifecycle_status == "invalid"
     assert overview.validity_status == "invalid"
-    assert overview.display_status == "invalid"
+    assert overview.plan == "unknown"
     assert overview.checked_at
+
+
+def test_invalid_validity_forces_lifecycle_invalid_and_keeps_previous_state():
+    account_id = _create_account(lifecycle_status="trial")
+    with Session(engine) as session:
+        model = session.get(AccountModel, account_id)
+        patch_account_graph(session, model, validity_status="valid")
+        patch_account_graph(session, model, validity_status="invalid")
+        session.commit()
+
+    with Session(engine) as session:
+        overview = session.exec(
+            select(AccountOverviewModel).where(AccountOverviewModel.account_id == account_id)
+        ).one()
+
+    assert overview.lifecycle_status == "invalid"
+    assert overview.validity_status == "invalid"
+    assert overview.get_summary()["previous_lifecycle_status"] == "trial"
 
 
 def test_chatgpt_subscription_status_falls_back_to_wham_usage(monkeypatch):

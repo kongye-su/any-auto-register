@@ -201,9 +201,7 @@ def build_account_display_summary(
     email: str,
     lifecycle_status: str,
     validity_status: str,
-    plan_state: str,
-    plan_name: str,
-    display_status: str,
+    plan: str,
     overview: dict[str, Any] | None,
     provider_resources: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -218,11 +216,8 @@ def build_account_display_summary(
     secondary_metrics: list[dict[str, Any]] = []
     sections: list[dict[str, Any]] = []
 
-    effective_plan_name = _text(plan_name or overview.get("plan_name") or overview.get("plan"))
-    if effective_plan_name:
-        _append_metric(secondary_metrics, _metric("plan_name", "套餐", effective_plan_name, tone="muted"))
-    if plan_state and plan_state != "unknown":
-        _append_metric(secondary_metrics, _metric("plan_state", "套餐状态", plan_state, tone="muted"))
+    if plan and plan != "unknown":
+        _append_metric(secondary_metrics, _metric("plan", "套餐", plan, tone="muted"))
     if checked_at_value:
         _append_metric(secondary_metrics, _metric("checked_at", "最近检测", checked_at_value, tone="muted"))
 
@@ -262,11 +257,9 @@ def build_account_display_summary(
             "platform": platform,
         },
         "status": {
-            "display": display_status,
             "lifecycle": lifecycle_status,
             "validity": validity_status,
-            "plan_state": plan_state,
-            "plan_name": effective_plan_name,
+            "plan": plan,
             "checked_at": checked_at_value,
         },
         "primary_metrics": primary_metrics,

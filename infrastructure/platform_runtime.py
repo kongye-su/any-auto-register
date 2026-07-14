@@ -89,25 +89,6 @@ def _build_account_overview(platform: str, data: dict[str, Any]) -> dict[str, An
     if remote_email:
         overview["remote_email"] = remote_email
 
-    plan = (
-        data.get("membership_type")
-        or (data.get("billing_info") or {}).get("membershipType")
-        or (data.get("usage_summary") or {}).get("plan_title")
-        or (data.get("subscription") or {}).get("plan")
-        or ""
-    )
-    if plan:
-        overview["plan"] = plan
-        overview["plan_name"] = str(plan)
-        overview["chips"].append(str(plan))
-        plan_lower = str(plan).strip().lower()
-        if any(token in plan_lower for token in ("pro", "plus", "premium", "business", "team", "enterprise", "student")):
-            overview["plan_state"] = "subscribed"
-        elif "trial" in plan_lower:
-            overview["plan_state"] = "trial"
-        elif plan_lower in {"free", "basic", "starter", "hobby"}:
-            overview["plan_state"] = "free"
-
     if "trial_eligible" in data:
         overview["trial_eligible"] = data.get("trial_eligible")
         overview["chips"].append("可试用" if data.get("trial_eligible") else "不可试用")
@@ -228,6 +209,7 @@ class PlatformRuntime:
                     name=item["name"],
                     display_name=item["display_name"],
                     version=item["version"],
+                    allowed_plans=list(item.get("allowed_plans") or ["unknown"]),
                     capabilities=PlatformCapabilities(
                         supported_executors=list(item.get("supported_executors", [])),
                         supported_identity_modes=list(item.get("supported_identity_modes", [])),
@@ -294,6 +276,7 @@ class PlatformRuntime:
 
             if result.get("ok") and isinstance(result.get("data"), dict):
                 data = result["data"]
+                plan_candidate = data.get("plan")
                 needs_save = False
                 credential_updates = {
                     key: value
@@ -312,11 +295,14 @@ class PlatformRuntime:
                     needs_save = True
                 if credential_updates:
                     needs_save = True
+                if plan_candidate not in (None, ""):
+                    needs_save = True
                 if needs_save:
                     model.updated_at = datetime.now(timezone.utc)
                     patch_account_graph(
                         session,
                         model,
+                        plan=str(plan_candidate) if plan_candidate not in (None, "") else None,
                         summary_updates=summary_updates or None,
                         cashier_url=summary_updates.get("cashier_url") if "cashier_url" in summary_updates else None,
                         credential_updates=credential_updates or None,

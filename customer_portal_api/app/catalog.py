@@ -30,6 +30,7 @@ PLATFORM_SEEDS: list[dict] = [
         "supported_executors": ["protocol", "headless", "headed"],
         "supported_identity_modes": ["mailbox", "oauth_browser"],
         "supported_oauth_providers": ["google", "github", "microsoft"],
+        "allowed_plans": ["unknown"],
     },
     {
         "platform_code": "cursor",
@@ -38,6 +39,7 @@ PLATFORM_SEEDS: list[dict] = [
         "supported_executors": ["headless", "headed"],
         "supported_identity_modes": ["oauth_browser"],
         "supported_oauth_providers": ["google", "github"],
+        "allowed_plans": ["unknown"],
     },
     {
         "platform_code": "kiro",
@@ -46,6 +48,7 @@ PLATFORM_SEEDS: list[dict] = [
         "supported_executors": ["headless", "headed"],
         "supported_identity_modes": ["oauth_browser"],
         "supported_oauth_providers": ["google", "github", "builderid"],
+        "allowed_plans": ["unknown"],
     },
     {
         "platform_code": "blink",
@@ -54,6 +57,7 @@ PLATFORM_SEEDS: list[dict] = [
         "supported_executors": ["protocol", "headless", "headed"],
         "supported_identity_modes": ["mailbox"],
         "supported_oauth_providers": [],
+        "allowed_plans": ["unknown"],
     },
     {
         "platform_code": "trae",
@@ -62,6 +66,7 @@ PLATFORM_SEEDS: list[dict] = [
         "supported_executors": ["headless", "headed"],
         "supported_identity_modes": ["oauth_browser"],
         "supported_oauth_providers": ["google", "github"],
+        "allowed_plans": ["unknown"],
     },
     {
         "platform_code": "tavily",
@@ -70,6 +75,7 @@ PLATFORM_SEEDS: list[dict] = [
         "supported_executors": ["protocol"],
         "supported_identity_modes": ["mailbox"],
         "supported_oauth_providers": [],
+        "allowed_plans": ["unknown"],
     },
     {
         "platform_code": "openblocklabs",
@@ -78,6 +84,7 @@ PLATFORM_SEEDS: list[dict] = [
         "supported_executors": ["protocol"],
         "supported_identity_modes": ["mailbox"],
         "supported_oauth_providers": [],
+        "allowed_plans": ["unknown"],
     },
     {
         "platform_code": "grok",
@@ -86,6 +93,7 @@ PLATFORM_SEEDS: list[dict] = [
         "supported_executors": ["headless", "headed"],
         "supported_identity_modes": ["oauth_browser"],
         "supported_oauth_providers": ["google", "x"],
+        "allowed_plans": ["unknown"],
     },
 ]
 
@@ -177,6 +185,11 @@ def platform_payload(item: dict) -> dict:
     supported_executors = list(item.get("supported_executors", []) or [])
     supported_identity_modes = list(item.get("supported_identity_modes", []) or [])
     supported_oauth_providers = list(item.get("supported_oauth_providers", []) or [])
+    allowed_plans = list(
+        item.get("allowed_plans", [])
+        or allowed_plans_for_platform(str(item.get("platform_code", item.get("name", "")) or ""))
+        or ["unknown"]
+    )
     return {
         "name": item["platform_code"],
         "display_name": item["display_name"],
@@ -184,10 +197,22 @@ def platform_payload(item: dict) -> dict:
         "supported_executors": supported_executors,
         "supported_identity_modes": supported_identity_modes,
         "supported_oauth_providers": supported_oauth_providers,
+        "allowed_plans": allowed_plans,
         "supported_executor_options": choice_options(supported_executors, EXECUTOR_LABELS),
         "supported_identity_mode_options": choice_options(supported_identity_modes, IDENTITY_MODE_LABELS),
         "supported_oauth_provider_options": choice_options(supported_oauth_providers, OAUTH_PROVIDER_LABELS),
     }
+
+
+def normalize_platform_plan(platform_code: str, value: object) -> str:
+    allowed_plans = allowed_plans_for_platform(platform_code)
+    candidate = str(value or "unknown").strip() or "unknown"
+    return candidate if candidate in allowed_plans else "unknown"
+
+
+def allowed_plans_for_platform(platform_code: str) -> list[str]:
+    seed = next((item for item in PLATFORM_SEEDS if item["platform_code"] == platform_code), None)
+    return list((seed or {}).get("allowed_plans", []) or ["unknown"])
 
 
 def collect_platform_choice_options(platforms: list[dict]) -> dict[str, list[dict]]:

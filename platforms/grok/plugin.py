@@ -11,6 +11,7 @@ class GrokPlatform(BasePlatform):
     name = "grok"
     display_name = "Grok"
     version = "1.0.0"
+    allowed_plans = ("unknown",)
     supported_executors = ["headless", "headed"]
     supported_identity_modes = ["mailbox", "oauth_browser"]
     supported_oauth_providers = ["google", "x"]

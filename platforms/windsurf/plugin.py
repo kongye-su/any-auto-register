@@ -37,6 +37,7 @@ class WindsurfPlatform(BasePlatform):
     name = "windsurf"
     display_name = "Windsurf"
     version = "1.0.0"
+    allowed_plans = ("unknown",)
     supported_executors = ["protocol", "headless", "headed"]
     supported_identity_modes = ["mailbox"]
     protocol_captcha_order = ("2captcha", "capsolver", "auto")

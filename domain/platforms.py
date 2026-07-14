@@ -15,4 +15,5 @@ class PlatformDescriptor:
     name: str
     display_name: str
     version: str
+    allowed_plans: list[str]
     capabilities: PlatformCapabilities

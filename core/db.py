@@ -40,9 +40,7 @@ class AccountOverviewModel(SQLModel, table=True):
     account_id: int = Field(primary_key=True, foreign_key="accounts.id")
     lifecycle_status: str = Field(default="registered", index=True)
     validity_status: str = Field(default="unknown", index=True)
-    plan_state: str = Field(default="unknown", index=True)
-    plan_name: str = ""
-    display_status: str = Field(default="registered", index=True)
+    plan: str = Field(default="unknown", index=True)
     remote_email: str = ""
     checked_at: Optional[datetime] = None
     summary_json: str = "{}"
@@ -444,11 +442,124 @@ def _migrate_legacy_accounts_schema() -> None:
         connection.exec_driver_sql("PRAGMA foreign_keys=ON")
 
 
+LEGACY_OVERVIEW_STATUS_COLUMNS = {"plan_state", "plan_name", "display_status"}
+LEGACY_OVERVIEW_SUMMARY_KEYS = {
+    "status",
+    "plan_state",
+    "plan_name",
+    "display_status",
+    "membership_type",
+    "individual_membership_type",
+}
+
+
+def _migrate_account_overviews_status_schema() -> None:
+    inspector = inspect(engine)
+    if "account_overviews" not in set(inspector.get_table_names()):
+        return
+    columns = {column["name"] for column in inspector.get_columns("account_overviews")}
+    if "plan" in columns and not (columns & LEGACY_OVERVIEW_STATUS_COLUMNS):
+        return
+
+    with engine.begin() as connection:
+        rows = connection.exec_driver_sql(
+            """
+            SELECT
+                account_id,
+                COALESCE(lifecycle_status, 'registered') AS lifecycle_status,
+                COALESCE(validity_status, 'unknown') AS validity_status,
+                COALESCE(remote_email, '') AS remote_email,
+                checked_at,
+                COALESCE(summary_json, '{}') AS summary_json,
+                created_at,
+                updated_at
+            FROM account_overviews
+            """
+        ).mappings().all()
+
+    migrated_rows = []
+    for row in rows:
+        lifecycle_status = str(row["lifecycle_status"] or "registered")
+        validity_status = str(row["validity_status"] or "unknown")
+        summary = _load_json(str(row["summary_json"] or "{}"))
+        for key in LEGACY_OVERVIEW_SUMMARY_KEYS:
+            summary.pop(key, None)
+        summary.update(
+            {
+                "lifecycle_status": lifecycle_status,
+                "validity_status": validity_status,
+                "plan": "unknown",
+            }
+        )
+        if validity_status == "valid":
+            summary["valid"] = True
+        elif validity_status == "invalid":
+            summary["valid"] = False
+        else:
+            summary.pop("valid", None)
+        migrated_rows.append(
+            {
+                "account_id": int(row["account_id"]),
+                "lifecycle_status": lifecycle_status,
+                "validity_status": validity_status,
+                "plan": "unknown",
+                "remote_email": str(row["remote_email"] or ""),
+                "checked_at": row["checked_at"],
+                "summary_json": json.dumps(summary, ensure_ascii=False),
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
+            }
+        )
+
+    with engine.begin() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.exec_driver_sql(
+            """
+            CREATE TABLE account_overviews__new (
+                account_id INTEGER NOT NULL PRIMARY KEY,
+                lifecycle_status VARCHAR NOT NULL,
+                validity_status VARCHAR NOT NULL,
+                plan VARCHAR NOT NULL,
+                remote_email VARCHAR NOT NULL,
+                checked_at DATETIME,
+                summary_json VARCHAR NOT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                FOREIGN KEY(account_id) REFERENCES accounts (id)
+            )
+            """
+        )
+        if migrated_rows:
+            connection.exec_driver_sql(
+                """
+                INSERT INTO account_overviews__new (
+                    account_id, lifecycle_status, validity_status, plan, remote_email,
+                    checked_at, summary_json, created_at, updated_at
+                ) VALUES (
+                    :account_id, :lifecycle_status, :validity_status, :plan, :remote_email,
+                    :checked_at, :summary_json, :created_at, :updated_at
+                )
+                """,
+                migrated_rows,
+            )
+        connection.exec_driver_sql("DROP TABLE account_overviews")
+        connection.exec_driver_sql("ALTER TABLE account_overviews__new RENAME TO account_overviews")
+        connection.exec_driver_sql(
+            "CREATE INDEX ix_account_overviews_lifecycle_status ON account_overviews (lifecycle_status)"
+        )
+        connection.exec_driver_sql(
+            "CREATE INDEX ix_account_overviews_validity_status ON account_overviews (validity_status)"
+        )
+        connection.exec_driver_sql("CREATE INDEX ix_account_overviews_plan ON account_overviews (plan)")
+        connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+
+
 def init_db():
     SQLModel.metadata.create_all(engine)
     from core.account_graph import sync_all_account_graphs
     from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
 
+    _migrate_account_overviews_status_schema()
     _migrate_legacy_accounts_schema()
     _ensure_column("provider_definitions", "category", "TEXT DEFAULT ''")
     SQLModel.metadata.create_all(engine)
