@@ -26,7 +26,6 @@ GROK_OAUTH_SCOPE = (
 GROK_OAUTH_REFERRER = "grok-build"
 GROK_OAUTH_VERSION = "0.2.93"
 GROK_OAUTH_NEXT_ACTION = "4005315a1d7e426de592990bb54bb37471f39dd6d2"
-GROK_OAUTH_TIMEZONE = timezone(timedelta(hours=8))
 GROK_BROWSER_UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
@@ -136,8 +135,8 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _format_utc8(value: datetime) -> str:
-    return value.astimezone(GROK_OAUTH_TIMEZONE).replace(microsecond=0).isoformat()
+def _format_utc(value: datetime) -> str:
+    return value.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _jwt_exp(access_token: str) -> datetime | None:
@@ -183,8 +182,8 @@ def _token_metadata(payload: dict, *, require_refresh_token: bool = True) -> dic
         "id_token": str(payload.get("id_token") or "").strip(),
         "token_type": str(payload.get("token_type") or "Bearer").strip() or "Bearer",
         "expires_in": expires_in,
-        "expired": _format_utc8(expired),
-        "last_refresh": _format_utc8(now),
+        "expired": _format_utc(expired),
+        "last_refresh": _format_utc(now),
     }
 
 

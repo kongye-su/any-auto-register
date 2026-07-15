@@ -6,7 +6,7 @@ import io
 import json
 import zipfile
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from core.datetime_utils import ensure_utc_datetime, serialize_datetime
@@ -372,7 +372,7 @@ def _format_grok_cpa_timestamp(value: datetime | str | None) -> str:
     normalized = ensure_utc_datetime(value)
     if normalized is None:
         return ""
-    return normalized.astimezone(timezone(timedelta(hours=8))).replace(microsecond=0).isoformat()
+    return normalized.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _safe_filename_part(value: str) -> str:
