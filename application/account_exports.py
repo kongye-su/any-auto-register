@@ -731,7 +731,7 @@ class AccountExportsService:
             content=content,
         )
 
-    def export_grok_cpa(self, selection: AccountExportSelection) -> list[ExportArtifact]:
+    def export_grok_cpa(self, selection: AccountExportSelection) -> ExportArtifact:
         selection.platform = selection.platform or GROK_PLATFORM
         if selection.platform != GROK_PLATFORM:
             raise ValueError("Only Grok accounts can be exported as CPA files")
@@ -741,29 +741,37 @@ class AccountExportsService:
             for credential in self.oauth_repository.list_for_account_ids([item.id for item in items])
             if credential.platform == GROK_PLATFORM
         }
-        missing = [
-            item.email
-            for item in items
+        exportable: list[tuple[AccountRecord, object]] = []
+        for item in items:
+            credential = oauth_by_account.get(item.id)
             if not (
-                (credential := oauth_by_account.get(item.id))
+                credential
                 and str(credential.access_token or "").strip()
                 and str(credential.refresh_token or "").strip()
-            )
-        ]
-        if missing:
-            raise ValueError(f"Grok accounts missing OAuth tokens: {', '.join(missing)}")
+            ):
+                continue
+            exportable.append((item, credential))
+        if not exportable:
+            raise ValueError("没有可导出的 Grok CPA 账号：所选账号均缺少完整 OAuth Token")
 
-        files: list[ExportArtifact] = []
-        for item in items:
-            payload = _grok_cpa_payload(item, oauth_by_account[item.id])
-            files.append(
-                ExportArtifact(
-                    filename=f"xai-{_safe_filename_part(item.email)}.json",
-                    media_type="application/json",
-                    content=json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n",
+        buffer = io.BytesIO()
+        used_names: dict[str, int] = {}
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for item, credential in exportable:
+                payload = _grok_cpa_payload(item, credential)
+                stem = f"xai-{_safe_filename_part(item.email)}"
+                used_names[stem] = used_names.get(stem, 0) + 1
+                suffix = "" if used_names[stem] == 1 else f"-{used_names[stem]}"
+                archive.writestr(
+                    f"{stem}{suffix}.json",
+                    json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n",
                 )
-            )
-        return files
+        buffer.seek(0)
+        return ExportArtifact(
+            filename=_timestamp_name("grok_cpa", "zip"),
+            media_type="application/zip",
+            content=buffer,
+        )
 
     def export_grok(self, selection: AccountExportSelection) -> ExportArtifact:
         selection.platform = GROK_PLATFORM

@@ -9,7 +9,7 @@ import {
   type GrokExportFilters,
   type GrokExportMode,
 } from '@/lib/grok-export'
-import { apiDownload, apiFetch, triggerBrowserDownload } from '@/lib/utils'
+import { apiDownload, triggerBrowserDownload } from '@/lib/utils'
 
 type GrokExportModalProps = {
   total: number
@@ -37,29 +37,11 @@ export function GrokExportModal({
     setError('')
     const request = buildGrokExportRequest(selectedIds, filters)
     try {
-      if (mode === 'grok-cpa') {
-        const manifest = await apiFetch('/accounts/export/grok-cpa', {
-          method: 'POST',
-          body: JSON.stringify(request),
-        })
-        const files = Array.isArray(manifest?.files) ? manifest.files : []
-        if (files.length === 0) throw new Error('没有可导出的 CPA 文件')
-        for (const file of files) {
-          const filename = String(file?.filename || '').trim()
-          const content = String(file?.content || '')
-          if (!filename) continue
-          triggerBrowserDownload(
-            new Blob([content], { type: 'application/json;charset=utf-8' }),
-            filename,
-          )
-        }
-      } else {
-        const { blob, filename } = await apiDownload(`/accounts/export/${mode}`, {
-          method: 'POST',
-          body: JSON.stringify(request),
-        })
-        triggerBrowserDownload(blob, filename)
-      }
+      const { blob, filename } = await apiDownload(`/accounts/export/${mode}`, {
+        method: 'POST',
+        body: JSON.stringify(request),
+      })
+      triggerBrowserDownload(blob, filename)
       onClose()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '导出失败')
@@ -126,7 +108,7 @@ export function GrokExportModal({
             <div>导出范围：<span className="text-[var(--text-primary)]">{hasSelection ? `${targetCount} 个已选账号` : `${targetCount} 个筛选结果`}</span></div>
             <div className="mt-1">导出模式：<span className="text-[var(--text-primary)]">{selectedMode?.label || '-'}</span></div>
             {mode === 'grok-cpa' ? (
-              <div className="mt-2 text-amber-400">CPA 模式要求每个账号都已完成 OAuth 认证，并会下载多个 JSON 文件。</div>
+              <div className="mt-2 text-amber-400">CPA 模式会跳过 OAuth Token 不完整的账号，并将其余 JSON 文件打包为一个 ZIP。</div>
             ) : null}
           </div>
 

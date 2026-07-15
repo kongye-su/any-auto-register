@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
+import zipfile
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -478,7 +480,7 @@ def test_export_grok_includes_registration_fields(client):
     assert item["provider_resources"] == []
 
 
-def test_export_grok_cpa_returns_one_compact_file_per_account():
+def test_export_grok_cpa_returns_zip_with_compact_file_per_valid_account():
     repository = AccountsRepository()
     account = repository.create(
         AccountCreateCommand(
@@ -498,16 +500,20 @@ def test_export_grok_cpa_returns_one_compact_file_per_account():
         last_refresh_at=datetime(2026, 7, 15, 10, 5, 11, tzinfo=timezone.utc),
     )
 
-    files = AccountExportsService(repository).export_grok_cpa(
+    artifact = AccountExportsService(repository).export_grok_cpa(
         AccountExportSelection(platform="grok", ids=[account.id])
     )
 
-    assert len(files) == 1
-    assert files[0].filename == "xai-cpa_export@grok.test.json"
-    assert files[0].media_type == "application/json"
-    assert files[0].content.endswith("\n")
-    assert files[0].content.count("\n") == 1
-    payload = json.loads(files[0].content)
+    assert artifact.filename.startswith("grok_cpa_")
+    assert artifact.filename.endswith(".zip")
+    assert artifact.media_type == "application/zip"
+    assert isinstance(artifact.content, io.BytesIO)
+    with zipfile.ZipFile(artifact.content) as archive:
+        assert archive.namelist() == ["xai-cpa_export@grok.test.json"]
+        content = archive.read("xai-cpa_export@grok.test.json").decode("utf-8")
+    assert content.endswith("\n")
+    assert content.count("\n") == 1
+    payload = json.loads(content)
     assert payload == {
         "type": "xai",
         "auth_kind": "oauth",
@@ -531,10 +537,10 @@ def test_export_grok_cpa_returns_one_compact_file_per_account():
         },
         "sso": "sso-token",
     }
-    assert files[0].content == json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
+    assert content == json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
 
 
-def test_export_grok_cpa_rejects_accounts_without_oauth_tokens():
+def test_export_grok_cpa_rejects_selection_without_valid_oauth_tokens():
     repository = AccountsRepository()
     account = repository.create(
         AccountCreateCommand(
@@ -545,13 +551,51 @@ def test_export_grok_cpa_rejects_accounts_without_oauth_tokens():
         )
     )
 
-    with pytest.raises(ValueError, match="missing-oauth@grok.test"):
+    with pytest.raises(ValueError, match="没有可导出的 Grok CPA 账号"):
         AccountExportsService(repository).export_grok_cpa(
             AccountExportSelection(platform="grok", ids=[account.id])
         )
 
 
-def test_export_grok_cpa_endpoint_returns_file_manifest(client):
+def test_export_grok_cpa_skips_accounts_without_complete_oauth_tokens():
+    repository = AccountsRepository()
+    valid = repository.create(
+        AccountCreateCommand(
+            platform="grok",
+            email="valid-cpa@grok.test",
+            password="secret",
+            credentials={"sso": "valid-sso"},
+        )
+    )
+    invalid = repository.create(
+        AccountCreateCommand(
+            platform="grok",
+            email="invalid-cpa@grok.test",
+            password="secret",
+            credentials={"sso": "invalid-sso"},
+        )
+    )
+    AccountOAuthRepository().save(
+        account_id=valid.id,
+        platform="grok",
+        access_token=_make_jwt({"sub": "valid-sub", "exp": 1777166030}),
+        refresh_token="valid-refresh",
+        expires_at=datetime(2026, 7, 15, 11, 5, 11, tzinfo=timezone.utc),
+        last_refresh_at=datetime(2026, 7, 15, 10, 5, 11, tzinfo=timezone.utc),
+    )
+
+    artifact = AccountExportsService(repository).export_grok_cpa(
+        AccountExportSelection(platform="grok", ids=[valid.id, invalid.id])
+    )
+
+    assert isinstance(artifact.content, io.BytesIO)
+    with zipfile.ZipFile(artifact.content) as archive:
+        assert archive.namelist() == ["xai-valid-cpa@grok.test.json"]
+        payload = json.loads(archive.read(archive.namelist()[0]))
+    assert payload["email"] == "valid-cpa@grok.test"
+
+
+def test_export_grok_cpa_endpoint_returns_zip_download(client):
     account_id = client.post(
         "/api/accounts",
         json={
@@ -576,11 +620,12 @@ def test_export_grok_cpa_endpoint_returns_file_manifest(client):
     )
 
     assert response.status_code == 200
-    files = response.json()["files"]
-    assert len(files) == 1
-    assert files[0]["filename"] == "xai-manifest@grok.test.json"
-    assert files[0]["content"].endswith("\n")
-    assert json.loads(files[0]["content"])["sub"] == "manifest-sub"
+    assert response.headers["content-type"] == "application/zip"
+    assert "grok_cpa_" in response.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.namelist() == ["xai-manifest@grok.test.json"]
+        payload = json.loads(archive.read("xai-manifest@grok.test.json"))
+    assert payload["sub"] == "manifest-sub"
 
 
 def test_export_cpa_uses_standard_payload_schema():

@@ -17,7 +17,7 @@ export const GROK_EXPORT_MODES = [
   {
     value: 'grok-cpa',
     label: 'CPA',
-    description: '为每个账号导出独立的 xai-*.json OAuth 文件。',
+    description: '将 OAuth Token 完整账号的 xai-*.json 文件打包为 ZIP。',
   },
 ] as const
 
