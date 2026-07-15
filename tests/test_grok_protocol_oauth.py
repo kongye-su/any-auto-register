@@ -34,7 +34,13 @@ class FakeCookies:
         self.values = [FakeCookie(name, value) for name, value in values]
 
     def __iter__(self):
-        return iter(self.values)
+        return iter(self.keys())
+
+    def keys(self):
+        return [cookie.name for cookie in self.values]
+
+    def items(self):
+        return [(cookie.name, cookie.value) for cookie in self.values]
 
     def set(self, name, value, **kwargs):
         self.values = [cookie for cookie in self.values if cookie.name != name]
@@ -98,7 +104,7 @@ def test_run_with_cookies_injects_both_cookies(monkeypatch):
     result = worker.run_with_cookies(sso="read-token", sso_rw="write-token")
 
     assert result == {"session": session}
-    assert {cookie.name: cookie.value for cookie in session.cookies} == {
+    assert dict(session.cookies.items()) == {
         "sso": "read-token",
         "sso-rw": "write-token",
     }
@@ -132,7 +138,7 @@ def test_refresh_with_token_uses_refresh_grant_and_allows_rotating_refresh_token
         "client_id": protocol_mailbox.GROK_OAUTH_CLIENT_ID,
     }
     assert result["refresh_token"] == ""
-    assert result["expired"] == "2026-07-13T07:00:00Z"
+    assert result["expired"] == "2026-07-13T15:00:00+08:00"
 
 
 def test_run_with_session_completes_oauth_and_returns_metadata(monkeypatch):
@@ -180,8 +186,8 @@ def test_run_with_session_completes_oauth_and_returns_metadata(monkeypatch):
         "id_token": "id-token",
         "token_type": "Bearer",
         "expires_in": 7200,
-        "expired": "2026-07-13T07:00:00Z",
-        "last_refresh": "2026-07-13T06:00:00Z",
+        "expired": "2026-07-13T15:00:00+08:00",
+        "last_refresh": "2026-07-13T14:00:00+08:00",
     }
 
 
@@ -197,8 +203,8 @@ def test_token_metadata_falls_back_to_expires_in(monkeypatch):
         }
     )
 
-    assert result["expired"] == "2026-07-13T06:02:00Z"
-    assert result["last_refresh"] == "2026-07-13T06:00:00Z"
+    assert result["expired"] == "2026-07-13T14:02:00+08:00"
+    assert result["last_refresh"] == "2026-07-13T14:00:00+08:00"
 
 
 def test_run_with_cookies_rejects_blank_values():

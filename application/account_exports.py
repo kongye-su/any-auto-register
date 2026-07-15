@@ -6,10 +6,10 @@ import io
 import json
 import zipfile
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from core.datetime_utils import serialize_datetime
+from core.datetime_utils import ensure_utc_datetime, serialize_datetime
 from domain.accounts import AccountExportSelection, AccountRecord
 from infrastructure.account_oauth_repository import AccountOAuthRepository
 from infrastructure.accounts_repository import AccountsRepository
@@ -368,6 +368,62 @@ def _grok_export_payload(item: AccountRecord, oauth_credentials: list | None = N
     }
 
 
+def _format_grok_cpa_timestamp(value: datetime | str | None) -> str:
+    normalized = ensure_utc_datetime(value)
+    if normalized is None:
+        return ""
+    return normalized.astimezone(timezone(timedelta(hours=8))).replace(microsecond=0).isoformat()
+
+
+def _safe_filename_part(value: str) -> str:
+    return "".join(
+        character if character.isalnum() or character in "._@+-" else "_"
+        for character in str(value or "").strip()
+    )
+
+
+def _grok_cpa_payload(item: AccountRecord, oauth_credential) -> dict:
+    from platforms.grok.protocol_mailbox import (
+        GROK_OAUTH_BASE_URL,
+        GROK_OAUTH_REDIRECT_URI,
+        GROK_OAUTH_TOKEN_URL,
+        GROK_OAUTH_VERSION,
+        GROK_TOKEN_UA,
+    )
+
+    access_token = str(oauth_credential.access_token or "").strip()
+    access_payload = _decode_jwt_payload(access_token)
+    sub = str(access_payload.get("sub") or access_payload.get("principal_id") or "").strip()
+    expires_at = oauth_credential.expires_at
+    if expires_at is None:
+        exp = access_payload.get("exp")
+        if isinstance(exp, (int, float)) and exp > 0:
+            expires_at = datetime.fromtimestamp(exp, tz=timezone.utc)
+    return {
+        "type": "xai",
+        "auth_kind": "oauth",
+        "access_token": access_token,
+        "refresh_token": str(oauth_credential.refresh_token or "").strip(),
+        "token_type": "Bearer",
+        "expired": _format_grok_cpa_timestamp(expires_at),
+        "last_refresh": _format_grok_cpa_timestamp(oauth_credential.last_refresh_at),
+        "email": item.email,
+        "sub": sub,
+        "base_url": GROK_OAUTH_BASE_URL,
+        "token_endpoint": GROK_OAUTH_TOKEN_URL,
+        "redirect_uri": GROK_OAUTH_REDIRECT_URI,
+        "disabled": False,
+        "headers": {
+            "x-grok-client-version": GROK_OAUTH_VERSION,
+            "x-xai-token-auth": "xai-grok-cli",
+            "x-authenticateresponse": "authenticate-response",
+            "x-grok-client-identifier": "grok-pager",
+            "User-Agent": GROK_TOKEN_UA,
+        },
+        "sso": _credential_value(item, "sso") or _credential_value(item, "sso_rw"),
+    }
+
+
 def _platform_export_placeholder(platform: str) -> dict:
     return {
         "platform": platform,
@@ -674,6 +730,40 @@ class AccountExportsService:
             media_type="text/plain",
             content=content,
         )
+
+    def export_grok_cpa(self, selection: AccountExportSelection) -> list[ExportArtifact]:
+        selection.platform = selection.platform or GROK_PLATFORM
+        if selection.platform != GROK_PLATFORM:
+            raise ValueError("Only Grok accounts can be exported as CPA files")
+        items = self.repository.select_for_export(selection)
+        oauth_by_account = {
+            int(credential.account_id): credential
+            for credential in self.oauth_repository.list_for_account_ids([item.id for item in items])
+            if credential.platform == GROK_PLATFORM
+        }
+        missing = [
+            item.email
+            for item in items
+            if not (
+                (credential := oauth_by_account.get(item.id))
+                and str(credential.access_token or "").strip()
+                and str(credential.refresh_token or "").strip()
+            )
+        ]
+        if missing:
+            raise ValueError(f"Grok accounts missing OAuth tokens: {', '.join(missing)}")
+
+        files: list[ExportArtifact] = []
+        for item in items:
+            payload = _grok_cpa_payload(item, oauth_by_account[item.id])
+            files.append(
+                ExportArtifact(
+                    filename=f"xai-{_safe_filename_part(item.email)}.json",
+                    media_type="application/json",
+                    content=json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n",
+                )
+            )
+        return files
 
     def export_grok(self, selection: AccountExportSelection) -> ExportArtifact:
         selection.platform = GROK_PLATFORM

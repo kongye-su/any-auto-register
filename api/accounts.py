@@ -290,6 +290,30 @@ def export_accounts_grok_sso(body: BatchExportRequest):
     return _stream_artifact(artifact)
 
 
+@router.post("/export/grok-cpa")
+def export_accounts_grok_cpa(body: BatchExportRequest):
+    try:
+        artifacts = exports_service.export_grok_cpa(
+            AccountExportSelection(
+                platform="grok",
+                ids=body.ids,
+                select_all=body.select_all,
+                lifecycle_status_filter=body.lifecycle_status_filter or "",
+                validity_status_filter=body.validity_status_filter or "",
+                plan_filter=body.plan_filter or "",
+                search_filter=body.search_filter or "",
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {
+        "files": [
+            {"filename": artifact.filename, "content": artifact.content}
+            for artifact in artifacts
+        ]
+    }
+
+
 @router.post("/export/grok")
 def export_accounts_grok(body: BatchExportRequest):
     try:

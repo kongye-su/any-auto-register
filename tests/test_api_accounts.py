@@ -5,6 +5,8 @@ import base64
 import json
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from application.account_exports import AccountExportsService
 from core.account_graph import patch_account_graph
 from core.db import AccountModel, engine
@@ -474,6 +476,111 @@ def test_export_grok_includes_registration_fields(client):
     assert oauth_credentials[0]["updated_at"]
     assert item["provider_accounts"] == []
     assert item["provider_resources"] == []
+
+
+def test_export_grok_cpa_returns_one_compact_file_per_account():
+    repository = AccountsRepository()
+    account = repository.create(
+        AccountCreateCommand(
+            platform="grok",
+            email="cpa export@grok.test",
+            password="secret",
+            credentials={"sso": "sso-token", "sso_rw": "rw-token"},
+        )
+    )
+    access_token = _make_jwt({"sub": "grok-sub", "exp": 1777166030})
+    AccountOAuthRepository().save(
+        account_id=account.id,
+        platform="grok",
+        access_token=access_token,
+        refresh_token="grok-refresh",
+        expires_at=datetime(2026, 7, 15, 11, 5, 11, tzinfo=timezone.utc),
+        last_refresh_at=datetime(2026, 7, 15, 10, 5, 11, tzinfo=timezone.utc),
+    )
+
+    files = AccountExportsService(repository).export_grok_cpa(
+        AccountExportSelection(platform="grok", ids=[account.id])
+    )
+
+    assert len(files) == 1
+    assert files[0].filename == "xai-cpa_export@grok.test.json"
+    assert files[0].media_type == "application/json"
+    assert files[0].content.endswith("\n")
+    assert files[0].content.count("\n") == 1
+    payload = json.loads(files[0].content)
+    assert payload == {
+        "type": "xai",
+        "auth_kind": "oauth",
+        "access_token": access_token,
+        "refresh_token": "grok-refresh",
+        "token_type": "Bearer",
+        "expired": "2026-07-15T19:05:11+08:00",
+        "last_refresh": "2026-07-15T18:05:11+08:00",
+        "email": "cpa export@grok.test",
+        "sub": "grok-sub",
+        "base_url": "https://cli-chat-proxy.grok.com/v1",
+        "token_endpoint": "https://auth.x.ai/oauth2/token",
+        "redirect_uri": "http://127.0.0.1:56121/callback",
+        "disabled": False,
+        "headers": {
+            "x-grok-client-version": "0.2.93",
+            "x-xai-token-auth": "xai-grok-cli",
+            "x-authenticateresponse": "authenticate-response",
+            "x-grok-client-identifier": "grok-pager",
+            "User-Agent": "grok-pager/0.2.93 grok-shell/0.2.93 (linux; x86_64)",
+        },
+        "sso": "sso-token",
+    }
+    assert files[0].content == json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
+def test_export_grok_cpa_rejects_accounts_without_oauth_tokens():
+    repository = AccountsRepository()
+    account = repository.create(
+        AccountCreateCommand(
+            platform="grok",
+            email="missing-oauth@grok.test",
+            password="secret",
+            credentials={"sso": "sso-token"},
+        )
+    )
+
+    with pytest.raises(ValueError, match="missing-oauth@grok.test"):
+        AccountExportsService(repository).export_grok_cpa(
+            AccountExportSelection(platform="grok", ids=[account.id])
+        )
+
+
+def test_export_grok_cpa_endpoint_returns_file_manifest(client):
+    account_id = client.post(
+        "/api/accounts",
+        json={
+            "platform": "grok",
+            "email": "manifest@grok.test",
+            "password": "secret",
+            "credentials": {"sso": "sso-token"},
+        },
+    ).json()["id"]
+    AccountOAuthRepository().save(
+        account_id=account_id,
+        platform="grok",
+        access_token=_make_jwt({"sub": "manifest-sub", "exp": 1777166030}),
+        refresh_token="manifest-refresh",
+        expires_at=datetime(2026, 7, 15, 11, 5, 11, tzinfo=timezone.utc),
+        last_refresh_at=datetime(2026, 7, 15, 10, 5, 11, tzinfo=timezone.utc),
+    )
+
+    response = client.post(
+        "/api/accounts/export/grok-cpa",
+        json={"platform": "grok", "ids": [account_id]},
+    )
+
+    assert response.status_code == 200
+    files = response.json()["files"]
+    assert len(files) == 1
+    assert files[0]["filename"] == "xai-manifest@grok.test.json"
+    assert files[0]["content"].endswith("\n")
+    assert json.loads(files[0]["content"])["sub"] == "manifest-sub"
 
 
 def test_export_cpa_uses_standard_payload_schema():
