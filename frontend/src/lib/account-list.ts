@@ -1,5 +1,5 @@
-export const ACCOUNT_PAGE_SIZE = 20
-export const ACCOUNT_PAGE_SIZE_OPTIONS = [20, 50, 100] as const
+export const ACCOUNT_PAGE_SIZE = 30
+export const ACCOUNT_PAGE_SIZE_OPTIONS = [30, 50, 100] as const
 
 export type AccountListParamsInput = {
   platform: string
@@ -37,4 +37,8 @@ export function buildAccountListParams(input: AccountListParamsInput) {
   if (input.validityStatus) params.set('validity_status', input.validityStatus)
   if (input.plan) params.set('plan', input.plan)
   return params
+}
+
+export function buildAccountDetailPath(accountId: number) {
+  return `/accounts/${positiveInteger(accountId, 0)}`
 }

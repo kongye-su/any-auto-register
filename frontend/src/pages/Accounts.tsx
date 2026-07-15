@@ -5,14 +5,14 @@ import { getConfig, getConfigOptions, getPlatforms } from '@/lib/app-data'
 import type { ConfigOptionsResponse } from '@/lib/config-options'
 import { getCaptchaStrategyLabel } from '@/lib/config-options'
 import { apiDownload, apiFetch, triggerBrowserDownload } from '@/lib/utils'
-import { ACCOUNT_PAGE_SIZE, ACCOUNT_PAGE_SIZE_OPTIONS, buildAccountListParams, clampAccountPage, getAccountPageCount } from '@/lib/account-list'
+import { ACCOUNT_PAGE_SIZE, ACCOUNT_PAGE_SIZE_OPTIONS, buildAccountDetailPath, buildAccountListParams, clampAccountPage, getAccountPageCount } from '@/lib/account-list'
 import { buildExecutorOptions, buildRegistrationOptions, hasReusableOAuthBrowser, pickOAuthExecutor } from '@/lib/registration'
 import { TaskLogPanel } from '@/components/tasks/TaskLogPanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { getTaskStatusText, TASK_STATUS_VARIANTS } from '@/lib/tasks'
-import { RefreshCw, Copy, ExternalLink, Download, Upload, Plus, X, Mail, Trash2, Zap, ChevronDown, ChevronLeft, ChevronRight, KeyRound } from 'lucide-react'
+import { RefreshCw, Copy, Download, Upload, Plus, X, Mail, Trash2, Zap, ChevronDown, ChevronLeft, ChevronRight, KeyRound } from 'lucide-react'
 
 const STATUS_VARIANT: Record<string, any> = {
   registered: 'default', trial: 'success', subscribed: 'success',
@@ -1629,6 +1629,7 @@ export default function Accounts() {
   const [validityStatusFilter, setValidityStatusFilter] = useState('')
   const [planFilter, setPlanFilter] = useState('')
   const [detail, setDetail] = useState<any | null>(null)
+  const [detailLoadingId, setDetailLoadingId] = useState<number | null>(null)
   const [showImport, setShowImport] = useState(false)
   const [showAdd, setShowAdd] = useState(false)
   const [showRegister, setShowRegister] = useState(false)
@@ -1749,6 +1750,20 @@ export default function Accounts() {
     else { const el = document.createElement('textarea'); el.value = text; document.body.appendChild(el); el.select(); document.execCommand('copy'); document.body.removeChild(el) }
   }
 
+  const openAccountDetail = async (accountId: number) => {
+    if (detailLoadingId !== null) return
+    setDetailLoadingId(accountId)
+    try {
+      const account = await apiFetch(buildAccountDetailPath(accountId))
+      setDetail(account)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      window.alert(`加载账号详情失败：${message}`)
+    } finally {
+      setDetailLoadingId(null)
+    }
+  }
+
   const currentPlatformMeta = platformsMap[tab]
   const platformLabel = currentPlatformMeta?.display_name || tab
   const allowedPlans: string[] = Array.isArray(currentPlatformMeta?.allowed_plans) && currentPlatformMeta.allowed_plans.length > 0
@@ -1757,11 +1772,18 @@ export default function Accounts() {
   const visibleTrial = accounts.filter(acc => getLifecycleStatus(acc) === 'trial').length
   const visibleSubscribed = accounts.filter(acc => getLifecycleStatus(acc) === 'subscribed').length
   const visibleInvalid = accounts.filter(acc => getValidityStatus(acc) === 'invalid' || getLifecycleStatus(acc) === 'invalid').length
-  const linkedCashier = accounts.filter(acc => Boolean(getCashierUrl(acc))).length
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
       {detail && <DetailModal acc={detail} onClose={() => setDetail(null)} onSave={() => { setDetail(null); load() }} />}
+      {detailLoadingId !== null && (
+        <div className="dialog-backdrop">
+          <div className="flex items-center gap-3 rounded-md border border-[var(--border)] bg-[var(--bg-card)] px-5 py-4 text-sm text-[var(--text-secondary)] shadow-lg">
+            <RefreshCw className="h-4 w-4 animate-spin" />
+            正在加载账号详情...
+          </div>
+        </div>
+      )}
       {showImport && <ImportModal platform={tab} platformLabel={platformLabel} onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); load() }} />}
       {showAdd && <AddModal platform={tab} onClose={() => setShowAdd(false)} onDone={() => { setShowAdd(false); load() }} />}
       {showRegister && <RegisterModal platform={tab} platformMeta={platformsMap[tab]} onClose={() => setShowRegister(false)} onDone={() => load()} />}
@@ -1799,7 +1821,6 @@ export default function Accounts() {
               {total > pageSize && <span className="text-[var(--text-muted)]">第 {page}/{pageCount} 页</span>}
               {visibleTrial > 0 && <span className="flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-500 ring-1 ring-inset ring-emerald-500/20">试用 {visibleTrial}</span>}
               {visibleSubscribed > 0 && <span className="flex items-center rounded-full bg-blue-500/10 px-2 py-0.5 font-medium text-blue-500 ring-1 ring-inset ring-blue-500/20">订阅 {visibleSubscribed}</span>}
-              {linkedCashier > 0 && <span className="flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 font-medium text-amber-500 ring-1 ring-inset ring-amber-500/20">链接 {linkedCashier}</span>}
               {visibleInvalid > 0 && <span className="flex items-center rounded-full bg-red-500/10 px-2 py-0.5 font-medium text-red-500 ring-1 ring-inset ring-red-500/20">失效 {visibleInvalid}</span>}
               {selectedCount > 0 && <span className="flex items-center rounded-full bg-[var(--text-primary)]/10 px-2 py-0.5 font-medium text-[var(--text-primary)] ring-1 ring-inset ring-[var(--text-primary)]/20">已选 {selectedCount}</span>}
             </div>
@@ -1950,14 +1971,13 @@ export default function Accounts() {
       <Card className="min-h-0 flex-1 overflow-hidden p-0 border border-[var(--border)] shadow-sm">
         <div className="flex h-full min-h-0 flex-col">
           <div className="glass-table-wrap min-h-0 flex-1 overflow-auto">
-        <table className="table-fixed w-full min-w-[900px] text-sm">
+        <table className="table-fixed w-full min-w-[850px] text-sm">
           <colgroup>
             <col className="w-10" />
             <col className="w-[30%]" />
-            <col className="w-[12%]" />
+            <col className="w-[18%]" />
             <col className="w-[26%]" />
-            <col className="w-[8%]" />
-            <col className="w-[12%]" />
+            <col className="w-[14%]" />
             <col className="w-[12%]" />
           </colgroup>
           <thead className="sticky top-0 z-10 bg-[var(--bg-pane)]">
@@ -1973,7 +1993,6 @@ export default function Accounts() {
               <th className="px-3 py-2 text-left">邮箱 (Email)</th>
               <th className="px-3 py-2 text-left">密码 (Pwd)</th>
               <th className="px-3 py-2 text-left">生命周期 / 有效性 / 套餐</th>
-              <th className="px-3 py-2 text-left">试用链接 (Link)</th>
               <th className="px-3 py-2 text-left">注册时间 (Date)</th>
               <th className="px-3 py-2 text-right">操作 (Action)</th>
             </tr>
@@ -1981,7 +2000,7 @@ export default function Accounts() {
           <tbody>
             {accounts.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-24 text-center">
+                <td colSpan={6} className="px-4 py-24 text-center">
                   <div className="flex flex-col items-center justify-center space-y-3">
                     <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--bg-pane)] border border-[var(--border)] shadow-sm">
                       <svg className="h-6 w-6 text-[var(--text-muted)]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" /></svg>
@@ -1993,14 +2012,8 @@ export default function Accounts() {
               </tr>
             )}
             {accounts.map(acc => (
-              (() => {
-                const overview = getAccountOverview(acc)
-                const verificationMailbox = getVerificationMailbox(acc)
-                const primaryMetrics = getPrimaryMetrics(acc)
-                const displayBadges = getDisplayBadges(acc)
-                return (
               <tr key={acc.id} className="group border-b border-[var(--border)]/30 hover:bg-[var(--text-primary)]/[0.02] transition-colors cursor-pointer"
-                  onClick={() => setDetail(acc)}>
+                  onClick={() => openAccountDetail(acc.id)}>
                 <td className="px-3 py-2.5" onClick={e => e.stopPropagation()}>
                   <input
                     type="checkbox"
@@ -2014,29 +2027,6 @@ export default function Accounts() {
                     <span className="truncate tracking-tight" title={acc.email}>{acc.email}</span>
                     <button onClick={e => { e.stopPropagation(); copy(acc.email) }} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] opacity-0 group-hover:opacity-100 transition-opacity"><Copy className="h-3 w-3" /></button>
                   </div>
-                  {verificationMailbox && (verificationMailbox.email || verificationMailbox.account_id || verificationMailbox.provider) && (
-                    <div
-                      className="mt-1 truncate text-xs text-[var(--text-muted)] flex items-center gap-1"
-                      title={`验证邮箱: ${verificationMailbox.email || '-'} · ${verificationMailbox.provider || '-'}`}
-                    >
-                      <svg className="w-3 h-3 opacity-60 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22,6 12,13 2,6" /></svg>
-                      <span className="truncate">{verificationMailbox.email || '-'}</span>
-                    </div>
-                  )}
-                  {overview?.remote_email && overview.remote_email !== acc.email && (
-                    <div className="mt-1 truncate text-xs text-[var(--text-muted)]" title={`远端邮箱: ${overview.remote_email}`}>
-                      远端邮箱: {overview.remote_email}
-                    </div>
-                  )}
-                  {displayBadges.length > 0 && (
-                    <div className="mt-1.5 flex flex-wrap gap-1">
-                      {displayBadges.slice(0, 3).map((badge: any, index: number) => (
-                        <span key={`${badge?.label || 'badge'}-${index}`} className="rounded border border-[var(--border)]/50 bg-[var(--bg-pane)]/40 px-1 py-0.5 text-[11px] font-medium text-[var(--text-muted)] shadow-sm">
-                          {badge?.label}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </td>
                 <td className="px-3 py-2.5 font-mono text-[13px] text-[var(--text-muted)] align-top">
                   <div className="flex min-w-0 items-center gap-1.5">
@@ -2051,28 +2041,7 @@ export default function Accounts() {
                       <StatusPill label="有效性" value={getValidityStatus(acc)} />
                       <StatusPill label="套餐" value={getPlan(acc)} />
                     </div>
-                    {primaryMetrics.length > 0 && (
-                      <div className="flex max-w-full flex-col gap-1">
-                        {primaryMetrics.slice(0, 2).map((metric: any) => (
-                          <div key={metric.key || metric.label} className="flex items-center gap-1.5">
-                            <span className="h-1 w-1 rounded-full bg-[var(--text-muted)] opacity-50"></span>
-                            <span className="text-xs tracking-tight text-[var(--text-muted)] whitespace-nowrap">
-                              <span className="font-medium text-[var(--text-secondary)] mr-0.5">{metric.label}:</span>
-                              {metric.value}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
                   </div>
-                </td>
-                <td className="px-3 py-2.5 align-top">
-                  {getCashierUrl(acc) ? (
-                    <div className="flex items-center gap-1.5 whitespace-nowrap opacity-70 group-hover:opacity-100 transition-opacity">
-                      <button onClick={e => { e.stopPropagation(); copy(getCashierUrl(acc)) }} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors p-0.5 rounded hover:bg-[var(--bg-pane)]" title="复制链接"><Copy className="h-3 w-3" /></button>
-                      <a href={getCashierUrl(acc)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors p-0.5 rounded hover:bg-[var(--bg-pane)]" title="打开收银台"><ExternalLink className="h-3 w-3" /></a>
-                    </div>
-                  ) : <span className="text-[var(--text-muted)]/50 text-xs">-</span>}
                 </td>
                 <td className="px-3 py-2.5 font-mono text-xs text-[var(--text-muted)] whitespace-nowrap align-top">
                   {acc.created_at ? new Date(acc.created_at).toLocaleString('zh-CN', { 
@@ -2085,7 +2054,7 @@ export default function Accounts() {
                   <div className="flex items-center justify-end opacity-60 group-hover:opacity-100 transition-opacity">
                     <ActionMenu
                       acc={acc}
-                      onDetail={() => setDetail(acc)}
+                      onDetail={() => openAccountDetail(acc.id)}
                       onDelete={() => load()}
                       onResult={(title, payload) => setActionResult({ title, payload })}
                       onChanged={() => load()}
@@ -2093,8 +2062,6 @@ export default function Accounts() {
                   </div>
                 </td>
               </tr>
-                )
-              })()
             ))}
           </tbody>
         </table>

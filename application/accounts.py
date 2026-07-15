@@ -48,19 +48,19 @@ class AccountsService:
         return {
             "total": total,
             "page": query.page,
-            "items": [self._serialize(item) for item in items],
+            "items": [self._serialize_summary(item) for item in items],
         }
 
     def get_account(self, account_id: int) -> dict | None:
         item = self.repository.get(account_id)
-        return self._serialize(item) if item else None
+        return self._serialize_detail(item) if item else None
 
     def create_account(self, command: AccountCreateCommand) -> dict:
-        return self._serialize(self.repository.create(command))
+        return self._serialize_detail(self.repository.create(command))
 
     def update_account(self, account_id: int, command: AccountUpdateCommand) -> dict | None:
         item = self.repository.update(account_id, command)
-        return self._serialize(item) if item else None
+        return self._serialize_detail(item) if item else None
 
     def delete_account(self, account_id: int) -> dict:
         return {"ok": self.repository.delete(account_id)}
@@ -132,7 +132,20 @@ class AccountsService:
         }
 
     @staticmethod
-    def _serialize(item: AccountRecord) -> dict:
+    def _serialize_summary(item: AccountRecord) -> dict:
+        return {
+            "id": item.id,
+            "platform": item.platform,
+            "email": item.email,
+            "password": item.password,
+            "lifecycle_status": item.lifecycle_status,
+            "validity_status": item.validity_status,
+            "plan": item.plan,
+            "created_at": serialize_datetime(item.created_at),
+        }
+
+    @staticmethod
+    def _serialize_detail(item: AccountRecord) -> dict:
         return {
             "id": item.id,
             "platform": item.platform,

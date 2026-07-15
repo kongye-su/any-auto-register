@@ -110,7 +110,7 @@ def list_accounts(
     plan: str = "",
     email: str = "",
     page: int = 1,
-    page_size: int = 20,
+    page_size: int = 30,
 ):
     return service.list_accounts(AccountQuery(
         platform=platform,

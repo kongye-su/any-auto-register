@@ -5,14 +5,15 @@ import * as accountList from '../src/lib/account-list.ts'
 
 const {
   ACCOUNT_PAGE_SIZE,
+  buildAccountDetailPath,
   buildAccountListParams,
   clampAccountPage,
   getAccountPageCount,
 } = accountList
 
-test('account pages default to 20 rows and expose the supported sizes', () => {
-  assert.equal(ACCOUNT_PAGE_SIZE, 20)
-  assert.deepEqual(accountList.ACCOUNT_PAGE_SIZE_OPTIONS, [20, 50, 100])
+test('account pages default to 30 rows and expose the supported sizes', () => {
+  assert.equal(ACCOUNT_PAGE_SIZE, 30)
+  assert.deepEqual(accountList.ACCOUNT_PAGE_SIZE_OPTIONS, [30, 50, 100])
 })
 
 test('buildAccountListParams includes the requested page and selected page size', () => {
@@ -41,4 +42,9 @@ test('account page helpers keep navigation inside the available result pages', (
   assert.equal(clampAccountPage(0, 1000), 1)
   assert.equal(clampAccountPage(51, 1000, 20), 50)
   assert.equal(clampAccountPage(5, 1000), 5)
+})
+
+test('account details use the single-account endpoint', () => {
+  assert.equal(typeof buildAccountDetailPath, 'function')
+  assert.equal(buildAccountDetailPath(42), '/accounts/42')
 })

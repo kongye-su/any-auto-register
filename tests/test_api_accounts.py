@@ -102,6 +102,32 @@ def test_list_accounts_after_create(client):
     assert data["items"][0]["email"] == "test@example.com"
 
 
+def test_list_accounts_returns_summary_fields_only(client):
+    _create_account(
+        client,
+        primary_token="secret-token",
+        cashier_url="https://example.test/cashier",
+        overview={"remote_email": "remote@example.test"},
+        credentials={"session": "secret-session"},
+        provider_accounts=[{"provider_name": "example", "external_account_id": "external-id"}],
+        provider_resources=[{"provider_name": "example", "resource_type": "mailbox"}],
+    )
+
+    resp = client.get("/api/accounts")
+
+    assert resp.status_code == 200
+    assert set(resp.json()["items"][0]) == {
+        "id",
+        "platform",
+        "email",
+        "password",
+        "lifecycle_status",
+        "validity_status",
+        "plan",
+        "created_at",
+    }
+
+
 def test_list_accounts_respects_page_size_for_large_platform(client):
     for index in range(105):
         _create_account(
@@ -118,6 +144,10 @@ def test_list_accounts_respects_page_size_for_large_platform(client):
             password=f"pass-{index}",
         )
 
+    default_page = client.get(
+        "/api/accounts",
+        params={"platform": "grok"},
+    )
     first_page = client.get(
         "/api/accounts",
         params={"platform": "grok", "page": 1, "page_size": 100},
@@ -129,6 +159,8 @@ def test_list_accounts_respects_page_size_for_large_platform(client):
     )
     second_data = second_page.json()
 
+    assert default_page.status_code == 200
+    assert len(default_page.json()["items"]) == 30
     assert first_page.status_code == 200
     assert first_data["total"] == 105
     assert len(first_data["items"]) == 100
@@ -165,11 +197,27 @@ def test_accounts_repository_loads_only_requested_page_models(client, monkeypatc
 
 
 def test_get_account_by_id(client):
-    create_resp = _create_account(client)
+    create_resp = _create_account(
+        client,
+        primary_token="secret-token",
+        cashier_url="https://example.test/cashier",
+        overview={"remote_email": "remote@example.test"},
+        credentials={"session": "secret-session"},
+        provider_accounts=[{"provider_name": "example", "external_account_id": "external-id"}],
+        provider_resources=[{"provider_name": "example", "resource_type": "mailbox"}],
+    )
     account_id = create_resp.json()["id"]
     resp = client.get(f"/api/accounts/{account_id}")
     assert resp.status_code == 200
-    assert resp.json()["email"] == "test@example.com"
+    data = resp.json()
+    assert data["email"] == "test@example.com"
+    assert data["password"] == "TestPass123!"
+    assert data["primary_token"] == "secret-token"
+    assert data["cashier_url"] == "https://example.test/cashier"
+    assert data["overview"]["remote_email"] == "remote@example.test"
+    assert data["credentials"]
+    assert data["provider_accounts"]
+    assert data["provider_resources"]
 
 
 def test_get_account_not_found(client):
