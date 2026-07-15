@@ -15,11 +15,18 @@ service = GrokOAuthTaskService()
 class GrokOAuthRequest(BaseModel):
     ids: list[int] = Field(default_factory=list)
     mode: Literal["authorize", "refresh"] = "authorize"
+    concurrency: int = Field(default=1, ge=1, le=5)
+    use_proxy: bool = False
 
 
 @router.post("/grok")
 def authorize_grok_accounts(body: GrokOAuthRequest):
     try:
-        return service.create_oauth_task(body.ids, body.mode)
+        return service.create_oauth_task(
+            body.ids,
+            body.mode,
+            concurrency=body.concurrency,
+            use_proxy=body.use_proxy,
+        )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc

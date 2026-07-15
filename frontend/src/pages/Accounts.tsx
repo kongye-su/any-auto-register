@@ -7,6 +7,7 @@ import { getCaptchaStrategyLabel } from '@/lib/config-options'
 import { apiDownload, apiFetch, triggerBrowserDownload } from '@/lib/utils'
 import { ACCOUNT_PAGE_SIZE, ACCOUNT_PAGE_SIZE_OPTIONS, buildAccountDetailPath, buildAccountListParams, clampAccountPage, getAccountPageCount } from '@/lib/account-list'
 import { buildExecutorOptions, buildRegistrationOptions, hasReusableOAuthBrowser, pickOAuthExecutor } from '@/lib/registration'
+import { GrokOAuthModal } from '@/components/accounts/GrokOAuthModal'
 import { TaskLogPanel } from '@/components/tasks/TaskLogPanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -1565,85 +1566,6 @@ function ExportMenu({
   )
 }
 
-function GrokOAuthMenu({
-  total,
-  selectedIds,
-  disabled = false,
-  onTask,
-}: {
-  total: number
-  selectedIds: number[]
-  disabled?: boolean
-  onTask: (task: any, mode: 'authorize' | 'refresh') => void
-}) {
-  const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState<'authorize' | 'refresh' | null>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
-  const hasSelection = selectedIds.length > 0
-
-  useEffect(() => {
-    if (!open) return
-    const handler = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setOpen(false)
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [open])
-
-  const run = async (mode: 'authorize' | 'refresh') => {
-    setLoading(mode)
-    try {
-      const task = await apiFetch('/oauth/grok', {
-        method: 'POST',
-        body: JSON.stringify({ ids: hasSelection ? selectedIds : [], mode }),
-      })
-      if (!task?.task_id) throw new Error('OAuth 任务创建失败')
-      setOpen(false)
-      onTask(task, mode)
-    } catch (error: any) {
-      window.alert(error?.message || 'OAuth 认证失败')
-    } finally {
-      setLoading(null)
-    }
-  }
-
-  return (
-    <div className="relative" ref={menuRef}>
-      <div className="inline-flex h-8 overflow-hidden rounded-md border border-[var(--border)] bg-transparent">
-        <button
-          type="button"
-          onClick={() => run('authorize')}
-          disabled={disabled || total === 0 || !!loading}
-          className="inline-flex items-center gap-1.5 px-3 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-50"
-        >
-          <KeyRound className="h-3.5 w-3.5" />
-          {loading ? '认证中...' : hasSelection ? `OAuth认证(${selectedIds.length})` : 'OAuth认证'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setOpen(value => !value)}
-          disabled={disabled || total === 0 || !!loading}
-          className="inline-flex w-8 items-center justify-center border-l border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-50"
-          aria-label="更多 OAuth 选项"
-        >
-          <ChevronDown className="h-3.5 w-3.5" />
-        </button>
-      </div>
-      {open && (
-        <div className="absolute right-0 top-10 z-20 min-w-[148px] rounded-lg border border-[var(--border)] bg-[var(--bg-card)] py-1 shadow-lg">
-          <button
-            type="button"
-            onClick={() => run('refresh')}
-            className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-          >
-            刷新 OAuth
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
-
 // ── Main ────────────────────────────────────────────────────
 export default function Accounts() {
   const { platform } = useParams<{ platform: string }>()
@@ -1664,6 +1586,7 @@ export default function Accounts() {
   const [showImport, setShowImport] = useState(false)
   const [showAdd, setShowAdd] = useState(false)
   const [showRegister, setShowRegister] = useState(false)
+  const [showOAuth, setShowOAuth] = useState(false)
   const [platformsMap, setPlatformsMap] = useState<Record<string, any>>({})
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [actionResult, setActionResult] = useState<{ title: string; payload: any } | null>(null)
@@ -1671,7 +1594,6 @@ export default function Accounts() {
   const [batchRefreshing, setBatchRefreshing] = useState(false)
   const [batchTask, setBatchTask] = useState<{ taskId: string; title: string } | null>(null)
   const [batchTaskStatus, setBatchTaskStatus] = useState<string | null>(null)
-  const [oauthRunning, setOauthRunning] = useState(false)
   const loadRequestId = useRef(0)
 
   useEffect(() => {
@@ -1818,6 +1740,14 @@ export default function Accounts() {
       {showImport && <ImportModal platform={tab} platformLabel={platformLabel} onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); load() }} />}
       {showAdd && <AddModal platform={tab} onClose={() => setShowAdd(false)} onDone={() => { setShowAdd(false); load() }} />}
       {showRegister && <RegisterModal platform={tab} platformMeta={platformsMap[tab]} onClose={() => setShowRegister(false)} onDone={() => load()} />}
+      {showOAuth && (
+        <GrokOAuthModal
+          selectedIds={[...selectedIds]}
+          total={total}
+          onClose={() => setShowOAuth(false)}
+          onDone={() => load()}
+        />
+      )}
       {actionResult && <ActionResultModal title={actionResult.title} payload={actionResult.payload} onClose={() => setActionResult(null)} />}
       {batchTask && (
         <ActionTaskModal
@@ -1828,13 +1758,11 @@ export default function Accounts() {
             setBatchTask(null)
             setBatchTaskStatus(null)
             setBatchRefreshing(false)
-            setOauthRunning(false)
             load()
           }}
           onDone={(status) => {
             setBatchTaskStatus(status)
             setBatchRefreshing(false)
-            setOauthRunning(false)
             load()
           }}
         />
@@ -1880,19 +1808,16 @@ export default function Accounts() {
               手动新增
             </Button>
             {tab === 'grok' && (
-              <GrokOAuthMenu
-                total={total}
-                selectedIds={[...selectedIds]}
-                disabled={oauthRunning || !!batchTask}
-                onTask={(task, mode) => {
-                  setOauthRunning(true)
-                  setBatchTask({
-                    taskId: task.task_id,
-                    title: mode === 'refresh' ? '刷新 Grok OAuth' : 'Grok OAuth认证',
-                  })
-                  setBatchTaskStatus(null)
-                }}
-              />
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setShowOAuth(true)}
+                disabled={total === 0 || !!batchTask}
+                className="h-8 bg-transparent"
+              >
+                <KeyRound className="mr-1.5 h-3.5 w-3.5" />
+                {selectedCount > 0 ? `OAuth认证(${selectedCount})` : 'OAuth认证'}
+              </Button>
             )}
           </div>
         </div>

@@ -17,12 +17,15 @@ class GrokOAuthService:
         self,
         *,
         repository: AccountOAuthRepository | None = None,
-        worker_factory: Callable[[Callable[[str], None]], GrokProtocolOauthWorker] | None = None,
+        worker_factory: Callable[
+            [Callable[[str], None], str | None],
+            GrokProtocolOauthWorker,
+        ] | None = None,
         now_fn: Callable[[], datetime] | None = None,
     ):
         self.repository = repository or AccountOAuthRepository()
         self.worker_factory = worker_factory or (
-            lambda log_fn: GrokProtocolOauthWorker(log_fn=log_fn)
+            lambda log_fn, proxy: GrokProtocolOauthWorker(log_fn=log_fn, proxy=proxy)
         )
         self.now_fn = now_fn or (lambda: datetime.now(timezone.utc))
 
@@ -77,6 +80,8 @@ class GrokOAuthService:
         *,
         mode: str,
         log_fn: Callable[[str], None] = print,
+        proxy: str | None = None,
+        proxy_resolver: Callable[[], str | None] | None = None,
     ) -> dict[str, str]:
         if account.platform != "grok":
             raise ValueError("OAuth operation only supports Grok accounts")
@@ -89,8 +94,15 @@ class GrokOAuthService:
             and str(stored.access_token or "").strip()
             and str(stored.refresh_token or "").strip()
         )
+
+        def _create_worker() -> GrokProtocolOauthWorker:
+            resolved_proxy = proxy_resolver() if proxy_resolver else proxy
+            if proxy_resolver and not resolved_proxy:
+                raise RuntimeError("OAuth 已启用代理，但代理池中没有可用代理")
+            return self.worker_factory(log_fn, resolved_proxy)
+
         if not has_tokens:
-            return self._authorize(account, self.worker_factory(log_fn))
+            return self._authorize(account, _create_worker())
         if mode == "authorize":
             return {"action": "skipped"}
 
@@ -99,15 +111,28 @@ class GrokOAuthService:
         if expires_at is not None and expires_at > now:
             return {"action": "skipped"}
 
-        token_data = self.worker_factory(log_fn).refresh_with_token(str(stored.refresh_token))
+        token_data = _create_worker().refresh_with_token(
+            str(stored.refresh_token)
+        )
         self._save_tokens(account, token_data)
         return {"action": "refreshed"}
 
 
-def _create_persistent_task(account_ids: list[int], mode: str) -> dict:
+def _create_persistent_task(
+    account_ids: list[int],
+    mode: str,
+    concurrency: int,
+    use_proxy: bool,
+) -> dict:
     from application.tasks import create_oauth_task
 
-    return create_oauth_task("grok", account_ids, mode)
+    return create_oauth_task(
+        "grok",
+        account_ids,
+        mode,
+        concurrency=concurrency,
+        use_proxy=use_proxy,
+    )
 
 
 def _wake_task_runtime() -> None:
@@ -120,7 +145,7 @@ class GrokOAuthTaskService:
     def __init__(
         self,
         *,
-        task_creator: Callable[[list[int], str], dict] | None = None,
+        task_creator: Callable[[list[int], str, int, bool], dict] | None = None,
         wake_up: Callable[[], None] | None = None,
     ):
         self.task_creator = task_creator or _create_persistent_task
@@ -151,10 +176,23 @@ class GrokOAuthTaskService:
             ]
         return found_ids
 
-    def create_oauth_task(self, account_ids: list[int], mode: str) -> dict:
+    def create_oauth_task(
+        self,
+        account_ids: list[int],
+        mode: str,
+        *,
+        concurrency: int = 1,
+        use_proxy: bool = False,
+    ) -> dict:
         if mode not in {"authorize", "refresh"}:
             raise ValueError(f"Unsupported Grok OAuth mode: {mode}")
         resolved_ids = self._resolve_account_ids(account_ids)
-        task = self.task_creator(resolved_ids, mode)
+        normalized_concurrency = min(max(int(concurrency or 1), 1), 5)
+        task = self.task_creator(
+            resolved_ids,
+            mode,
+            normalized_concurrency,
+            bool(use_proxy),
+        )
         self.wake_up()
         return task

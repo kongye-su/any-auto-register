@@ -20,6 +20,7 @@ from core.base_platform import AccountStatus, RegisterConfig
 from core.datetime_utils import format_local_clock, serialize_datetime
 from core.db import AccountModel, TaskEventModel, TaskLog, TaskModel, engine, save_account
 from core.platform_accounts import build_platform_account
+from core.proxy_pool import proxy_pool
 from core.registry import get
 from application.grok_oauth import GrokOAuthService
 from infrastructure.accounts_repository import AccountsRepository
@@ -250,13 +251,27 @@ def create_platform_action_task(payload: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def create_oauth_task(platform: str, account_ids: list[int], mode: str) -> dict[str, Any]:
+def create_oauth_task(
+    platform: str,
+    account_ids: list[int],
+    mode: str,
+    *,
+    concurrency: int = 1,
+    use_proxy: bool = False,
+) -> dict[str, Any]:
     platform = str(platform or "").strip()
     normalized_ids = [int(account_id) for account_id in account_ids]
+    normalized_concurrency = min(max(int(concurrency or 1), 1), 5)
     return create_task(
         task_type=TASK_TYPE_OAUTH,
         platform=platform,
-        payload={"platform": platform, "account_ids": normalized_ids, "mode": mode},
+        payload={
+            "platform": platform,
+            "account_ids": normalized_ids,
+            "mode": mode,
+            "concurrency": normalized_concurrency,
+            "use_proxy": bool(use_proxy),
+        },
         progress_total=len(normalized_ids),
         result_seed={
             "data": {"authorized": 0, "refreshed": 0, "skipped": 0, "failed": 0}
@@ -788,8 +803,6 @@ def _auto_followup_windsurf_payment(
 
 
 def _execute_register_task(payload: dict[str, Any], logger: TaskLogger) -> None:
-    from core.proxy_pool import proxy_pool
-
     count = max(int(payload.get("count", 1) or 1), 1)
     concurrency = min(max(int(payload.get("concurrency", 1) or 1), 1), count, 5)
     platform_name = str(payload.get("platform", ""))
@@ -1055,13 +1068,23 @@ def _execute_oauth_task(payload: dict[str, Any], logger: TaskLogger) -> None:
     command_platform = str(payload.get("platform") or "").strip()
     account_ids = [int(value) for value in payload.get("account_ids", [])]
     mode = str(payload.get("mode") or "")
+    total = len(account_ids)
+    concurrency = min(
+        max(int(payload.get("concurrency", 1) or 1), 1),
+        max(total, 1),
+        5,
+    )
+    use_proxy = bool(payload.get("use_proxy", False))
     if mode not in {"authorize", "refresh"}:
         logger.finish(TASK_STATUS_FAILED, error=f"Unsupported OAuth mode: {mode}")
         return
 
     results = {"authorized": 0, "refreshed": 0, "skipped": 0, "failed": 0}
-    total = len(account_ids)
     logger.set_progress(0, total)
+    logger.log(
+        f"OAuth 配置: 模式 {mode}, 线程 {concurrency}, "
+        f"代理 {'开启' if use_proxy else '关闭'}"
+    )
     service_factory = {"grok": GrokOAuthService}.get(command_platform)
     if service_factory is None:
         logger.finish(TASK_STATUS_FAILED, error=f"Unsupported OAuth platform: {command_platform}")
@@ -1069,29 +1092,93 @@ def _execute_oauth_task(payload: dict[str, Any], logger: TaskLogger) -> None:
     repository = AccountsRepository()
     service = service_factory()
 
-    for index, account_id in enumerate(account_ids, start=1):
-        if logger.is_cancel_requested():
-            logger.set_result_data(results)
-            logger.finish(TASK_STATUS_CANCELLED, error="OAuth task cancelled")
-            return
-        account = repository.get(account_id)
-        email = account.email if account else f"account {account_id}"
+    def _process_one(account_id: int) -> tuple[str, str, str]:
+        email = f"account {account_id}"
+        resolved_proxy: str | None = None
         try:
+            if logger.is_cancel_requested():
+                return "cancelled", email, ""
+            account = repository.get(account_id)
+            email = account.email if account else email
             if account is None or account.platform != command_platform:
                 raise ValueError(f"{command_platform} account does not exist")
-            outcome = service.process_account(account, mode=mode, log_fn=logger.log)
+
+            def _resolve_proxy() -> str | None:
+                nonlocal resolved_proxy
+                resolved_proxy = proxy_pool.get_next()
+                if not resolved_proxy:
+                    raise RuntimeError("OAuth 已启用代理，但代理池中没有可用代理")
+                return resolved_proxy
+
+            outcome = service.process_account(
+                account,
+                mode=mode,
+                log_fn=logger.log,
+                proxy_resolver=_resolve_proxy if use_proxy else None,
+            )
             action = str(outcome.get("action") or "")
             if action not in {"authorized", "refreshed", "skipped"}:
                 raise RuntimeError(f"Unknown Grok OAuth result: {action}")
-            results[action] += 1
-            logger.record_success()
-            logger.log(f"{email}: OAuth {action}")
+            if resolved_proxy:
+                try:
+                    proxy_pool.report_success(resolved_proxy)
+                except Exception:
+                    pass
+            return action, email, ""
         except Exception as exc:
-            results["failed"] += 1
+            if resolved_proxy:
+                try:
+                    proxy_pool.report_fail(resolved_proxy)
+                except Exception:
+                    pass
             error = f"{email}: {exc}"
-            logger.record_error(error)
-            logger.log(error, level="error")
-        logger.set_progress(index, total)
+            return "failed", email, error
+
+    submitted = 0
+    completed_count = 0
+    futures: dict[Any, int] = {}
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        while submitted < total and len(futures) < concurrency:
+            account_id = account_ids[submitted]
+            futures[pool.submit(_process_one, account_id)] = account_id
+            submitted += 1
+
+        while futures:
+            done, _ = wait(set(futures.keys()), return_when=FIRST_COMPLETED)
+            for future in done:
+                account_id = futures.pop(future, 0)
+                try:
+                    action, email, error = future.result()
+                except Exception as exc:
+                    action = "failed"
+                    email = f"account {account_id}"
+                    error = f"{email}: {exc}"
+                if action == "cancelled":
+                    continue
+                if action == "failed":
+                    results["failed"] += 1
+                    logger.record_error(error)
+                    logger.log(error, level="error")
+                else:
+                    results[action] += 1
+                    logger.record_success()
+                    logger.log(f"{email}: OAuth {action}")
+                completed_count += 1
+                logger.set_progress(completed_count, total)
+
+            while (
+                submitted < total
+                and len(futures) < concurrency
+                and not logger.is_cancel_requested()
+            ):
+                account_id = account_ids[submitted]
+                futures[pool.submit(_process_one, account_id)] = account_id
+                submitted += 1
+
+    if logger.is_cancel_requested():
+        logger.set_result_data(results)
+        logger.finish(TASK_STATUS_CANCELLED, error="OAuth task cancelled")
+        return
 
     logger.set_result_data(results)
     logger.log(

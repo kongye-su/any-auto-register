@@ -83,7 +83,7 @@ def _account(*, credentials: list[dict] | None = None, platform: str = "grok") -
 def _service(repository: FakeRepository, worker: FakeWorker) -> GrokOAuthService:
     return GrokOAuthService(
         repository=repository,
-        worker_factory=lambda log_fn: worker,
+        worker_factory=lambda log_fn, proxy: worker,
         now_fn=lambda: NOW,
     )
 
@@ -109,13 +109,39 @@ def test_authorize_missing_tokens_uses_sso_credentials_and_persists_oauth():
     ]
 
 
+def test_authorize_passes_selected_proxy_to_worker_factory():
+    repository = FakeRepository()
+    worker = FakeWorker()
+    created_with: list[str | None] = []
+    service = GrokOAuthService(
+        repository=repository,
+        worker_factory=lambda log_fn, proxy: created_with.append(proxy) or worker,
+        now_fn=lambda: NOW,
+    )
+
+    result = service.process_account(
+        _account(),
+        mode="authorize",
+        proxy="http://proxy.example:8080",
+    )
+
+    assert result["action"] == "authorized"
+    assert created_with == ["http://proxy.example:8080"]
+
+
 def test_authorize_existing_tokens_skips_without_network_request():
     repository = FakeRepository(
         StoredOAuth("access", "refresh", NOW - timedelta(hours=1))
     )
     worker = FakeWorker()
 
-    result = _service(repository, worker).process_account(_account(), mode="authorize")
+    result = _service(repository, worker).process_account(
+        _account(),
+        mode="authorize",
+        proxy_resolver=lambda: (_ for _ in ()).throw(
+            AssertionError("skipped OAuth must not reserve a proxy")
+        ),
+    )
 
     assert result["action"] == "skipped"
     assert worker.authorize_calls == []
