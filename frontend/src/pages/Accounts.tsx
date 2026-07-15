@@ -7,6 +7,7 @@ import { getCaptchaStrategyLabel } from '@/lib/config-options'
 import { apiDownload, apiFetch, triggerBrowserDownload } from '@/lib/utils'
 import { ACCOUNT_PAGE_SIZE, ACCOUNT_PAGE_SIZE_OPTIONS, buildAccountDetailPath, buildAccountListParams, clampAccountPage, getAccountPageCount } from '@/lib/account-list'
 import { buildExecutorOptions, buildRegistrationOptions, hasReusableOAuthBrowser, pickOAuthExecutor } from '@/lib/registration'
+import { GrokExportModal } from '@/components/accounts/GrokExportModal'
 import { GrokOAuthModal } from '@/components/accounts/GrokOAuthModal'
 import { TaskLogPanel } from '@/components/tasks/TaskLogPanel'
 import { Badge } from '@/components/ui/badge'
@@ -1427,6 +1428,7 @@ function ExportMenu({
   selectedIds: number[]
 }) {
   const [open, setOpen] = useState(false)
+  const [showGrokExport, setShowGrokExport] = useState(false)
   const [loading, setLoading] = useState<string | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const hasSelection = selectedIds.length > 0
@@ -1443,32 +1445,6 @@ function ExportMenu({
   const doExport = async (format: string) => {
     setLoading(format)
     try {
-      if (format === 'grok-cpa') {
-        const manifest = await apiFetch('/accounts/export/grok-cpa', {
-          method: 'POST',
-          body: JSON.stringify({
-            platform,
-            ids: hasSelection ? selectedIds : [],
-            select_all: !hasSelection,
-            lifecycle_status_filter: !hasSelection ? lifecycleStatusFilter || null : null,
-            validity_status_filter: !hasSelection ? validityStatusFilter || null : null,
-            plan_filter: !hasSelection ? planFilter || null : null,
-            search_filter: !hasSelection ? searchFilter || null : null,
-          }),
-        })
-        const files = Array.isArray(manifest?.files) ? manifest.files : []
-        for (const file of files) {
-          const filename = String(file?.filename || '').trim()
-          const content = String(file?.content || '')
-          if (!filename) continue
-          triggerBrowserDownload(
-            new Blob([content], { type: 'application/json;charset=utf-8' }),
-            filename,
-          )
-        }
-        setOpen(false)
-        return
-      }
       const { blob, filename } = await apiDownload(`/accounts/export/${format}`, {
         method: 'POST',
         body: JSON.stringify({
@@ -1484,10 +1460,6 @@ function ExportMenu({
       triggerBrowserDownload(blob, filename)
       setOpen(false)
     } catch (e: any) {
-      if (format === 'grok-cpa') {
-        console.error('CPA export failed', e)
-        return
-      }
       window.alert(e?.message || '导出失败')
     } finally {
       setLoading(null)
@@ -1502,15 +1474,38 @@ function ExportMenu({
         { key: 'sub2api', label: '导出 Sub2Api' },
         { key: 'cpa', label: '导出 CPA' },
       ]
-    : platform === 'grok'
-      ? [
-          { key: 'any2api', label: '导出 Any2Api' },
-          { key: 'grok-sso', label: '导出 SSO' },
-          { key: 'grok-cpa', label: '导出 CPA' },
-        ]
-      : platform === 'kiro'
-        ? [{ key: 'kiro-go', label: '导出 Kiro-Go' }]
-        : []
+    : platform === 'kiro'
+      ? [{ key: 'kiro-go', label: '导出 Kiro-Go' }]
+      : []
+
+  if (platform === 'grok') {
+    return (
+      <>
+        <Button
+          size="sm"
+          onClick={() => setShowGrokExport(true)}
+          disabled={total === 0}
+          className="h-8 shadow-sm"
+        >
+          <Download className="mr-1.5 h-3.5 w-3.5" />
+          {hasSelection ? `导出已选(${selectedIds.length})` : '导出'}
+        </Button>
+        {showGrokExport ? (
+          <GrokExportModal
+            total={total}
+            selectedIds={selectedIds}
+            filters={{
+              lifecycleStatus: lifecycleStatusFilter,
+              validityStatus: validityStatusFilter,
+              plan: planFilter,
+              search: searchFilter,
+            }}
+            onClose={() => setShowGrokExport(false)}
+          />
+        ) : null}
+      </>
+    )
+  }
 
   return (
     <div className="relative" ref={menuRef}>
@@ -1810,10 +1805,9 @@ export default function Accounts() {
             {tab === 'grok' && (
               <Button
                 size="sm"
-                variant="outline"
                 onClick={() => setShowOAuth(true)}
                 disabled={total === 0 || !!batchTask}
-                className="h-8 bg-transparent"
+                className="h-8 shadow-sm"
               >
                 <KeyRound className="mr-1.5 h-3.5 w-3.5" />
                 {selectedCount > 0 ? `OAuth认证(${selectedCount})` : 'OAuth认证'}
