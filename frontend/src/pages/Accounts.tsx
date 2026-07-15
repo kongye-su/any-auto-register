@@ -1430,15 +1430,6 @@ function ExportMenu({
   const menuRef = useRef<HTMLDivElement>(null)
   const hasSelection = selectedIds.length > 0
 
-  type WritableHandle = {
-    write: (data: string) => Promise<void>
-    close: () => Promise<void>
-  }
-  type FileHandle = { createWritable: () => Promise<WritableHandle> }
-  type DirectoryHandle = {
-    getFileHandle: (name: string, options?: { create?: boolean }) => Promise<FileHandle>
-  }
-
   useEffect(() => {
     if (!open) return
     const handler = (e: MouseEvent) => {
@@ -1452,13 +1443,6 @@ function ExportMenu({
     setLoading(format)
     try {
       if (format === 'grok-cpa') {
-        const showDirectoryPicker = (window as Window & {
-          showDirectoryPicker?: () => Promise<DirectoryHandle>
-        }).showDirectoryPicker
-        if (!showDirectoryPicker) {
-          throw new Error('当前浏览器不支持目录选择，请使用 Chromium 内核浏览器')
-        }
-        const directory = await showDirectoryPicker.call(window)
         const manifest = await apiFetch('/accounts/export/grok-cpa', {
           method: 'POST',
           body: JSON.stringify({
@@ -1472,27 +1456,16 @@ function ExportMenu({
           }),
         })
         const files = Array.isArray(manifest?.files) ? manifest.files : []
-        let written = 0
-        let skipped = 0
         for (const file of files) {
           const filename = String(file?.filename || '').trim()
           const content = String(file?.content || '')
           if (!filename) continue
-          try {
-            await directory.getFileHandle(filename)
-            skipped += 1
-            continue
-          } catch (error) {
-            if (!(error instanceof DOMException) || error.name !== 'NotFoundError') throw error
-          }
-          const fileHandle = await directory.getFileHandle(filename, { create: true })
-          const writable = await fileHandle.createWritable()
-          await writable.write(content)
-          await writable.close()
-          written += 1
+          triggerBrowserDownload(
+            new Blob([content], { type: 'application/json;charset=utf-8' }),
+            filename,
+          )
         }
         setOpen(false)
-        window.alert(`CPA 导出完成：写入 ${written} 个，跳过 ${skipped} 个`)
         return
       }
       const { blob, filename } = await apiDownload(`/accounts/export/${format}`, {
@@ -1510,7 +1483,10 @@ function ExportMenu({
       triggerBrowserDownload(blob, filename)
       setOpen(false)
     } catch (e: any) {
-      if (e instanceof DOMException && e.name === 'AbortError') return
+      if (format === 'grok-cpa') {
+        console.error('CPA export failed', e)
+        return
+      }
       window.alert(e?.message || '导出失败')
     } finally {
       setLoading(null)
