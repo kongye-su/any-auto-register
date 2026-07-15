@@ -11,6 +11,7 @@ from typing import Callable, Optional
 from curl_cffi import requests as cffi_requests
 
 from platforms.grok.core import GrokRegister, _rand_name, _rand_password
+from platforms.grok.errors import CredentialRejected, TemporaryUpstreamError
 
 
 GROK_OAUTH_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828"
@@ -236,21 +237,37 @@ class GrokProtocolOauthWorker:
 
         self.log("Grok OAuth: 刷新 Token")
         session = self._new_session()
-        response = session.post(
-            GROK_OAUTH_TOKEN_URL,
-            data={
-                "grant_type": "refresh_token",
-                "refresh_token": refresh_token,
-                "client_id": GROK_OAUTH_CLIENT_ID,
-            },
-            headers=_token_headers(),
-            timeout=15,
-        )
-        _require_success(response, "refresh")
+        try:
+            response = session.post(
+                GROK_OAUTH_TOKEN_URL,
+                data={
+                    "grant_type": "refresh_token",
+                    "refresh_token": refresh_token,
+                    "client_id": GROK_OAUTH_CLIENT_ID,
+                },
+                headers=_token_headers(),
+                timeout=15,
+            )
+        except Exception:
+            raise TemporaryUpstreamError("refresh_network_error") from None
+
+        try:
+            status_code = int(response.status_code)
+        except (TypeError, ValueError):
+            raise TemporaryUpstreamError("refresh_invalid_response") from None
+        if status_code in {400, 401}:
+            raise CredentialRejected(f"refresh_http_{status_code}")
+        if not 200 <= status_code < 300:
+            raise TemporaryUpstreamError(f"refresh_http_{status_code}")
+
         try:
             payload = response.json()
-        except (TypeError, ValueError) as exc:
-            raise RuntimeError("Grok OAuth refresh 响应不是有效 JSON") from exc
+        except Exception:
+            raise TemporaryUpstreamError("refresh_invalid_response") from None
+        if not isinstance(payload, dict):
+            raise TemporaryUpstreamError("refresh_invalid_response")
+        if not str(payload.get("access_token") or "").strip():
+            raise CredentialRejected("refresh_missing_access_token")
         result = _token_metadata(payload, require_refresh_token=False)
         self.log(f"Grok OAuth: 刷新完成，有效期 {result['expired']}")
         return result
@@ -349,7 +366,7 @@ class GrokProtocolMailboxWorker:
         cookies = {cookie.name: cookie.value for cookie in self.client.s.cookies}
         sso = cookies.get("sso", "")
         if sso:
-            self.log(f"  ✅ sso={sso[:40]}...")
+            self.log("  ✅ 已获取 sso cookie")
         else:
             self.log("  ⚠️ 未获取到 sso cookie")
 

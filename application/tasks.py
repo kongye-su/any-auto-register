@@ -28,6 +28,7 @@ from infrastructure.platform_runtime import PlatformRuntime
 TASK_TYPE_REGISTER = "register"
 TASK_TYPE_ACCOUNT_CHECK = "account_check"
 TASK_TYPE_ACCOUNT_CHECK_ALL = "account_check_all"
+TASK_TYPE_ACCOUNT_CHECK_BATCH = "account_check_batch"
 TASK_TYPE_PLATFORM_ACTION = "platform_action"
 TASK_TYPE_OAUTH = "oauth"
 
@@ -122,7 +123,7 @@ def _task_result_seed(result: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def _task_account_keys(task_type: str, payload: dict[str, Any]) -> list[str]:
-    if task_type == TASK_TYPE_OAUTH:
+    if task_type in {TASK_TYPE_ACCOUNT_CHECK_BATCH, TASK_TYPE_OAUTH}:
         account_ids = {
             int(value)
             for value in payload.get("account_ids", [])
@@ -238,6 +239,21 @@ def create_account_check_all_task(platform: str = "", limit: int = 50) -> dict[s
         platform=platform,
         payload={"platform": platform, "limit": int(limit or 50)},
         progress_total=max(int(limit or 50), 1),
+    )
+
+
+def create_account_check_batch_task(
+    platform: str,
+    account_ids: list[int],
+) -> dict[str, Any]:
+    return create_task(
+        task_type=TASK_TYPE_ACCOUNT_CHECK_BATCH,
+        platform=str(platform or "").strip(),
+        payload={
+            "platform": str(platform or "").strip(),
+            "account_ids": account_ids,
+        },
+        progress_total=len(account_ids),
     )
 
 
@@ -632,8 +648,6 @@ def _build_platform_instance(platform_name: str, payload: dict[str, Any], logger
 def _run_single_account_check(account_id: int, logger: TaskLogger | None = None) -> tuple[bool, dict[str, Any]]:
     with Session(engine) as session:
         model = session.get(AccountModel, account_id)
-        if not model:
-            raise ValueError("账号不存在")
         plugin = get(model.platform)(config=RegisterConfig())
         account = build_platform_account(session, model)
 
@@ -644,15 +658,25 @@ def _run_single_account_check(account_id: int, logger: TaskLogger | None = None)
             model.updated_at = _utcnow()
             current_graph = load_account_graphs(session, [account_id]).get(account_id, {})
             summary_updates = {"checked_at": _utcnow_iso(), "valid": bool(valid)}
+            overview: dict[str, Any] = {}
             if hasattr(plugin, "get_last_check_overview"):
-                summary_updates.update(plugin.get_last_check_overview() or {})
+                overview = dict(plugin.get_last_check_overview() or {})
+                summary_updates.update(overview)
+
+            plan = overview.get("plan")
             lifecycle_status = None
             if valid:
-                lifecycle_status = recover_lifecycle_status_for_valid_account(current_graph)
+                overview_lifecycle = str(overview.get("lifecycle_status") or "").strip()
+                if overview_lifecycle:
+                    lifecycle_status = overview_lifecycle
+                else:
+                    lifecycle_status = recover_lifecycle_status_for_valid_account(current_graph)
+
             patch_account_graph(
                 session,
                 model,
                 lifecycle_status=lifecycle_status,
+                plan=plan,
                 summary_updates=summary_updates,
             )
             session.add(model)
@@ -683,6 +707,7 @@ def execute_task(task_id: str) -> None:
         TASK_TYPE_REGISTER: _execute_register_task,
         TASK_TYPE_ACCOUNT_CHECK: _execute_account_check_task,
         TASK_TYPE_ACCOUNT_CHECK_ALL: _execute_account_check_all_task,
+        TASK_TYPE_ACCOUNT_CHECK_BATCH: _execute_account_check_batch_task,
         TASK_TYPE_PLATFORM_ACTION: _execute_platform_action_task,
         TASK_TYPE_OAUTH: _execute_oauth_task,
     }
@@ -1049,6 +1074,52 @@ def _execute_account_check_all_task(payload: dict[str, Any], logger: TaskLogger)
         logger.set_progress(completed, total)
     logger.set_result_data(results)
     logger.finish(TASK_STATUS_SUCCEEDED)
+
+
+def _execute_account_check_batch_task(payload: dict[str, Any], logger: TaskLogger) -> None:
+    try:
+        account_ids = [int(value) for value in payload.get("account_ids", [])]
+    except (TypeError, ValueError) as exc:
+        logger.finish(TASK_STATUS_FAILED, error=f"Invalid account IDs: {exc}")
+        return
+
+    results = {
+        "valid": 0,
+        "invalid": 0,
+        "error": 0,
+    }
+    total = len(account_ids)
+    logger.set_progress(0, total)
+    if total == 0:
+        logger.set_result_data(results)
+        logger.finish(TASK_STATUS_SUCCEEDED)
+        return
+
+    for index, account_id in enumerate(account_ids, start=1):
+        if logger.is_cancel_requested():
+            logger.set_result_data(results)
+            logger.finish(TASK_STATUS_CANCELLED, error="账号检测任务已取消")
+            return
+
+        try:
+            valid, _ = _run_single_account_check(account_id, logger)
+            if valid:
+                results["valid"] += 1
+            else:
+                results["invalid"] += 1
+            logger.record_success()
+        except Exception as exc:
+            results["error"] += 1
+            error = f"account {account_id}: {exc}"
+            logger.record_error(error)
+            logger.log(error, level="error")
+        logger.set_progress(index, total)
+
+    logger.set_result_data(results)
+    if results["error"] == total:
+        logger.finish(TASK_STATUS_FAILED, error="所选账号检测全部失败")
+    else:
+        logger.finish(TASK_STATUS_SUCCEEDED)
 
 
 def _execute_oauth_task(payload: dict[str, Any], logger: TaskLogger) -> None:
