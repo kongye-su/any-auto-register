@@ -165,9 +165,14 @@ class AccountsRepository:
 
     def select_ids_for_platform(self, platform: str, account_ids: list[int]) -> list[int]:
         requested_ids = [int(account_id) for account_id in account_ids]
-        if not requested_ids:
-            return []
         with Session(engine) as session:
+            if not requested_ids:
+                rows = session.exec(
+                    select(AccountModel.id)
+                    .where(AccountModel.platform == str(platform or "").strip())
+                    .order_by(AccountModel.created_at.desc(), AccountModel.id.desc())
+                ).all()
+                return [int(account_id) for account_id in rows]
             rows = session.exec(
                 select(AccountModel.id).where(
                     AccountModel.id.in_(requested_ids),
