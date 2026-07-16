@@ -24,8 +24,8 @@ GROK_OAUTH_AUTHORIZE_URL = f"{GROK_OAUTH_ISSUER}/oauth2/authorize"
 GROK_OAUTH_TOKEN_URL = f"{GROK_OAUTH_ISSUER}/oauth2/token"
 GROK_OAUTH_REDIRECT_URI = "http://127.0.0.1:56121/callback"
 GROK_OAUTH_SCOPE = (
-    "openid profile email offline_access grok-cli:access api:access "
-    "conversations:read conversations:write"
+    "openid profile email offline_access grok-cli:access "
+    "api:access conversations:read conversations:write"
 )
 GROK_OAUTH_REFERRER = "grok-build"
 GROK_OAUTH_VERSION = "0.2.93"

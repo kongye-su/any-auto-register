@@ -389,6 +389,7 @@ def _grok_cpa_payload(item: AccountRecord, oauth_credential) -> dict:
         GROK_OAUTH_TOKEN_URL,
         GROK_OAUTH_VERSION,
         GROK_TOKEN_UA,
+        GROK_OAUTH_VERSION
     )
 
     access_token = str(oauth_credential.access_token or "").strip()
@@ -419,6 +420,7 @@ def _grok_cpa_payload(item: AccountRecord, oauth_credential) -> dict:
             "x-authenticateresponse": "authenticate-response",
             "x-grok-client-identifier": "grok-pager",
             "User-Agent": GROK_TOKEN_UA,
+            "x-grok-client-version": GROK_OAUTH_VERSION,
         },
         "sso": _credential_value(item, "sso") or _credential_value(item, "sso_rw"),
     }
