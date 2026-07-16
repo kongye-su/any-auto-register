@@ -20,11 +20,3 @@ def check_selected_accounts(body: CheckSelectedAccountsRequest):
         return service.check_selected_async(body.platform, body.ids)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-
-
-@router.post("/{account_id}/check")
-def check_account(account_id: int):
-    result = service.check_one_async(account_id)
-    if not result:
-        raise HTTPException(404, "账号不存在")
-    return result

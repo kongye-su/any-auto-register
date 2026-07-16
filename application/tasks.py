@@ -27,7 +27,6 @@ from infrastructure.accounts_repository import AccountsRepository
 from infrastructure.platform_runtime import PlatformRuntime
 
 TASK_TYPE_REGISTER = "register"
-TASK_TYPE_ACCOUNT_CHECK = "account_check"
 TASK_TYPE_ACCOUNT_CHECK_BATCH = "account_check_batch"
 TASK_TYPE_PLATFORM_ACTION = "platform_action"
 TASK_TYPE_OAUTH = "oauth"
@@ -130,7 +129,7 @@ def _task_account_keys(task_type: str, payload: dict[str, Any]) -> list[str]:
             if int(value or 0) > 0
         }
         return [f"account:{account_id}" for account_id in sorted(account_ids)]
-    if task_type in {TASK_TYPE_ACCOUNT_CHECK, TASK_TYPE_PLATFORM_ACTION}:
+    if task_type == TASK_TYPE_PLATFORM_ACTION:
         account_id = int(payload.get("account_id", 0) or 0)
         if account_id > 0:
             return [f"account:{account_id}"]
@@ -216,20 +215,6 @@ def create_register_task(payload: dict[str, Any]) -> dict[str, Any]:
         platform=str(payload.get("platform", "")),
         payload=payload,
         progress_total=count,
-    )
-
-
-def create_account_check_task(account_id: int) -> dict[str, Any]:
-    platform = ""
-    with Session(engine) as session:
-        model = session.get(AccountModel, account_id)
-        if model:
-            platform = model.platform
-    return create_task(
-        task_type=TASK_TYPE_ACCOUNT_CHECK,
-        platform=platform,
-        payload={"account_id": int(account_id)},
-        progress_total=1,
     )
 
 
@@ -710,7 +695,6 @@ def execute_task(task_id: str) -> None:
 
     handlers: dict[str, Callable[[dict[str, Any], TaskLogger], None]] = {
         TASK_TYPE_REGISTER: _execute_register_task,
-        TASK_TYPE_ACCOUNT_CHECK: _execute_account_check_task,
         TASK_TYPE_ACCOUNT_CHECK_BATCH: _execute_account_check_batch_task,
         TASK_TYPE_PLATFORM_ACTION: _execute_platform_action_task,
         TASK_TYPE_OAUTH: _execute_oauth_task,
@@ -1021,21 +1005,6 @@ def _execute_platform_action_task(payload: dict[str, Any], logger: TaskLogger) -
         logger.log(message, event_type="summary")
     logger.set_progress(1, 1)
     logger.finish(TASK_STATUS_SUCCEEDED)
-
-
-def _execute_account_check_task(payload: dict[str, Any], logger: TaskLogger) -> None:
-    account_id = int(payload.get("account_id", 0) or 0)
-    if account_id <= 0:
-        logger.finish(TASK_STATUS_FAILED, error="缺少 account_id")
-        return
-    try:
-        _, result = _run_single_account_check(account_id, logger)
-        logger.set_result_data(result)
-        logger.set_progress(1, 1)
-        logger.finish(TASK_STATUS_SUCCEEDED)
-    except Exception as exc:
-        logger.record_error(str(exc))
-        logger.finish(TASK_STATUS_FAILED, error=str(exc))
 
 
 def _execute_account_check_batch_task(payload: dict[str, Any], logger: TaskLogger) -> None:
