@@ -252,7 +252,8 @@ function Shell({
 }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar-collapsed') === 'true')
   const location = useLocation()
-  const isAccountRoute = location.pathname.startsWith('/accounts')
+  const isConstrainedRoute =
+    location.pathname.startsWith('/accounts') || location.pathname.startsWith('/history')
 
   useEffect(() => {
     localStorage.setItem('sidebar-collapsed', String(collapsed))
@@ -261,10 +262,10 @@ function Shell({
   return (
     <div className="flex h-screen overflow-hidden bg-[var(--bg-base)]">
       <Sidebar theme={theme} toggleTheme={toggleTheme} collapsed={collapsed} setCollapsed={setCollapsed} />
-      <main className={cn('min-w-0 flex-1', isAccountRoute ? 'min-h-0 overflow-hidden' : 'overflow-y-auto')}>
-        <div className={cn('w-full px-6 py-6 lg:px-8', isAccountRoute && 'flex h-full min-h-0 flex-col')}>
+      <main className={cn('min-w-0 flex-1', isConstrainedRoute ? 'min-h-0 overflow-hidden' : 'overflow-y-auto')}>
+        <div className={cn('w-full px-6 py-6 lg:px-8', isConstrainedRoute && 'flex h-full min-h-0 flex-col')}>
           <UpdateBanner />
-          <div className={cn(isAccountRoute && 'min-h-0 flex-1 overflow-hidden')}>
+          <div className={cn(isConstrainedRoute && 'min-h-0 flex-1 overflow-hidden')}>
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/accounts" element={<Accounts />} />

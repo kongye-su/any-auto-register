@@ -80,14 +80,29 @@ def test_check_route_passes_validated_payload(monkeypatch):
     assert captured == {"platform": "grok", "ids": [7, 3]}
 
 
-def test_check_route_rejects_empty_ids():
+def test_check_route_empty_ids_checks_all_platform_accounts(monkeypatch):
+    captured: dict = {}
+
+    def check_async(platform: str, ids: list[int]) -> dict:
+        captured.update(platform=platform, ids=ids)
+        return {"task_id": "all-task"}
+
+    monkeypatch.setattr(
+        account_checks_api.service,
+        "check_async",
+        check_async,
+        raising=False,
+    )
+
     with _client() as client:
         response = client.post(
             "/api/accounts/check",
             json={"platform": "grok", "ids": []},
         )
 
-    assert response.status_code == 400
+    assert response.status_code == 200
+    assert response.json() == {"task_id": "all-task"}
+    assert captured == {"platform": "grok", "ids": []}
 
 
 @pytest.mark.parametrize("platform", ["", "   "])
@@ -186,6 +201,21 @@ def test_service_keeps_only_ids_matching_platform(monkeypatch):
 
     assert result == {"task_id": "selected-task"}
     assert created == [("grok", [grok_id])]
+    assert wake_calls == [True]
+
+
+def test_service_empty_ids_checks_all_platform_accounts(monkeypatch):
+    first = _create_account("grok", "first-all@example.com")
+    second = _create_account("grok", "second-all@example.com")
+    _create_account("chatgpt", "other-all@example.com")
+    service, created, wake_calls = _service_with_task_spies(monkeypatch)
+
+    result = service.check_async("grok", [])
+
+    assert result == {"task_id": "selected-task"}
+    assert len(created) == 1
+    assert created[0][0] == "grok"
+    assert set(created[0][1]) == {first, second}
     assert wake_calls == [True]
 
 

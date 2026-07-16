@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { getPlatforms } from '@/lib/app-data'
+import { ACCOUNT_PAGE_SIZE, ACCOUNT_PAGE_SIZE_OPTIONS, clampAccountPage, getAccountPageCount } from '@/lib/account-list'
 import { apiFetch } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { getTaskStatusText, TASK_STATUS_VARIANTS } from '@/lib/tasks'
-import { RefreshCw, Activity, CheckCircle2, AlertTriangle, Clock3, ChevronDown } from 'lucide-react'
+import { TaskLogPanel } from '@/components/tasks/TaskLogPanel'
+import { RefreshCw, Activity, ChevronLeft, ChevronRight, X } from 'lucide-react'
 
 function shortId(id: string) {
   if (!id) return '-'
@@ -13,7 +16,6 @@ function shortId(id: string) {
 
 function formatError(error: string | null | undefined): string {
   if (!error) return ''
-  // Try to extract a readable message from JSON-like strings
   try {
     if (error.startsWith('{') || error.startsWith('[')) {
       const parsed = JSON.parse(error)
@@ -27,29 +29,105 @@ function formatError(error: string | null | undefined): string {
   } catch {
     // not JSON
   }
-  // Truncate long strings
   return error.length > 100 ? error.slice(0, 100) + '...' : error
+}
+
+function TaskDetailModal({
+  task,
+  onClose,
+  onDone,
+}: {
+  task: any
+  onClose: () => void
+  onDone?: (status: string) => void
+}) {
+  const taskId = String(task?.id || '')
+  const title = task?.platform
+    ? `${task.platform} · ${getTaskStatusText(task.status)}`
+    : getTaskStatusText(task?.status || 'running')
+
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <div
+        className="dialog-panel dialog-panel-md flex h-[min(820px,calc(100dvh-32px))] flex-col overflow-hidden"
+        onClick={e => e.stopPropagation()}
+        style={{ width: '100%', maxWidth: 720 }}
+      >
+        <div className="relative shrink-0 overflow-hidden border-b border-[var(--border)] px-6 py-4">
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_12%_0%,rgba(9,182,162,0.18),transparent_34%),linear-gradient(90deg,rgba(255,255,255,0.04),transparent)]" />
+          <div className="relative flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="mb-2 inline-flex rounded-full border border-[var(--border)] bg-[var(--chip-bg)] px-3 py-1 text-[11px] uppercase tracking-[0.18em] text-[var(--text-muted)]">
+                Task Logs
+              </div>
+              <h2 className="truncate text-lg font-semibold text-[var(--text-primary)]">{title}</h2>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">任务执行日志</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge variant={TASK_STATUS_VARIANTS[task?.status] || 'secondary'}>
+                {getTaskStatusText(task?.status || 'running')}
+              </Badge>
+              <button
+                onClick={onClose}
+                className="rounded-full border border-[var(--border)] bg-[var(--bg-hover)] p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+        <div className="min-h-0 flex-1 overflow-hidden px-5 py-4">
+          <TaskLogPanel taskId={taskId} onDone={onDone} defaultLevel="info" />
+        </div>
+        <div className="flex shrink-0 items-center justify-between border-t border-[var(--border)] px-6 py-3 text-xs text-[var(--text-muted)]">
+          <span className="truncate pr-3">任务 ID: {taskId}</span>
+          <Button variant="outline" size="sm" onClick={onClose}>
+            关闭
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export default function TaskHistory() {
   const [tasks, setTasks] = useState<any[]>([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState<number>(ACCOUNT_PAGE_SIZE)
+  const [pageInput, setPageInput] = useState('1')
   const [platform, setPlatform] = useState('')
   const [status, setStatus] = useState('')
   const [platforms, setPlatforms] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [activeTask, setActiveTask] = useState<any | null>(null)
 
-  const load = async () => {
+  const load = useCallback(async (
+    selectedPlatform = platform,
+    selectedStatus = status,
+    currentPage = page,
+    currentPageSize = pageSize,
+  ) => {
     setLoading(true)
     try {
-      const params = new URLSearchParams({ page: '1', page_size: '50' })
-      if (platform) params.set('platform', platform)
-      if (status) params.set('status', status)
+      const params = new URLSearchParams({
+        page: String(currentPage),
+        page_size: String(currentPageSize),
+      })
+      if (selectedPlatform) params.set('platform', selectedPlatform)
+      if (selectedStatus) params.set('status', selectedStatus)
       const data = await apiFetch(`/tasks?${params}`)
-      setTasks(data.items || [])
+      const nextItems = Array.isArray(data.items) ? data.items : []
+      const nextTotal = Number(data.total || 0)
+      setTasks(nextItems)
+      setTotal(nextTotal)
+      const normalizedPage = clampAccountPage(currentPage, nextTotal, currentPageSize)
+      if (normalizedPage !== currentPage) setPage(normalizedPage)
     } finally {
       setLoading(false)
     }
-  }
+  }, [platform, status, page, pageSize])
 
   useEffect(() => {
     getPlatforms()
@@ -58,204 +136,362 @@ export default function TaskHistory() {
   }, [])
 
   useEffect(() => {
-    load()
+    setPage(1)
+    setSelectedIds(new Set())
   }, [platform, status])
+
+  useEffect(() => {
+    load(platform, status, page, pageSize)
+  }, [platform, status, page, pageSize, load])
+
+  useEffect(() => {
+    setPageInput(String(page))
+  }, [page])
+
+  useEffect(() => {
+    setSelectedIds(prev => {
+      const visible = new Set(tasks.map(task => String(task.id)))
+      return new Set([...prev].filter(id => visible.has(id)))
+    })
+  }, [tasks])
+
+  const pageIds = tasks.map(task => String(task.id))
+  const allSelectedOnPage = pageIds.length > 0 && pageIds.every(id => selectedIds.has(id))
+  const selectedCount = selectedIds.size
+  const pageCount = getAccountPageCount(total, pageSize)
+  const pageStart = total === 0 || tasks.length === 0 ? 0 : (page - 1) * pageSize + 1
+  const pageEnd = total === 0 || tasks.length === 0 ? 0 : Math.min(total, (page - 1) * pageSize + tasks.length)
+
+  const toggleOne = (id: string) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const togglePage = () => {
+    setSelectedIds(prev => {
+      const next = new Set(prev)
+      if (allSelectedOnPage) pageIds.forEach(id => next.delete(id))
+      else pageIds.forEach(id => next.add(id))
+      return next
+    })
+  }
 
   const succeeded = tasks.filter((t) => t.status === 'succeeded').length
   const failed = tasks.filter((t) => t.status === 'failed').length
   const running = tasks.filter((t) =>
     ['running', 'claimed', 'pending', 'cancel_requested'].includes(t.status)
   ).length
-
-  const metricCards = [
-    { label: '任务数', value: tasks.length, icon: Activity, tone: 'text-[var(--accent)]' },
-    { label: '成功', value: succeeded, icon: CheckCircle2, tone: 'text-emerald-500' },
-    { label: '失败', value: failed, icon: AlertTriangle, tone: 'text-red-500' },
-    { label: '进行中', value: running, icon: Clock3, tone: 'text-amber-500' },
-  ]
+  const platformLabel = platform
+    ? (platforms.find((item: any) => item.name === platform)?.display_name || platform)
+    : '全部平台'
 
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-[var(--text-primary)]">任务记录</h1>
-        <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-          <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-          刷新
-        </Button>
-      </div>
-
-      {/* Metrics */}
-      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-        {metricCards.map(({ label, value, icon: Icon, tone }) => (
-          <div
-            key={label}
-            className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-card)] px-4 py-3"
-          >
-            <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--chip-bg)] ${tone}`}>
-              <Icon className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider">{label}</div>
-              <div className="text-lg font-semibold text-[var(--text-primary)]">{value}</div>
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
+      {activeTask && (
+        <TaskDetailModal
+          task={activeTask}
+          onClose={() => setActiveTask(null)}
+        />
+      )}
+      <Card className="shrink-0 bg-[var(--bg-pane)]/40 border border-[var(--border)] shadow-sm">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 px-5 py-4 border-b border-[var(--border)]/50">
+          <div className="flex items-center gap-3">
+            <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
+              最近任务
+            </h1>
+            <div className="h-4 w-[1px] bg-[var(--border)]" />
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-[var(--text-muted)]">共 {total} 个</span>
+              {total > pageSize && <span className="text-[var(--text-muted)]">第 {page}/{pageCount} 页</span>}
+              <span className="flex items-center rounded-full bg-[var(--text-primary)]/10 px-2 py-0.5 font-medium text-[var(--text-primary)] ring-1 ring-inset ring-[var(--text-primary)]/20">
+                {platformLabel}
+              </span>
+              {succeeded > 0 && (
+                <span className="flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-500 ring-1 ring-inset ring-emerald-500/20">
+                  成功 {succeeded}
+                </span>
+              )}
+              {failed > 0 && (
+                <span className="flex items-center rounded-full bg-red-500/10 px-2 py-0.5 font-medium text-red-500 ring-1 ring-inset ring-red-500/20">
+                  失败 {failed}
+                </span>
+              )}
+              {running > 0 && (
+                <span className="flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 font-medium text-amber-500 ring-1 ring-inset ring-amber-500/20">
+                  进行中 {running}
+                </span>
+              )}
+              {selectedCount > 0 && (
+                <span className="flex items-center rounded-full bg-[var(--text-primary)]/10 px-2 py-0.5 font-medium text-[var(--text-primary)] ring-1 ring-inset ring-[var(--text-primary)]/20">
+                  已选 {selectedCount}
+                </span>
+              )}
             </div>
           </div>
-        ))}
-      </div>
-
-      {/* Filters — inline with table header */}
-      <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] overflow-hidden">
-        <div className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-2.5">
-          <span className="text-sm font-medium text-[var(--text-primary)]">最近任务</span>
-          <div className="flex-1" />
           <div className="flex items-center gap-2">
-            <div className="relative">
-              <select
-                value={platform}
-                onChange={(e) => setPlatform(e.target.value)}
-                className="h-8 appearance-none rounded-md border border-[var(--border)] bg-[var(--bg-input)] pl-3 pr-7 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] focus:border-[var(--accent)]"
-              >
-                <option value="">全部平台</option>
-                {platforms.map((item: any) => (
-                  <option key={item.name} value={item.name}>{item.display_name}</option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[var(--text-muted)]" />
-            </div>
-            <div className="relative">
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="h-8 appearance-none rounded-md border border-[var(--border)] bg-[var(--bg-input)] pl-3 pr-7 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] focus:border-[var(--accent)]"
-              >
-                <option value="">全部状态</option>
-                <option value="running">运行中</option>
-                <option value="succeeded">成功</option>
-                <option value="failed">失败</option>
-                <option value="cancelled">已取消</option>
-                <option value="interrupted">已中断</option>
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[var(--text-muted)]" />
-            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => load()}
+              disabled={loading}
+              className="h-8 bg-transparent"
+            >
+              <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              刷新
+            </Button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-2.5 bg-[var(--bg-pane)]/20">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <select
+              value={platform}
+              onChange={(e) => setPlatform(e.target.value)}
+              className="min-w-[120px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
+            >
+              <option value="">全部平台</option>
+              {platforms.map((item: any) => (
+                <option key={item.name} value={item.name}>{item.display_name}</option>
+              ))}
+            </select>
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              className="min-w-[120px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
+            >
+              <option value="">全部状态</option>
+              <option value="running">运行中</option>
+              <option value="succeeded">成功</option>
+              <option value="failed">失败</option>
+              <option value="cancelled">已取消</option>
+              <option value="interrupted">已中断</option>
+            </select>
             {(platform || status) && (
               <button
                 onClick={() => { setPlatform(''); setStatus('') }}
-                className="text-xs text-[var(--text-muted)] hover:text-[var(--accent)]"
+                className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
                 清除
               </button>
             )}
           </div>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-[var(--border)] bg-[var(--bg-pane)]">
-                <th className="px-4 py-2.5 text-left text-xs font-medium text-[var(--text-muted)]">时间</th>
-                <th className="px-4 py-2.5 text-left text-xs font-medium text-[var(--text-muted)]">任务 ID</th>
-                <th className="px-4 py-2.5 text-left text-xs font-medium text-[var(--text-muted)]">平台</th>
-                <th className="px-4 py-2.5 text-left text-xs font-medium text-[var(--text-muted)]">状态</th>
-                <th className="px-4 py-2.5 text-left text-xs font-medium text-[var(--text-muted)]">进度</th>
-                <th className="px-4 py-2.5 text-left text-xs font-medium text-[var(--text-muted)]">成功/失败</th>
-                <th className="px-4 py-2.5 text-left text-xs font-medium text-[var(--text-muted)]">错误</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tasks.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-sm text-[var(--text-muted)]">
-                    暂无任务记录
-                  </td>
+      </Card>
+
+      <Card className="min-h-0 flex-1 overflow-hidden p-0 border border-[var(--border)] shadow-sm">
+        <div className="flex h-full min-h-0 flex-col">
+          <div className="glass-table-wrap min-h-0 flex-1 overflow-auto">
+            <table className="table-fixed w-full min-w-[960px] text-sm">
+              <colgroup>
+                <col className="w-10" />
+                <col className="w-[13%]" />
+                <col className="w-[13%]" />
+                <col className="w-[11%]" />
+                <col className="w-[11%]" />
+                <col className="w-[11%]" />
+                <col className="w-[15%]" />
+                <col className="w-[18%]" />
+              </colgroup>
+              <thead className="sticky top-0 z-10 bg-[var(--bg-pane)]">
+                <tr className="border-b border-[var(--border)] text-xs uppercase tracking-wider font-medium text-[var(--text-muted)]">
+                  <th className="w-10 px-3 py-2 text-left">
+                    <input
+                      type="checkbox"
+                      checked={allSelectedOnPage}
+                      onChange={togglePage}
+                      className="checkbox-accent rounded-[3px] border-[var(--border)] focus:ring-[var(--text-primary)] focus:ring-offset-0 bg-transparent text-[var(--text-primary)]"
+                    />
+                  </th>
+                  <th className="px-3 py-2 text-left">时间 (Time)</th>
+                  <th className="px-3 py-2 text-left">任务 ID</th>
+                  <th className="px-3 py-2 text-left">平台</th>
+                  <th className="px-3 py-2 text-left">状态</th>
+                  <th className="px-3 py-2 text-left">进度</th>
+                  <th className="px-3 py-2 text-left">成功 / 失败</th>
+                  <th className="px-3 py-2 text-left">错误</th>
                 </tr>
-              )}
-              {tasks.map((task) => {
-                const success = task.success || 0
-                const errorCount = task.error_count || 0
-                const total = success + errorCount
-                const errorText = formatError(task.error)
-                return (
-                  <tr
-                    key={task.id}
-                    className="border-b border-[var(--border)]/50 transition-colors hover:bg-[var(--bg-hover)]"
-                  >
-                    <td className="whitespace-nowrap px-4 py-3 text-xs text-[var(--text-muted)]">
-                      {task.created_at
-                        ? new Date(task.created_at).toLocaleString('zh-CN', {
-                            month: '2-digit',
-                            day: '2-digit',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            hour12: false,
-                          })
-                        : '-'}
+              </thead>
+              <tbody>
+                {tasks.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-24 text-center">
+                      <div className="flex flex-col items-center justify-center space-y-3">
+                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--bg-pane)] border border-[var(--border)] shadow-sm">
+                          <Activity className="h-6 w-6 text-[var(--text-muted)]" />
+                        </div>
+                        <h3 className="text-sm font-medium text-[var(--text-primary)]">暂无任务</h3>
+                        <p className="text-xs text-[var(--text-muted)] max-w-sm">
+                          当前筛选条件下没有任务记录。可切换平台或状态后再试。
+                        </p>
+                      </div>
                     </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className="cursor-default font-mono text-xs text-[var(--text-muted)]"
-                        title={task.id}
-                      >
-                        {shortId(task.id)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge variant="secondary">{task.platform || '-'}</Badge>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge variant={TASK_STATUS_VARIANTS[task.status] || 'secondary'}>
-                        {getTaskStatusText(task.status)}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-[var(--text-secondary)]">
-                      {task.progress || '-'}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        {total > 0 ? (
-                          <>
-                            <div className="flex h-1.5 w-16 overflow-hidden rounded-full bg-[var(--chip-bg)]">
-                              {success > 0 && (
-                                <div
-                                  className="h-full bg-emerald-500 rounded-full"
-                                  style={{ width: `${(success / total) * 100}%` }}
-                                />
-                              )}
-                              {errorCount > 0 && (
-                                <div
-                                  className="h-full bg-red-500 rounded-full"
-                                  style={{ width: `${(errorCount / total) * 100}%` }}
-                                />
-                              )}
-                            </div>
-                            <span className="text-xs text-[var(--text-muted)] whitespace-nowrap">
-                              <span className="text-emerald-500">{success}</span>
-                              {' / '}
-                              <span className="text-red-500">{errorCount}</span>
-                            </span>
-                          </>
+                  </tr>
+                )}
+                {tasks.map((task) => {
+                  const taskId = String(task.id)
+                  const success = task.success || 0
+                  const errorCount = task.error_count || 0
+                  const progressTotal = success + errorCount
+                  const errorText = formatError(task.error)
+                  return (
+                    <tr
+                      key={taskId}
+                      className="group border-b border-[var(--border)]/30 hover:bg-[var(--text-primary)]/[0.02] transition-colors cursor-pointer"
+                      onClick={() => setActiveTask(task)}
+                    >
+                      <td className="px-3 py-2.5" onClick={e => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(taskId)}
+                          onChange={() => toggleOne(taskId)}
+                          className="checkbox-accent rounded-[3px] border-[var(--border)] focus:ring-[var(--text-primary)] focus:ring-offset-0 bg-transparent text-[var(--text-primary)] transition-all opacity-40 group-hover:opacity-100 data-[state=checked]:opacity-100"
+                        />
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-xs text-[var(--text-muted)] whitespace-nowrap align-top">
+                        {task.created_at
+                          ? new Date(task.created_at).toLocaleString('zh-CN', {
+                              month: '2-digit',
+                              day: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              hour12: false,
+                            })
+                          : '-'}
+                      </td>
+                      <td className="px-3 py-2.5 align-top">
+                        <span
+                          className="cursor-default font-mono text-xs text-[var(--text-muted)]"
+                          title={taskId}
+                        >
+                          {shortId(taskId)}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 align-top">
+                        <Badge variant="secondary">{task.platform || '-'}</Badge>
+                      </td>
+                      <td className="px-3 py-2.5 align-top">
+                        <Badge variant={TASK_STATUS_VARIANTS[task.status] || 'secondary'}>
+                          {getTaskStatusText(task.status)}
+                        </Badge>
+                      </td>
+                      <td className="px-3 py-2.5 text-xs text-[var(--text-secondary)] align-top">
+                        {task.progress || '-'}
+                      </td>
+                      <td className="px-3 py-2.5 align-top">
+                        <div className="flex items-center gap-2">
+                          {progressTotal > 0 ? (
+                            <>
+                              <div className="flex h-1.5 w-16 overflow-hidden rounded-full bg-[var(--chip-bg)]">
+                                {success > 0 && (
+                                  <div
+                                    className="h-full bg-emerald-500 rounded-full"
+                                    style={{ width: `${(success / progressTotal) * 100}%` }}
+                                  />
+                                )}
+                                {errorCount > 0 && (
+                                  <div
+                                    className="h-full bg-red-500 rounded-full"
+                                    style={{ width: `${(errorCount / progressTotal) * 100}%` }}
+                                  />
+                                )}
+                              </div>
+                              <span className="text-xs text-[var(--text-muted)] whitespace-nowrap">
+                                <span className="text-emerald-500">{success}</span>
+                                {' / '}
+                                <span className="text-red-500">{errorCount}</span>
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-xs text-[var(--text-muted)]">-</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 align-top">
+                        {errorText ? (
+                          <span
+                            className="block max-w-full truncate text-xs text-red-500 cursor-default"
+                            title={task.error || ''}
+                          >
+                            {errorText}
+                          </span>
                         ) : (
                           <span className="text-xs text-[var(--text-muted)]">-</span>
                         )}
-                      </div>
-                    </td>
-                    <td className="max-w-[280px] px-4 py-3">
-                      {errorText ? (
-                        <span
-                          className="block truncate text-xs text-red-500 cursor-default"
-                          title={task.error || ''}
-                        >
-                          {errorText}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-[var(--text-muted)]">-</span>
-                      )}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex shrink-0 flex-col gap-2 border-t border-[var(--border)] bg-[var(--bg-pane)]/30 px-4 py-2.5 text-xs text-[var(--text-muted)] sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              显示 {pageStart}-{pageEnd} / {total}
+            </span>
+            <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+              <select
+                aria-label="每页任务数"
+                value={pageSize}
+                onChange={event => {
+                  setPageSize(Number(event.target.value))
+                  setPage(1)
+                }}
+                className="h-7 max-w-full rounded-md border border-[var(--border)] bg-transparent px-2 text-xs text-[var(--text-secondary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
+              >
+                {ACCOUNT_PAGE_SIZE_OPTIONS.map(option => (
+                  <option key={option} value={option}>{option} 条/页</option>
+                ))}
+              </select>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 w-7 p-0"
+                disabled={loading || page <= 1}
+                title="上一页"
+                onClick={() => setPage(value => Math.max(1, value - 1))}
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </Button>
+              <div className="flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  aria-label="当前页码"
+                  value={pageInput}
+                  disabled={loading || pageCount <= 1}
+                  onChange={event => setPageInput(event.target.value.replace(/[^0-9]/g, ''))}
+                  onBlur={() => setPageInput(String(page))}
+                  onKeyDown={event => {
+                    if (event.key !== 'Enter') return
+                    event.preventDefault()
+                    const nextPage = clampAccountPage(Number(pageInput || page), total, pageSize)
+                    setPageInput(String(nextPage))
+                    if (nextPage !== page) setPage(nextPage)
+                    ;(event.currentTarget as HTMLInputElement).blur()
+                  }}
+                  className="h-7 w-12 rounded-md border border-[var(--border)] bg-transparent px-1.5 text-center text-xs text-[var(--text-secondary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)] disabled:opacity-50"
+                />
+                <span className="min-w-8 text-center">/ {pageCount}</span>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 w-7 p-0"
+                disabled={loading || page >= pageCount}
+                title="下一页"
+                onClick={() => setPage(value => Math.min(pageCount, value + 1))}
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
         </div>
-      </div>
+      </Card>
     </div>
   )
 }

@@ -31,8 +31,6 @@ class AccountChecksService:
                     normalized_ids.append(account_id)
         except (TypeError, ValueError) as exc:
             raise ValueError("Account IDs must be positive integers") from exc
-        if not normalized_ids:
-            raise ValueError("At least one account ID is required")
 
         load_platforms()
         try:
@@ -42,7 +40,11 @@ class AccountChecksService:
 
         selected_ids = self.repository.select_ids_for_platform(platform, normalized_ids)
         if not selected_ids:
-            raise ValueError("At least one account ID is required")
+            raise ValueError(
+                "No accounts found for platform"
+                if not normalized_ids
+                else "At least one account ID is required"
+            )
 
         task = create_account_check_task(platform, selected_ids)
         task_runtime.wake_up()

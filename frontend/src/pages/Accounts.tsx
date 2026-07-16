@@ -780,11 +780,11 @@ function ActionTaskModal({
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <div
-        className="dialog-panel flex w-[min(960px,calc(100vw-32px))] max-w-none flex-col overflow-hidden"
+        className="dialog-panel dialog-panel-md flex h-[min(820px,calc(100dvh-32px))] flex-col overflow-hidden"
         onClick={e => e.stopPropagation()}
-        style={{ maxHeight: '90vh' }}
+        style={{ width: '100%', maxWidth: 720 }}
       >
-        <div className="relative overflow-hidden border-b border-[var(--border)] px-6 py-5">
+        <div className="relative shrink-0 overflow-hidden border-b border-[var(--border)] px-6 py-4">
           <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_12%_0%,rgba(9,182,162,0.18),transparent_34%),linear-gradient(90deg,rgba(255,255,255,0.04),transparent)]" />
           <div className="relative flex items-start justify-between gap-4">
             <div className="min-w-0">
@@ -792,7 +792,7 @@ function ActionTaskModal({
                 Platform Action
               </div>
               <h2 className="truncate text-lg font-semibold text-[var(--text-primary)]">{title}</h2>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">任务状态、错误摘要与实时日志集中展示</p>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">任务执行日志</p>
             </div>
             <div className="flex items-center gap-2">
               {taskStatus ? (
@@ -806,11 +806,11 @@ function ActionTaskModal({
             </div>
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="min-h-0 flex-1 overflow-hidden px-5 py-4">
           <TaskLogPanel taskId={taskId} onDone={onDone} />
         </div>
-        <div className="flex items-center justify-between border-t border-[var(--border)] px-6 py-3 text-xs text-[var(--text-muted)]">
-          <span>任务 ID: {taskId}</span>
+        <div className="flex shrink-0 items-center justify-between border-t border-[var(--border)] px-6 py-3 text-xs text-[var(--text-muted)]">
+          <span className="truncate pr-3">任务 ID: {taskId}</span>
           <Button variant="outline" size="sm" onClick={onClose}>
             关闭
           </Button>
@@ -1570,6 +1570,7 @@ export default function Accounts() {
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(ACCOUNT_PAGE_SIZE)
+  const [pageInput, setPageInput] = useState('1')
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -1662,6 +1663,10 @@ export default function Accounts() {
   }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, load])
 
   useEffect(() => {
+    setPageInput(String(page))
+  }, [page])
+
+  useEffect(() => {
     setSelectedIds(prev => {
       const visible = new Set(accounts.map(acc => acc.id))
       return new Set([...prev].filter(id => visible.has(id)))
@@ -1723,7 +1728,7 @@ export default function Accounts() {
 
   const detectSelected = async () => {
     const ids = [...selectedIds]
-    if (loading || ids.length === 0 || detectingMode || batchTask) return
+    if (loading || detectingMode || batchTask || total === 0) return
 
     setDetectingMode(true)
     try {
@@ -1735,7 +1740,9 @@ export default function Accounts() {
 
       setBatchTask({
         taskId: task.task_id,
-        title: `检测 ${platformLabel} 账号`,
+        title: ids.length > 0
+          ? `检测 ${platformLabel} 账号（${ids.length}）`
+          : `检测全部 ${platformLabel} 账号`,
       })
       setBatchTaskStatus(null)
     } catch (error: any) {
@@ -1890,13 +1897,13 @@ export default function Accounts() {
             <Button
               variant="ghost"
               size="sm"
-              disabled={loading || selectedCount === 0 || detectingMode || !!batchTask}
+              disabled={loading || total === 0 || detectingMode || !!batchTask}
               className="h-7 px-2.5 text-[var(--text-muted)] hover:text-amber-500 hover:bg-amber-500/10"
               onClick={() => detectSelected()}
-              title={selectedCount === 0 ? '请先选择要检测的账号' : `检测 ${selectedCount} 个账号`}
+              title={selectedCount > 0 ? `检测 ${selectedCount} 个已选账号` : '检测当前平台全部账号'}
             >
               <Zap className={`mr-1 h-3.5 w-3.5 ${detectingMode ? 'animate-pulse' : ''}`} />
-              {detectingMode ? '检测中...' : `检测（${selectedCount}）`}
+              {detectingMode ? '检测中...' : selectedCount > 0 ? `检测（${selectedCount}）` : '检测'}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => load()} disabled={loading} className="h-7 w-7 p-0 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -2055,9 +2062,28 @@ export default function Accounts() {
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </Button>
-              <span className="min-w-16 text-center font-medium text-[var(--text-secondary)]">
-                {page} / {pageCount}
-              </span>
+              <div className="flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  aria-label="当前页码"
+                  value={pageInput}
+                  disabled={loading || pageCount <= 1}
+                  onChange={event => setPageInput(event.target.value.replace(/[^0-9]/g, ''))}
+                  onBlur={() => setPageInput(String(page))}
+                  onKeyDown={event => {
+                    if (event.key !== 'Enter') return
+                    event.preventDefault()
+                    const nextPage = clampAccountPage(Number(pageInput || page), total, pageSize)
+                    setPageInput(String(nextPage))
+                    if (nextPage !== page) setPage(nextPage)
+                    ;(event.currentTarget as HTMLInputElement).blur()
+                  }}
+                  className="h-7 w-12 rounded-md border border-[var(--border)] bg-transparent px-1.5 text-center text-xs text-[var(--text-secondary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)] disabled:opacity-50"
+                />
+                <span className="min-w-8 text-center">/ {pageCount}</span>
+              </div>
               <Button
                 variant="ghost"
                 size="sm"
