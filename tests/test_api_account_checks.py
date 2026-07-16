@@ -43,7 +43,7 @@ def _service_with_task_spies(monkeypatch):
 
     monkeypatch.setattr(
         account_checks_app,
-        "create_account_check_batch_task",
+        "create_account_check_task",
         create_task,
         raising=False,
     )
@@ -55,23 +55,23 @@ def _service_with_task_spies(monkeypatch):
     return AccountChecksService(repository=AccountsRepository()), created, wake_calls
 
 
-def test_check_selected_route_passes_validated_payload(monkeypatch):
+def test_check_route_passes_validated_payload(monkeypatch):
     captured: dict = {}
 
-    def check_selected_async(platform: str, ids: list[int]) -> dict:
+    def check_async(platform: str, ids: list[int]) -> dict:
         captured.update(platform=platform, ids=ids)
         return {"task_id": "selected-task"}
 
     monkeypatch.setattr(
         account_checks_api.service,
-        "check_selected_async",
-        check_selected_async,
+        "check_async",
+        check_async,
         raising=False,
     )
 
     with _client() as client:
         response = client.post(
-            "/api/accounts/check-selected",
+            "/api/accounts/check",
             json={"platform": "grok", "ids": [7, 3]},
         )
 
@@ -80,41 +80,41 @@ def test_check_selected_route_passes_validated_payload(monkeypatch):
     assert captured == {"platform": "grok", "ids": [7, 3]}
 
 
-def test_check_selected_route_rejects_empty_ids():
+def test_check_route_rejects_empty_ids():
     with _client() as client:
         response = client.post(
-            "/api/accounts/check-selected",
+            "/api/accounts/check",
             json={"platform": "grok", "ids": []},
         )
 
-    assert response.status_code == 422
+    assert response.status_code == 400
 
 
 @pytest.mark.parametrize("platform", ["", "   "])
-def test_check_selected_route_rejects_empty_platform(platform):
+def test_check_route_rejects_empty_platform(platform):
     with _client() as client:
         response = client.post(
-            "/api/accounts/check-selected",
+            "/api/accounts/check",
             json={"platform": platform, "ids": [1]},
         )
 
-    assert response.status_code == 422
+    assert response.status_code == 400
 
 
-def test_check_selected_route_converts_service_value_error(monkeypatch):
+def test_check_route_converts_service_value_error(monkeypatch):
     def reject(*_args):
         raise ValueError("selected accounts are invalid")
 
     monkeypatch.setattr(
         account_checks_api.service,
-        "check_selected_async",
+        "check_async",
         reject,
         raising=False,
     )
 
     with _client() as client:
         response = client.post(
-            "/api/accounts/check-selected",
+            "/api/accounts/check",
             json={"platform": "grok", "ids": [1]},
         )
 
@@ -127,7 +127,7 @@ def test_service_accepts_supported_platforms(monkeypatch, platform):
     account_id = _create_account(platform, f"{platform}@example.com")
     service, created, wake_calls = _service_with_task_spies(monkeypatch)
 
-    result = service.check_selected_async(platform, [account_id])
+    result = service.check_async(platform, [account_id])
 
     assert result == {"task_id": "selected-task"}
     assert created == [(platform, [account_id])]
@@ -150,7 +150,7 @@ def test_service_int_converts_and_deduplicates_ids_in_request_order(monkeypatch)
     service, created, _wake = _service_with_task_spies(monkeypatch)
     service.repository = repository
 
-    service.check_selected_async("grok", [str(second), first, second])  # type: ignore[arg-type]
+    service.check_async("grok", [str(second), first, second])  # type: ignore[arg-type]
 
     assert select_calls == [("grok", [second, first])]
     assert created == [("grok", [second, first])]
@@ -160,7 +160,7 @@ def test_service_rejects_unknown_platform(monkeypatch):
     service, created, wake_calls = _service_with_task_spies(monkeypatch)
 
     with pytest.raises(ValueError, match="Unsupported platform"):
-        service.check_selected_async("not-a-platform", [1])
+        service.check_async("not-a-platform", [1])
 
     assert created == []
     assert wake_calls == []
@@ -170,7 +170,7 @@ def test_service_keeps_only_existing_ids_for_platform(monkeypatch):
     account_id = _create_account("grok", "exists@example.com")
     service, created, wake_calls = _service_with_task_spies(monkeypatch)
 
-    result = service.check_selected_async("grok", [account_id, 999_999])
+    result = service.check_async("grok", [account_id, 999_999])
 
     assert result == {"task_id": "selected-task"}
     assert created == [("grok", [account_id])]
@@ -182,20 +182,20 @@ def test_service_keeps_only_ids_matching_platform(monkeypatch):
     other_id = _create_account("chatgpt", "chatgpt@example.com")
     service, created, wake_calls = _service_with_task_spies(monkeypatch)
 
-    result = service.check_selected_async("grok", [grok_id, other_id])
+    result = service.check_async("grok", [grok_id, other_id])
 
     assert result == {"task_id": "selected-task"}
     assert created == [("grok", [grok_id])]
     assert wake_calls == [True]
 
 
-def test_batch_task_payload_contains_platform_and_ids_only():
+def test_check_task_payload_contains_platform_and_ids_only():
     from core.db import TaskModel
 
-    task = tasks.create_account_check_batch_task("grok", [9, 4])
+    task = tasks.create_account_check_task("grok", [9, 4])
     stored = tasks.get_task(task["task_id"])
     assert stored is not None
-    assert stored["type"] == tasks.TASK_TYPE_ACCOUNT_CHECK_BATCH
+    assert stored["type"] == tasks.TASK_TYPE_ACCOUNT_CHECK
     assert stored["platform"] == "grok"
     with Session(engine) as session:
         model = session.get(TaskModel, task["task_id"])
@@ -331,7 +331,7 @@ def test_real_grok_web_check_persists_normalized_state_without_changing_oauth(
     assert {key: summary[key] for key in oauth_summary} == oauth_summary
 
 
-def test_selected_executor_runs_only_payload_ids_in_order_and_counts_statuses(monkeypatch):
+def test_check_executor_runs_only_payload_ids_in_order_and_counts_statuses(monkeypatch):
     selected_emails = [
         "valid@example.com",
         "invalid@example.com",
@@ -356,7 +356,7 @@ def test_selected_executor_runs_only_payload_ids_in_order_and_counts_statuses(mo
             return outcomes[account.email]
 
     monkeypatch.setattr(tasks, "get", lambda _platform: OutcomePlatform)
-    task = tasks.create_account_check_batch_task("grok", selected_ids)
+    task = tasks.create_account_check_task("grok", selected_ids)
 
     tasks.execute_task(task["task_id"])
 
@@ -379,7 +379,7 @@ def test_selected_executor_runs_only_payload_ids_in_order_and_counts_statuses(mo
     }
 
 
-def test_selected_executor_fails_task_when_every_check_errors(monkeypatch):
+def test_check_executor_fails_task_when_every_check_errors(monkeypatch):
     account_ids = [
         _create_account("grok", "failure-one@example.com"),
         _create_account("grok", "failure-two@example.com"),
@@ -393,7 +393,7 @@ def test_selected_executor_fails_task_when_every_check_errors(monkeypatch):
             raise RuntimeError("check failed")
 
     monkeypatch.setattr(tasks, "get", lambda _platform: FailingPlatform)
-    task = tasks.create_account_check_batch_task("grok", account_ids)
+    task = tasks.create_account_check_task("grok", account_ids)
 
     tasks.execute_task(task["task_id"])
 

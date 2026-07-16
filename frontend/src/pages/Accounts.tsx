@@ -1727,7 +1727,7 @@ export default function Accounts() {
 
     setDetectingMode(true)
     try {
-      const task = await apiFetch('/accounts/check-selected', {
+      const task = await apiFetch('/accounts/check', {
         method: 'POST',
         body: JSON.stringify({ platform: tab, ids }),
       })
@@ -1735,7 +1735,7 @@ export default function Accounts() {
 
       setBatchTask({
         taskId: task.task_id,
-        title: `检测已选 ${platformLabel} 账号`,
+        title: `检测 ${platformLabel} 账号`,
       })
       setBatchTaskStatus(null)
     } catch (error: any) {
@@ -1893,7 +1893,7 @@ export default function Accounts() {
               disabled={loading || selectedCount === 0 || detectingMode || !!batchTask}
               className="h-7 px-2.5 text-[var(--text-muted)] hover:text-amber-500 hover:bg-amber-500/10"
               onClick={() => detectSelected()}
-              title={selectedCount === 0 ? '请先选择要检测的账号' : `检测已选 ${selectedCount} 个账号`}
+              title={selectedCount === 0 ? '请先选择要检测的账号' : `检测 ${selectedCount} 个账号`}
             >
               <Zap className={`mr-1 h-3.5 w-3.5 ${detectingMode ? 'animate-pulse' : ''}`} />
               {detectingMode ? '检测中...' : `检测（${selectedCount}）`}

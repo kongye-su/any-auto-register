@@ -9,14 +9,14 @@ router = APIRouter(prefix="/accounts", tags=["account-checks"])
 service = AccountChecksService()
 
 
-class CheckSelectedAccountsRequest(BaseModel):
+class CheckAccountsRequest(BaseModel):
     platform: str
     ids: list[int] = Field(default_factory=list)
 
 
-@router.post("/check-selected")
-def check_selected_accounts(body: CheckSelectedAccountsRequest):
+@router.post("/check")
+def check_accounts(body: CheckAccountsRequest):
     try:
-        return service.check_selected_async(body.platform, body.ids)
+        return service.check_async(body.platform, body.ids)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc

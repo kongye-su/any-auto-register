@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from application.tasks import create_account_check_batch_task
+from application.tasks import create_account_check_task
 from core.registry import get as get_platform, load_all as load_platforms
 from services.task_runtime import task_runtime
 from infrastructure.accounts_repository import AccountsRepository
@@ -10,7 +10,7 @@ class AccountChecksService:
     def __init__(self, repository: AccountsRepository | None = None):
         self.repository = repository or AccountsRepository()
 
-    def check_selected_async(
+    def check_async(
         self,
         platform: str,
         account_ids: list[int],
@@ -44,6 +44,6 @@ class AccountChecksService:
         if not selected_ids:
             raise ValueError("At least one account ID is required")
 
-        task = create_account_check_batch_task(platform, selected_ids)
+        task = create_account_check_task(platform, selected_ids)
         task_runtime.wake_up()
         return task

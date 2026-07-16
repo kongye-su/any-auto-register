@@ -27,7 +27,7 @@ from infrastructure.accounts_repository import AccountsRepository
 from infrastructure.platform_runtime import PlatformRuntime
 
 TASK_TYPE_REGISTER = "register"
-TASK_TYPE_ACCOUNT_CHECK_BATCH = "account_check_batch"
+TASK_TYPE_ACCOUNT_CHECK = "account_check"
 TASK_TYPE_PLATFORM_ACTION = "platform_action"
 TASK_TYPE_OAUTH = "oauth"
 
@@ -122,7 +122,7 @@ def _task_result_seed(result: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def _task_account_keys(task_type: str, payload: dict[str, Any]) -> list[str]:
-    if task_type in {TASK_TYPE_ACCOUNT_CHECK_BATCH, TASK_TYPE_OAUTH}:
+    if task_type in {TASK_TYPE_ACCOUNT_CHECK, TASK_TYPE_OAUTH}:
         account_ids = {
             int(value)
             for value in payload.get("account_ids", [])
@@ -218,12 +218,12 @@ def create_register_task(payload: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def create_account_check_batch_task(
+def create_account_check_task(
     platform: str,
     account_ids: list[int],
 ) -> dict[str, Any]:
     return create_task(
-        task_type=TASK_TYPE_ACCOUNT_CHECK_BATCH,
+        task_type=TASK_TYPE_ACCOUNT_CHECK,
         platform=str(platform or "").strip(),
         payload={
             "platform": str(platform or "").strip(),
@@ -695,7 +695,7 @@ def execute_task(task_id: str) -> None:
 
     handlers: dict[str, Callable[[dict[str, Any], TaskLogger], None]] = {
         TASK_TYPE_REGISTER: _execute_register_task,
-        TASK_TYPE_ACCOUNT_CHECK_BATCH: _execute_account_check_batch_task,
+        TASK_TYPE_ACCOUNT_CHECK: _execute_account_check_task,
         TASK_TYPE_PLATFORM_ACTION: _execute_platform_action_task,
         TASK_TYPE_OAUTH: _execute_oauth_task,
     }
@@ -1007,7 +1007,7 @@ def _execute_platform_action_task(payload: dict[str, Any], logger: TaskLogger) -
     logger.finish(TASK_STATUS_SUCCEEDED)
 
 
-def _execute_account_check_batch_task(payload: dict[str, Any], logger: TaskLogger) -> None:
+def _execute_account_check_task(payload: dict[str, Any], logger: TaskLogger) -> None:
     try:
         account_ids = [int(value) for value in payload.get("account_ids", [])]
     except (TypeError, ValueError) as exc:
