@@ -4,6 +4,8 @@ import base64
 import json
 import sys
 import types
+import threading
+import time
 from datetime import datetime, timezone
 
 import pytest
@@ -270,12 +272,15 @@ def test_run_with_session_completes_oauth_and_returns_metadata(monkeypatch):
     )
     worker = GrokProtocolOauthWorker(log_fn=lambda message: None)
     monkeypatch.setattr(protocol_mailbox, "_utc_now", lambda: now, raising=False)
+    monkeypatch.setattr(
+        protocol_mailbox, "_cached_consent_action_id", lambda: "cached-action-id"
+    )
 
     result = worker.run_with_session(session)
 
     assert [call[0] for call in session.calls] == ["GET", "POST", "POST"]
     assert session.calls[0][1] == "https://auth.x.ai/oauth2/authorize"
-    assert session.calls[1][2]["headers"]["Next-Action"] == protocol_mailbox.GROK_OAUTH_NEXT_ACTION
+    assert session.calls[1][2]["headers"]["Next-Action"] == "cached-action-id"
     consent_payload = json.loads(session.calls[1][2]["data"])
     assert consent_payload[0]["action"] == "allow"
     assert session.calls[2][2]["data"]["code"] == "auth-code"
@@ -289,6 +294,193 @@ def test_run_with_session_completes_oauth_and_returns_metadata(monkeypatch):
         "expired": "2026-07-13T07:00:00Z",
         "last_refresh": "2026-07-13T06:00:00Z",
     }
+
+
+def test_consent_reresolves_action_id_on_stale_next_action(monkeypatch):
+    now = datetime(2026, 7, 13, 6, 0, tzinfo=timezone.utc)
+    access_token = jwt_with_payload({"exp": now.timestamp() + 3600})
+    fresh_action_id = "a" * 42
+    chunk_js = (
+        'createServerReference("%s",callServer,void 0,'
+        'findSourceMapURL,"submitOAuth2Consent")' % fresh_action_id
+    )
+    consent_html = '<script src="/_next/static/chunks/consent.js"></script>'
+    session = FakeSession(
+        (("sso", "read-token"), ("sso-rw", "write-token")),
+        responses=[
+            # authorize -> consent 页
+            FakeResponse(
+                200,
+                url="https://auth.x.ai/oauth2/consent?request=1",
+                text=consent_html,
+            ),
+            # 首次 consent POST：缓存 action ID 已失效
+            FakeResponse(404, text="Server action not found."),
+            # 拉取 chunk（含新 action ID）
+            FakeResponse(200, text=chunk_js),
+            # 重试 consent POST：成功
+            FakeResponse(200, text='1:{"success":true,"code":"auth-code"}'),
+            # token 交换
+            FakeResponse(
+                200,
+                json_data={
+                    "access_token": access_token,
+                    "refresh_token": "refresh-token",
+                    "token_type": "Bearer",
+                    "expires_in": 7200,
+                },
+            ),
+        ],
+    )
+    stored: dict[str, str] = {}
+    worker = GrokProtocolOauthWorker(log_fn=lambda message: None)
+    monkeypatch.setattr(protocol_mailbox, "_utc_now", lambda: now, raising=False)
+    monkeypatch.setattr(
+        protocol_mailbox, "_cached_consent_action_id", lambda: "stale-action-id"
+    )
+    monkeypatch.setattr(
+        protocol_mailbox,
+        "_store_consent_action_id",
+        lambda action_id: stored.update(value=action_id),
+    )
+
+    result = worker.run_with_session(session)
+
+    # GET authorize, POST consent(失效), GET chunk, POST consent(重试), POST token
+    assert [call[0] for call in session.calls] == ["GET", "POST", "GET", "POST", "POST"]
+    assert session.calls[1][2]["headers"]["Next-Action"] == "stale-action-id"
+    assert session.calls[2][1] == (
+        "https://accounts.x.ai/_next/static/chunks/consent.js"
+    )
+    assert session.calls[3][2]["headers"]["Next-Action"] == fresh_action_id
+    assert stored == {"value": fresh_action_id}
+    assert result["access_token"] == access_token
+
+
+def test_consent_raises_when_action_id_cannot_be_resolved(monkeypatch):
+    consent_html = '<script src="/_next/static/chunks/consent.js"></script>'
+    session = FakeSession(
+        (("sso", "read-token"), ("sso-rw", "write-token")),
+        responses=[
+            FakeResponse(
+                200,
+                url="https://auth.x.ai/oauth2/consent?request=1",
+                text=consent_html,
+            ),
+            FakeResponse(404, text="Server action not found."),
+            # chunk 中不含目标 action，解析失败
+            FakeResponse(200, text="// unrelated chunk"),
+        ],
+    )
+    worker = GrokProtocolOauthWorker(log_fn=lambda message: None)
+    monkeypatch.setattr(
+        protocol_mailbox, "_cached_consent_action_id", lambda: "stale-action-id"
+    )
+
+    with pytest.raises(RuntimeError, match="consent action ID"):
+        worker.run_with_session(session)
+
+
+def test_refresh_consent_action_id_is_single_flight(monkeypatch):
+    resolve_calls: list[str] = []
+    store_calls: list[str] = []
+    barrier = threading.Barrier(3)
+    cache = {"value": "stale-action-id"}
+
+    def fake_resolve(_session, _html):
+        resolve_calls.append(threading.current_thread().name)
+        time.sleep(0.05)
+        return "fresh-action-id"
+
+    monkeypatch.setattr(protocol_mailbox, "_resolve_consent_action_id", fake_resolve)
+    monkeypatch.setattr(
+        protocol_mailbox,
+        "_cached_consent_action_id",
+        lambda: cache["value"],
+    )
+    monkeypatch.setattr(
+        protocol_mailbox,
+        "_store_consent_action_id",
+        lambda value: store_calls.append(value) or cache.update(value=value),
+    )
+
+    results: list[str] = []
+    errors: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            barrier.wait(timeout=2)
+            results.append(
+                protocol_mailbox._refresh_consent_action_id(
+                    object(), "html", "stale-action-id"
+                )
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run, daemon=True) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=3)
+
+    assert errors == []
+    assert results == ["fresh-action-id"] * 3
+    # 第一个线程解析并写缓存；后两个进锁后直接读到新缓存。
+    assert len(resolve_calls) == 1
+    assert store_calls == ["fresh-action-id"]
+
+
+def test_refresh_consent_action_id_handoff_after_failure(monkeypatch):
+    resolve_calls: list[str] = []
+    store_calls: list[str] = []
+    cache = {"value": "stale-action-id"}
+    barrier = threading.Barrier(2)
+
+    def fake_resolve(_session, _html):
+        resolve_calls.append(threading.current_thread().name)
+        if len(resolve_calls) == 1:
+            raise RuntimeError("first resolve failed")
+        return "fresh-action-id"
+
+    monkeypatch.setattr(protocol_mailbox, "_resolve_consent_action_id", fake_resolve)
+    monkeypatch.setattr(
+        protocol_mailbox,
+        "_cached_consent_action_id",
+        lambda: cache["value"],
+    )
+    monkeypatch.setattr(
+        protocol_mailbox,
+        "_store_consent_action_id",
+        lambda value: store_calls.append(value) or cache.update(value=value),
+    )
+
+    results: dict[str, str] = {}
+    errors: dict[str, BaseException] = {}
+
+    def run(name: str) -> None:
+        try:
+            barrier.wait(timeout=2)
+            results[name] = protocol_mailbox._refresh_consent_action_id(
+                object(), "html", "stale-action-id"
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors[name] = exc
+
+    t1 = threading.Thread(target=run, args=("a",), daemon=True)
+    t2 = threading.Thread(target=run, args=("b",), daemon=True)
+    t1.start()
+    t2.start()
+    t1.join(timeout=3)
+    t2.join(timeout=3)
+
+    # 第一个失败后释放锁，第二个接棒成功；失败线程各自报错。
+    assert len(resolve_calls) == 2
+    assert store_calls == ["fresh-action-id"]
+    assert len(results) == 1
+    assert set(results.values()) == {"fresh-action-id"}
+    assert len(errors) == 1
+    assert "first resolve failed" in str(next(iter(errors.values())))
 
 
 def test_token_metadata_falls_back_to_expires_in(monkeypatch):

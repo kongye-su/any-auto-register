@@ -4,12 +4,15 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import secrets
+import threading
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 from curl_cffi import requests as cffi_requests
 
+from core.config_store import config_store
 from platforms.grok.core import GrokRegister, _rand_name, _rand_password
 from platforms.grok.errors import CredentialRejected, TemporaryUpstreamError
 
@@ -26,7 +29,15 @@ GROK_OAUTH_SCOPE = (
 )
 GROK_OAUTH_REFERRER = "grok-build"
 GROK_OAUTH_VERSION = "0.2.93"
+# consent 端点是 Next.js Server Action，靠 Next-Action 头路由到具体 action。
+# 该 ID 是构建期哈希，x.ai 每次重新部署都会变化，写死会导致 404
+# "Server action not found."。下面的值仅作缓存缺失时的初始种子，实际使用
+# 的值会在运行时从 consent 页引用的 JS chunk 中动态解析并缓存。
 GROK_OAUTH_NEXT_ACTION = "4005315a1d7e426de592990bb54bb37471f39dd6d2"
+# consent 提交对应的 server action 函数名，用于在 JS chunk 中定位当前 action ID。
+GROK_CONSENT_ACTION_NAME = "submitOAuth2Consent"
+# 动态解析出的 action ID 缓存 key（存 config_store，不进配置白名单）。
+GROK_CONSENT_ACTION_CACHE_KEY = "_grok_consent_next_action"
 GROK_BROWSER_UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
@@ -63,7 +74,7 @@ def _browser_headers() -> dict[str, str]:
     }
 
 
-def _consent_headers(consent_url: str) -> dict[str, str]:
+def _consent_headers(consent_url: str, next_action: str) -> dict[str, str]:
     return {
         "User-Agent": GROK_BROWSER_UA,
         "Sec-CH-UA": '"Not(A:Brand";v="99", "Google Chrome";v="133", "Chromium";v="133"',
@@ -77,7 +88,7 @@ def _consent_headers(consent_url: str) -> dict[str, str]:
         "Sec-Fetch-Site": "same-origin",
         "Sec-Fetch-Mode": "cors",
         "Sec-Fetch-Dest": "empty",
-        "Next-Action": GROK_OAUTH_NEXT_ACTION,
+        "Next-Action": next_action,
     }
 
 
@@ -130,6 +141,92 @@ def _parse_consent_code(body: str) -> str:
         if code:
             return code
     raise RuntimeError("Grok OAuth consent 响应缺少 code")
+
+
+# createServerReference("<id>", callServer, void 0, findSourceMapURL, "<actionName>")
+# id 为 40~64 位 hex（consent 实测 42 位）。actionName 位于其后同一调用内。
+_SERVER_REF_RE = re.compile(
+    r'createServerReference\)?\(\s*["\']([0-9a-f]{40,64})["\']'
+    r'(?:[^)]*?["\']([A-Za-z0-9_$]+)["\'])?'
+)
+_CHUNK_RE = re.compile(r'/_next/static/[^\s"\'<>]+\.js')
+
+
+def _consent_action_not_found(response) -> bool:
+    """判断 consent 响应是否为 Next-Action 失效（构建哈希过期）。
+
+    Next.js 找不到对应 server action 时返回 404 且正文为
+    "Server action not found."。据此触发重新解析。
+    """
+    try:
+        status_code = int(response.status_code)
+    except (TypeError, ValueError):
+        return False
+    if status_code != 404:
+        return False
+    return "server action not found" in str(response.text or "").lower()
+
+
+def _resolve_consent_action_id(session, consent_html: str) -> str | None:
+    """从 consent 页引用的 JS chunk 中解析 submitOAuth2Consent 的 action ID。
+
+    逐个下载页面引用的 chunk，扫描createServerReference 注册点，命中目标函数名即返回。
+    """
+    chunks = list(dict.fromkeys(_CHUNK_RE.findall(consent_html or "")))
+    for path in chunks:
+        try:
+            resp = session.get(
+                "https://accounts.x.ai" + path,
+                headers={"User-Agent": GROK_BROWSER_UA},
+                timeout=15,
+            )
+        except Exception:  # noqa: BLE001 - 单个 chunk 拉取失败不应中断解析
+            continue
+        if int(resp.status_code) != 200:
+            continue
+        for action_id, name in _SERVER_REF_RE.findall(resp.text or ""):
+            if name == GROK_CONSENT_ACTION_NAME:
+                return action_id
+    return None
+
+
+def _cached_consent_action_id() -> str:
+    cached = str(config_store.get(GROK_CONSENT_ACTION_CACHE_KEY) or "").strip()
+    return cached or GROK_OAUTH_NEXT_ACTION
+
+
+def _store_consent_action_id(action_id: str) -> None:
+    action_id = str(action_id or "").strip()
+    if action_id:
+        config_store.set(GROK_CONSENT_ACTION_CACHE_KEY, action_id)
+
+
+# action ID 失效时全局串行刷新：一个线程解析，其他等锁；
+# 若解析失败，锁释放后由下一个等待线程接棒。
+_consent_action_refresh_lock = threading.Lock()
+
+
+def _refresh_consent_action_id(
+    session,
+    consent_html: str,
+    stale_action_id: str,
+) -> str:
+    """失效时 single-flight 解析并缓存新的 Next-Action。"""
+    stale_action_id = str(stale_action_id or "").strip()
+    with _consent_action_refresh_lock:
+        cached = _cached_consent_action_id()
+        if cached and cached != stale_action_id:
+            return cached
+        resolved = str(_resolve_consent_action_id(session, consent_html) or "").strip()
+        if not resolved:
+            raise RuntimeError("Grok OAuth 无法解析 consent action ID")
+        if resolved != stale_action_id:
+            try:
+                _store_consent_action_id(resolved)
+            except Exception:
+                # 缓存写失败不阻断本次授权
+                pass
+        return resolved
 
 
 def _utc_now() -> datetime:
@@ -272,6 +369,35 @@ class GrokProtocolOauthWorker:
         self.log(f"Grok OAuth: 刷新完成，有效期 {result['expired']}")
         return result
 
+    def _post_consent(self, session, consent_url: str, flow: dict, action_id: str):
+        return session.post(
+            consent_url,
+            data=json.dumps([_consent_payload(flow)], separators=(",", ":")),
+            headers=_consent_headers(consent_url, action_id),
+            timeout=15,
+        )
+
+    def _submit_consent(self, session, consent_url: str, consent_html: str, flow: dict) -> str:
+        """提交 consent 并返回授权 code。
+
+        优先用缓存的 Next-Action ID。若命中失效（404 "Server action not
+        found."，即 x.ai 重新部署导致构建哈希变化），则从 consent 页引用的
+        JS chunk 中重新解析当前 action ID，更新缓存后重试一次。
+        """
+        action_id = _cached_consent_action_id()
+        self.log("Grok OAuth: 确认授权")
+        consent_response = self._post_consent(session, consent_url, flow, action_id)
+
+        if _consent_action_not_found(consent_response):
+            self.log("Grok OAuth: Next-Action 已失效，重新解析")
+            resolved = _refresh_consent_action_id(session, consent_html, action_id)
+            if resolved != action_id:
+                self.log(f"Grok OAuth: 已更新 Next-Action = {resolved}")
+            consent_response = self._post_consent(session, consent_url, flow, resolved)
+
+        _require_success(consent_response, "consent")
+        return _parse_consent_code(consent_response.text)
+
     def _authorize(self, session) -> dict:
         flow = _new_auth_code_flow()
         self.log("Grok OAuth: 发起授权")
@@ -299,15 +425,8 @@ class GrokProtocolOauthWorker:
         if "/oauth2/consent" not in consent_url:
             raise RuntimeError(f"Grok OAuth 未进入 consent 页面: {consent_url}")
 
-        self.log("Grok OAuth: 确认授权")
-        consent_response = session.post(
-            consent_url,
-            data=json.dumps([_consent_payload(flow)], separators=(",", ":")),
-            headers=_consent_headers(consent_url),
-            timeout=15,
-        )
-        _require_success(consent_response, "consent")
-        code = _parse_consent_code(consent_response.text)
+        consent_html = str(authorize_response.text or "")
+        code = self._submit_consent(session, consent_url, consent_html, flow)
 
         self.log("Grok OAuth: 交换 Token")
         token_response = session.post(
