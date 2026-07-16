@@ -1,9 +1,10 @@
-"""Grok (x.ai) 平台插件"""
-from core.base_platform import BasePlatform, Account, AccountStatus, RegisterConfig
+﻿from core.base_platform import BasePlatform, Account, AccountStatus, RegisterConfig
 from core.base_mailbox import BaseMailbox
 from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
 from core.registration.helpers import resolve_timeout
 from core.registry import register
+from platforms.grok.account_status import GrokWebStatusClient
+from platforms.grok.errors import TemporaryUpstreamError
 
 
 @register
@@ -11,8 +12,8 @@ class GrokPlatform(BasePlatform):
     name = "grok"
     display_name = "Grok"
     version = "1.0.0"
-    allowed_plans = ("unknown",)
-    supported_executors = ["headless", "headed"]
+    allowed_plans = ("unknown", "basic", "super", "heavy")
+    supported_executors = ["protocol", "headless", "headed"]
     supported_identity_modes = ["mailbox", "oauth_browser"]
     supported_oauth_providers = ["google", "x"]
     protocol_captcha_order = ("yescaptcha_api", "twocaptcha_api")
@@ -20,6 +21,7 @@ class GrokPlatform(BasePlatform):
     def __init__(self, config: RegisterConfig = None, mailbox: BaseMailbox = None):
         super().__init__(config)
         self.mailbox = mailbox
+        self._last_check_overview: dict = {}
 
     def _map_grok_result(self, result: dict, *, password: str = "") -> RegistrationResult:
         return RegistrationResult(
@@ -90,7 +92,43 @@ class GrokPlatform(BasePlatform):
         )
 
     def check_valid(self, account: Account) -> bool:
-        return bool((account.extra or {}).get("sso"))
+        self._last_check_overview = {}
+
+        client_kwargs = {}
+        if self.config.proxy:
+            client_kwargs["proxy"] = self.config.proxy
+        web = GrokWebStatusClient(**client_kwargs).check((account.extra or {}).get("sso"))
+
+        if web.status == "unknown":
+            raise TemporaryUpstreamError(web.error_code or "network_error")
+
+        if web.status == "invalid":
+            self._last_check_overview = {
+                "check_source": "grok_web",
+                "check_error_code": web.error_code,
+            }
+            return False
+
+        if web.plan == "basic":
+            lifecycle_status = "trial"
+            plan = "basic"
+        elif web.plan in {"super", "heavy"}:
+            lifecycle_status = "subscribed"
+            plan = web.plan
+        else:
+            lifecycle_status = "registered"
+            plan = "unknown"
+
+        self._last_check_overview = {
+            "plan": plan,
+            "lifecycle_status": lifecycle_status,
+            "check_source": "grok_web",
+            "check_error_code": web.error_code,
+        }
+        return True
+
+    def get_last_check_overview(self) -> dict:
+        return dict(getattr(self, "_last_check_overview", {}) or {})
 
     def get_platform_actions(self) -> list:
         return []

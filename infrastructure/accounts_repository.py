@@ -163,6 +163,20 @@ class AccountsRepository:
             records = self._load_records(session, [model])
             return records[0] if records else None
 
+    def select_ids_for_platform(self, platform: str, account_ids: list[int]) -> list[int]:
+        requested_ids = [int(account_id) for account_id in account_ids]
+        if not requested_ids:
+            return []
+        with Session(engine) as session:
+            rows = session.exec(
+                select(AccountModel.id).where(
+                    AccountModel.id.in_(requested_ids),
+                    AccountModel.platform == str(platform or "").strip(),
+                )
+            ).all()
+            found_ids = {int(account_id) for account_id in rows}
+            return [account_id for account_id in requested_ids if account_id in found_ids]
+
     def select_for_export(self, selection: AccountExportSelection) -> list[AccountRecord]:
         explicit_selection = bool(selection.ids) and not selection.select_all
         with Session(engine) as session:

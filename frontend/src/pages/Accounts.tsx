@@ -1586,7 +1586,7 @@ export default function Accounts() {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [actionResult, setActionResult] = useState<{ title: string; payload: any } | null>(null)
   const [bulkDeleting, setBulkDeleting] = useState(false)
-  const [batchRefreshing, setBatchRefreshing] = useState(false)
+  const [detectingMode, setDetectingMode] = useState(false)
   const [batchTask, setBatchTask] = useState<{ taskId: string; title: string } | null>(null)
   const [batchTaskStatus, setBatchTaskStatus] = useState<string | null>(null)
   const loadRequestId = useRef(0)
@@ -1721,6 +1721,29 @@ export default function Accounts() {
   const visibleSubscribed = accounts.filter(acc => getLifecycleStatus(acc) === 'subscribed').length
   const visibleInvalid = accounts.filter(acc => getValidityStatus(acc) === 'invalid' || getLifecycleStatus(acc) === 'invalid').length
 
+  const detectSelected = async () => {
+    const ids = [...selectedIds]
+    if (loading || ids.length === 0 || detectingMode || batchTask) return
+
+    setDetectingMode(true)
+    try {
+      const task = await apiFetch('/accounts/check-selected', {
+        method: 'POST',
+        body: JSON.stringify({ platform: tab, ids }),
+      })
+      if (!task?.task_id) throw new Error('检测任务创建失败')
+
+      setBatchTask({
+        taskId: task.task_id,
+        title: `检测已选 ${platformLabel} 账号`,
+      })
+      setBatchTaskStatus(null)
+    } catch (error: any) {
+      setDetectingMode(false)
+      window.alert(error?.message || '检测任务创建失败')
+    }
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
       {detail && <DetailModal acc={detail} onClose={() => setDetail(null)} onSave={() => { setDetail(null); load() }} />}
@@ -1752,12 +1775,12 @@ export default function Accounts() {
           onClose={() => {
             setBatchTask(null)
             setBatchTaskStatus(null)
-            setBatchRefreshing(false)
+            setDetectingMode(false)
             load()
           }}
           onDone={(status) => {
             setBatchTaskStatus(status)
-            setBatchRefreshing(false)
+            setDetectingMode(false)
             load()
           }}
         />
@@ -1867,25 +1890,12 @@ export default function Accounts() {
             <Button
               variant="ghost"
               size="sm"
-              disabled={batchRefreshing || loading}
+              disabled={loading || selectedCount === 0 || detectingMode || !!batchTask}
               className="h-7 px-2.5 text-[var(--text-muted)] hover:text-amber-500 hover:bg-amber-500/10"
-              title="一键刷新全部账号额度"
-              onClick={async () => {
-                setBatchRefreshing(true)
-                try {
-                  const res = await apiFetch(`/accounts/check-all?platform=${tab}`, { method: 'POST' })
-                  if (res?.task_id) {
-                    setBatchTask({ taskId: res.task_id, title: `刷新全部 ${platformLabel} 账号额度` })
-                    setBatchTaskStatus(null)
-                  }
-                } catch (e) {
-                  console.error(e)
-                  setBatchRefreshing(false)
-                }
-              }}
+              onClick={() => detectSelected()}
             >
-              <Zap className={`mr-1 h-3.5 w-3.5 ${batchRefreshing ? 'animate-pulse' : ''}`} />
-              {batchRefreshing ? '刷新中...' : '刷新额度'}
+              <Zap className={`mr-1 h-3.5 w-3.5 ${detectingMode ? 'animate-pulse' : ''}`} />
+              {`检测（${selectedCount}）`}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => load()} disabled={loading} className="h-7 w-7 p-0 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />

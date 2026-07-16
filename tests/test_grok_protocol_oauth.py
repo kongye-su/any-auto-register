@@ -20,7 +20,8 @@ if "curl_cffi" not in sys.modules:
     sys.modules["curl_cffi"] = curl_cffi
 
 from platforms.grok import protocol_mailbox
-from platforms.grok.protocol_mailbox import GrokProtocolOauthWorker
+from platforms.grok.errors import CredentialRejected, TemporaryUpstreamError
+from platforms.grok.protocol_mailbox import GrokProtocolMailboxWorker, GrokProtocolOauthWorker
 
 
 class FakeCookie:
@@ -55,6 +56,8 @@ class FakeResponse:
         self._json_data = json_data
 
     def json(self):
+        if isinstance(self._json_data, BaseException):
+            raise self._json_data
         return self._json_data
 
 
@@ -68,13 +71,33 @@ class FakeSession:
 
     def _request(self, method, url, **kwargs):
         self.calls.append((method, url, kwargs))
-        return self.responses.pop(0)
+        response = self.responses.pop(0)
+        if isinstance(response, BaseException):
+            raise response
+        return response
 
     def get(self, url, **kwargs):
         return self._request("GET", url, **kwargs)
 
     def post(self, url, **kwargs):
         return self._request("POST", url, **kwargs)
+
+
+class FakeMailboxClient:
+    def __init__(self, cookies=()):
+        self.s = types.SimpleNamespace(cookies=FakeCookies(cookies))
+
+    def step1_send_otp(self, email):
+        pass
+
+    def step2_verify_otp(self, email, code):
+        pass
+
+    def step3_signup(self, email, password, code, given_name, family_name):
+        return {}
+
+    def step4_set_cookies(self, signup_body):
+        pass
 
 
 def jwt_with_payload(payload: dict) -> str:
@@ -110,7 +133,7 @@ def test_run_with_cookies_injects_both_cookies(monkeypatch):
     }
 
 
-def test_refresh_with_token_uses_refresh_grant_and_allows_rotating_refresh_token(monkeypatch):
+def test_refresh_with_token_uses_refresh_grant_and_allows_omitted_refresh_token(monkeypatch):
     now = datetime(2026, 7, 13, 6, 0, tzinfo=timezone.utc)
     session = FakeSession(
         responses=[
@@ -139,6 +162,83 @@ def test_refresh_with_token_uses_refresh_grant_and_allows_rotating_refresh_token
     }
     assert result["refresh_token"] == ""
     assert result["expired"] == "2026-07-13T07:00:00Z"
+
+
+@pytest.mark.parametrize("status_code", [400, 401])
+def test_refresh_with_token_classifies_rejected_credentials(status_code, monkeypatch):
+    session = FakeSession(
+        responses=[FakeResponse(status_code, text="secret upstream response")]
+    )
+    worker = GrokProtocolOauthWorker(log_fn=lambda message: None)
+    monkeypatch.setattr(worker, "_new_session", lambda: session)
+
+    with pytest.raises(CredentialRejected) as caught:
+        worker.refresh_with_token("secret-refresh-token")
+
+    assert "secret" not in str(caught.value)
+
+
+@pytest.mark.parametrize("status_code", [403, 429, 500])
+def test_refresh_with_token_classifies_other_http_failures_as_temporary(
+    status_code,
+    monkeypatch,
+):
+    session = FakeSession(
+        responses=[FakeResponse(status_code, text="secret upstream response")]
+    )
+    worker = GrokProtocolOauthWorker(log_fn=lambda message: None)
+    monkeypatch.setattr(worker, "_new_session", lambda: session)
+
+    with pytest.raises(TemporaryUpstreamError) as caught:
+        worker.refresh_with_token("secret-refresh-token")
+
+    assert "secret" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "network_error",
+    [TimeoutError("secret timeout detail"), ConnectionError("secret connection detail")],
+)
+def test_refresh_with_token_classifies_network_failures_as_temporary(
+    network_error,
+    monkeypatch,
+):
+    session = FakeSession(responses=[network_error])
+    worker = GrokProtocolOauthWorker(log_fn=lambda message: None)
+    monkeypatch.setattr(worker, "_new_session", lambda: session)
+
+    with pytest.raises(TemporaryUpstreamError) as caught:
+        worker.refresh_with_token("secret-refresh-token")
+
+    assert "secret" not in str(caught.value)
+
+
+@pytest.mark.parametrize("payload", [{}, {"access_token": " "}])
+def test_refresh_with_token_rejects_success_response_without_access_token(
+    payload,
+    monkeypatch,
+):
+    session = FakeSession(responses=[FakeResponse(200, json_data=payload)])
+    worker = GrokProtocolOauthWorker(log_fn=lambda message: None)
+    monkeypatch.setattr(worker, "_new_session", lambda: session)
+
+    with pytest.raises(CredentialRejected):
+        worker.refresh_with_token("refresh-token")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [ValueError("secret invalid json"), []],
+)
+def test_refresh_with_token_classifies_invalid_payload_as_temporary(payload, monkeypatch):
+    session = FakeSession(responses=[FakeResponse(200, json_data=payload)])
+    worker = GrokProtocolOauthWorker(log_fn=lambda message: None)
+    monkeypatch.setattr(worker, "_new_session", lambda: session)
+
+    with pytest.raises(TemporaryUpstreamError) as caught:
+        worker.refresh_with_token("secret-refresh-token")
+
+    assert "secret" not in str(caught.value)
 
 
 def test_run_with_session_completes_oauth_and_returns_metadata(monkeypatch):
@@ -276,3 +376,22 @@ def test_success_logs_do_not_contain_credentials(monkeypatch):
     combined = "\n".join(messages)
     for secret in ("read-token", "write-token", "auth-code", "refresh-token", access_token):
         assert secret not in combined
+
+
+def test_mailbox_worker_success_logs_do_not_contain_sso_credentials():
+    sso = "secret-sso-cookie-value-that-must-never-appear-in-logs"
+    messages = []
+    worker = object.__new__(GrokProtocolMailboxWorker)
+    worker.client = FakeMailboxClient((("sso", sso), ("sso-rw", "write-token")))
+    worker.log = messages.append
+
+    result = worker.run(
+        email="person@example.com",
+        password="password",
+        otp_callback=lambda: "123456",
+    )
+
+    assert result["sso"] == sso
+    combined = "\n".join(messages)
+    assert sso not in combined
+    assert sso[:40] not in combined
