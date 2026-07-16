@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import * as SelectPrimitive from '@radix-ui/react-select'
 
 import { API_BASE, apiFetch } from '@/lib/utils'
 import { getTaskStatusText, isTerminalTaskStatus } from '@/lib/tasks'
-import { ChevronDown } from 'lucide-react'
+import { Check, ChevronDown } from 'lucide-react'
 
 export type TaskLogLevel = 'debug' | 'info' | 'warning' | 'error'
 
@@ -296,22 +297,42 @@ export function TaskLogPanel({
             <div className="mt-1 text-sm font-medium text-[var(--text-primary)]">执行日志</div>
           </div>
           <div className="relative z-20 flex items-center gap-2">
-            <div className="relative">
-              <select
+            <SelectPrimitive.Root
+              value={levelFilter}
+              onValueChange={value => setLevelFilter(value as TaskLogLevel)}
+            >
+              <SelectPrimitive.Trigger
                 aria-label="日志等级"
-                value={levelFilter}
-                onChange={event => setLevelFilter(event.target.value as TaskLogLevel)}
-                className="h-8 appearance-none rounded-md border border-[var(--border)] bg-[var(--bg-card)] py-1.5 pl-3 pr-9 text-xs leading-none text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
-                style={{ width: 124, WebkitAppearance: 'none', MozAppearance: 'none', appearance: 'none' }}
+                className="flex h-8 w-[124px] items-center justify-between rounded-md border border-[var(--border)] bg-[var(--bg-card)] px-3 text-xs text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
               >
-                {LOG_LEVEL_OPTIONS.map(option => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
-            </div>
+                <SelectPrimitive.Value />
+                <SelectPrimitive.Icon asChild>
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                </SelectPrimitive.Icon>
+              </SelectPrimitive.Trigger>
+              <SelectPrimitive.Portal>
+                <SelectPrimitive.Content
+                  position="popper"
+                  sideOffset={4}
+                  className="z-50 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg-card)] p-1 shadow-lg"
+                >
+                  <SelectPrimitive.Viewport>
+                    {LOG_LEVEL_OPTIONS.map(option => (
+                      <SelectPrimitive.Item
+                        key={option.value}
+                        value={option.value}
+                        className="relative flex h-8 cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] outline-none data-[highlighted]:bg-[var(--bg-hover)]"
+                      >
+                        <SelectPrimitive.ItemIndicator className="absolute left-2 flex items-center">
+                          <Check className="h-3.5 w-3.5" />
+                        </SelectPrimitive.ItemIndicator>
+                        <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+                      </SelectPrimitive.Item>
+                    ))}
+                  </SelectPrimitive.Viewport>
+                </SelectPrimitive.Content>
+              </SelectPrimitive.Portal>
+            </SelectPrimitive.Root>
             <button
               type="button"
               onClick={copyLogs}
