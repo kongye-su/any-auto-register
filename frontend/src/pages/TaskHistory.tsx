@@ -6,7 +6,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { getTaskStatusText, TASK_STATUS_VARIANTS } from '@/lib/tasks'
-import { RefreshCw, Activity, ChevronLeft, ChevronRight } from 'lucide-react'
+import { TaskLogPanel } from '@/components/tasks/TaskLogPanel'
+import { RefreshCw, Activity, ChevronLeft, ChevronRight, X } from 'lucide-react'
 
 function shortId(id: string) {
   if (!id) return '-'
@@ -31,6 +32,64 @@ function formatError(error: string | null | undefined): string {
   return error.length > 100 ? error.slice(0, 100) + '...' : error
 }
 
+function TaskDetailModal({
+  task,
+  onClose,
+  onDone,
+}: {
+  task: any
+  onClose: () => void
+  onDone?: (status: string) => void
+}) {
+  const taskId = String(task?.id || '')
+  const title = task?.platform
+    ? `${task.platform} · ${getTaskStatusText(task.status)}`
+    : getTaskStatusText(task?.status || 'running')
+
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <div
+        className="dialog-panel dialog-panel-md flex h-[min(820px,calc(100dvh-32px))] flex-col overflow-hidden"
+        onClick={e => e.stopPropagation()}
+        style={{ width: '100%', maxWidth: 720 }}
+      >
+        <div className="relative shrink-0 overflow-hidden border-b border-[var(--border)] px-6 py-4">
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_12%_0%,rgba(9,182,162,0.18),transparent_34%),linear-gradient(90deg,rgba(255,255,255,0.04),transparent)]" />
+          <div className="relative flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="mb-2 inline-flex rounded-full border border-[var(--border)] bg-[var(--chip-bg)] px-3 py-1 text-[11px] uppercase tracking-[0.18em] text-[var(--text-muted)]">
+                Task Logs
+              </div>
+              <h2 className="truncate text-lg font-semibold text-[var(--text-primary)]">{title}</h2>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">任务执行日志</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge variant={TASK_STATUS_VARIANTS[task?.status] || 'secondary'}>
+                {getTaskStatusText(task?.status || 'running')}
+              </Badge>
+              <button
+                onClick={onClose}
+                className="rounded-full border border-[var(--border)] bg-[var(--bg-hover)] p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+        <div className="min-h-0 flex-1 overflow-hidden px-5 py-4">
+          <TaskLogPanel taskId={taskId} onDone={onDone} defaultLevel="info" />
+        </div>
+        <div className="flex shrink-0 items-center justify-between border-t border-[var(--border)] px-6 py-3 text-xs text-[var(--text-muted)]">
+          <span className="truncate pr-3">任务 ID: {taskId}</span>
+          <Button variant="outline" size="sm" onClick={onClose}>
+            关闭
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function TaskHistory() {
   const [tasks, setTasks] = useState<any[]>([])
   const [total, setTotal] = useState(0)
@@ -42,6 +101,7 @@ export default function TaskHistory() {
   const [platforms, setPlatforms] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [activeTask, setActiveTask] = useState<any | null>(null)
 
   const load = useCallback(async (
     selectedPlatform = platform,
@@ -131,6 +191,12 @@ export default function TaskHistory() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
+      {activeTask && (
+        <TaskDetailModal
+          task={activeTask}
+          onClose={() => setActiveTask(null)}
+        />
+      )}
       <Card className="shrink-0 bg-[var(--bg-pane)]/40 border border-[var(--border)] shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 px-5 py-4 border-b border-[var(--border)]/50">
           <div className="flex items-center gap-3">
@@ -274,7 +340,8 @@ export default function TaskHistory() {
                   return (
                     <tr
                       key={taskId}
-                      className="group border-b border-[var(--border)]/30 hover:bg-[var(--text-primary)]/[0.02] transition-colors"
+                      className="group border-b border-[var(--border)]/30 hover:bg-[var(--text-primary)]/[0.02] transition-colors cursor-pointer"
+                      onClick={() => setActiveTask(task)}
                     >
                       <td className="px-3 py-2.5" onClick={e => e.stopPropagation()}>
                         <input

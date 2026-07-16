@@ -780,11 +780,11 @@ function ActionTaskModal({
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <div
-        className="dialog-panel flex w-[min(960px,calc(100vw-32px))] max-w-none flex-col overflow-hidden"
+        className="dialog-panel dialog-panel-md flex h-[min(820px,calc(100dvh-32px))] flex-col overflow-hidden"
         onClick={e => e.stopPropagation()}
-        style={{ maxHeight: '90vh' }}
+        style={{ width: '100%', maxWidth: 720 }}
       >
-        <div className="relative overflow-hidden border-b border-[var(--border)] px-6 py-5">
+        <div className="relative shrink-0 overflow-hidden border-b border-[var(--border)] px-6 py-4">
           <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_12%_0%,rgba(9,182,162,0.18),transparent_34%),linear-gradient(90deg,rgba(255,255,255,0.04),transparent)]" />
           <div className="relative flex items-start justify-between gap-4">
             <div className="min-w-0">
@@ -792,7 +792,7 @@ function ActionTaskModal({
                 Platform Action
               </div>
               <h2 className="truncate text-lg font-semibold text-[var(--text-primary)]">{title}</h2>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">任务状态、错误摘要与实时日志集中展示</p>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">任务执行日志</p>
             </div>
             <div className="flex items-center gap-2">
               {taskStatus ? (
@@ -806,11 +806,11 @@ function ActionTaskModal({
             </div>
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="min-h-0 flex-1 overflow-hidden px-5 py-4">
           <TaskLogPanel taskId={taskId} onDone={onDone} />
         </div>
-        <div className="flex items-center justify-between border-t border-[var(--border)] px-6 py-3 text-xs text-[var(--text-muted)]">
-          <span>任务 ID: {taskId}</span>
+        <div className="flex shrink-0 items-center justify-between border-t border-[var(--border)] px-6 py-3 text-xs text-[var(--text-muted)]">
+          <span className="truncate pr-3">任务 ID: {taskId}</span>
           <Button variant="outline" size="sm" onClick={onClose}>
             关闭
           </Button>
