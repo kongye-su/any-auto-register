@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from sqlmodel import Session, select
 
-from application.tasks import _execute_account_check_all_task, _run_single_account_check
+from application.tasks import _execute_account_check_batch_task, _run_single_account_check
 from core.account_graph import patch_account_graph
 from core.base_platform import Account, BasePlatform
 from core.db import AccountModel, AccountOverviewModel, engine
@@ -133,6 +133,8 @@ def test_batch_check_counts_valid_invalid_and_error(monkeypatch):
         model = AccountModel(platform="batch-test", email="user@example.com", password="secret")
         session.add(model)
         session.commit()
+        session.refresh(model)
+        account_id = int(model.id or 0)
 
     monkeypatch.setattr(
         "application.tasks._run_single_account_check",
@@ -140,6 +142,14 @@ def test_batch_check_counts_valid_invalid_and_error(monkeypatch):
     )
     logger = _BatchLogger()
 
-    _execute_account_check_all_task({"platform": "batch-test", "limit": 1}, logger)
+    def record_success(self=logger):
+        pass
+
+    logger.record_success = record_success  # type: ignore[attr-defined]
+
+    _execute_account_check_batch_task(
+        {"platform": "batch-test", "account_ids": [account_id]},
+        logger,
+    )
 
     assert logger.result_data == {"valid": 1, "invalid": 0, "error": 0}

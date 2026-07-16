@@ -14,11 +14,6 @@ class CheckSelectedAccountsRequest(BaseModel):
     ids: list[int] = Field(default_factory=list)
 
 
-@router.post("/check-all")
-def check_all_accounts(platform: str = ""):
-    return service.check_all_async(platform)
-
-
 @router.post("/check-selected")
 def check_selected_accounts(body: CheckSelectedAccountsRequest):
     try:

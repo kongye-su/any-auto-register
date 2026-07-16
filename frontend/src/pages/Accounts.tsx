@@ -1840,9 +1840,9 @@ export default function Accounts() {
         </div>
         
         {/* Search & Filter Toolbar */}
-        <div className="flex items-center justify-between gap-4 px-5 py-2.5 bg-[var(--bg-pane)]/20">
-          <div className="flex flex-1 flex-wrap items-center gap-2">
-            <div className="relative min-w-[220px] flex-1 max-w-sm">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-2.5 bg-[var(--bg-pane)]/20">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <div className="relative min-w-[180px] flex-1 basis-[220px] max-w-sm">
               <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-[var(--text-muted)]">
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
               </div>
@@ -1857,7 +1857,7 @@ export default function Accounts() {
             <select
               value={lifecycleStatusFilter}
               onChange={e => setLifecycleStatusFilter(e.target.value)}
-              className="min-w-[150px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
+              className="min-w-[120px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
             >
               <option value="">全部生命周期</option>
               <option value="registered">已注册</option>
@@ -1869,7 +1869,7 @@ export default function Accounts() {
             <select
               value={validityStatusFilter}
               onChange={e => setValidityStatusFilter(e.target.value)}
-              className="min-w-[150px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
+              className="min-w-[120px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
             >
               <option value="">全部有效性</option>
               <option value="unknown">未检测</option>
@@ -1879,23 +1879,24 @@ export default function Accounts() {
             <select
               value={planFilter}
               onChange={e => setPlanFilter(e.target.value)}
-              className="min-w-[150px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
+              className="min-w-[120px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
             >
               <option value="">全部套餐</option>
               {allowedPlans.map(plan => <option key={plan} value={plan}>{plan}</option>)}
             </select>
           </div>
           
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <Button
               variant="ghost"
               size="sm"
               disabled={loading || selectedCount === 0 || detectingMode || !!batchTask}
               className="h-7 px-2.5 text-[var(--text-muted)] hover:text-amber-500 hover:bg-amber-500/10"
               onClick={() => detectSelected()}
+              title={selectedCount === 0 ? '请先选择要检测的账号' : `检测已选 ${selectedCount} 个账号`}
             >
               <Zap className={`mr-1 h-3.5 w-3.5 ${detectingMode ? 'animate-pulse' : ''}`} />
-              {`检测（${selectedCount}）`}
+              {detectingMode ? '检测中...' : `检测（${selectedCount}）`}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => load()} disabled={loading} className="h-7 w-7 p-0 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />

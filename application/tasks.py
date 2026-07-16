@@ -28,7 +28,6 @@ from infrastructure.platform_runtime import PlatformRuntime
 
 TASK_TYPE_REGISTER = "register"
 TASK_TYPE_ACCOUNT_CHECK = "account_check"
-TASK_TYPE_ACCOUNT_CHECK_ALL = "account_check_all"
 TASK_TYPE_ACCOUNT_CHECK_BATCH = "account_check_batch"
 TASK_TYPE_PLATFORM_ACTION = "platform_action"
 TASK_TYPE_OAUTH = "oauth"
@@ -231,15 +230,6 @@ def create_account_check_task(account_id: int) -> dict[str, Any]:
         platform=platform,
         payload={"account_id": int(account_id)},
         progress_total=1,
-    )
-
-
-def create_account_check_all_task(platform: str = "", limit: int = 50) -> dict[str, Any]:
-    return create_task(
-        task_type=TASK_TYPE_ACCOUNT_CHECK_ALL,
-        platform=platform,
-        payload={"platform": platform, "limit": int(limit or 50)},
-        progress_total=max(int(limit or 50), 1),
     )
 
 
@@ -721,7 +711,6 @@ def execute_task(task_id: str) -> None:
     handlers: dict[str, Callable[[dict[str, Any], TaskLogger], None]] = {
         TASK_TYPE_REGISTER: _execute_register_task,
         TASK_TYPE_ACCOUNT_CHECK: _execute_account_check_task,
-        TASK_TYPE_ACCOUNT_CHECK_ALL: _execute_account_check_all_task,
         TASK_TYPE_ACCOUNT_CHECK_BATCH: _execute_account_check_batch_task,
         TASK_TYPE_PLATFORM_ACTION: _execute_platform_action_task,
         TASK_TYPE_OAUTH: _execute_oauth_task,
@@ -1047,46 +1036,6 @@ def _execute_account_check_task(payload: dict[str, Any], logger: TaskLogger) -> 
     except Exception as exc:
         logger.record_error(str(exc))
         logger.finish(TASK_STATUS_FAILED, error=str(exc))
-
-
-def _execute_account_check_all_task(payload: dict[str, Any], logger: TaskLogger) -> None:
-    platform = str(payload.get("platform", "") or "")
-    limit = max(int(payload.get("limit", 50) or 50), 1)
-
-    with Session(engine) as session:
-        q = select(AccountModel)
-        if platform:
-            q = q.where(AccountModel.platform == platform)
-        q = q.order_by(AccountModel.created_at.desc(), AccountModel.id.desc())
-        accounts = session.exec(q.limit(limit)).all()
-
-    total = len(accounts)
-    logger.set_progress(0, total)
-    if total == 0:
-        logger.set_result_data({"valid": 0, "invalid": 0, "error": 0})
-        logger.finish(TASK_STATUS_SUCCEEDED)
-        return
-
-    results = {"valid": 0, "invalid": 0, "error": 0}
-    completed = 0
-    for model in accounts:
-        if logger.is_cancel_requested():
-            logger.finish(TASK_STATUS_CANCELLED, error="任务已取消")
-            return
-        try:
-            valid, _ = _run_single_account_check(int(model.id or 0), logger)
-            if valid:
-                results["valid"] += 1
-            else:
-                results["invalid"] += 1
-        except Exception as exc:
-            results["error"] += 1
-            logger.record_error(str(exc))
-            logger.log(f"{model.email}: 检测异常 {exc}", level="error")
-        completed += 1
-        logger.set_progress(completed, total)
-    logger.set_result_data(results)
-    logger.finish(TASK_STATUS_SUCCEEDED)
 
 
 def _execute_account_check_batch_task(payload: dict[str, Any], logger: TaskLogger) -> None:
