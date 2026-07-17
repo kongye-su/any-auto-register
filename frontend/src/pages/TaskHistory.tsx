@@ -5,7 +5,7 @@ import { apiFetch } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { getTaskStatusText, isActiveTaskStatus, TASK_STATUS_VARIANTS } from '@/lib/tasks'
+import { formatTaskProgressLabel, getTaskStatusText, isActiveTaskStatus, TASK_STATUS_VARIANTS } from '@/lib/tasks'
 import { TaskLogPanel } from '@/components/tasks/TaskLogPanel'
 import { RefreshCw, Activity, ChevronLeft, ChevronRight, Square, X } from 'lucide-react'
 
@@ -41,7 +41,7 @@ function TaskDetailModal({
   onClose: () => void
   onDone?: (status: string) => void
 }) {
-  const taskId = String(task?.id || '')
+  const taskId = String(task?.task_id || '')
   const title = task?.platform
     ? `${task.platform} · ${getTaskStatusText(task.status)}`
     : getTaskStatusText(task?.status || 'running')
@@ -151,12 +151,12 @@ export default function TaskHistory() {
 
   useEffect(() => {
     setSelectedIds(prev => {
-      const visible = new Set(tasks.map(task => String(task.id)))
+      const visible = new Set(tasks.map(task => String(task.task_id)))
       return new Set([...prev].filter(id => visible.has(id)))
     })
   }, [tasks])
 
-  const pageIds = tasks.map(task => String(task.id))
+  const pageIds = tasks.map(task => String(task.task_id))
   const allSelectedOnPage = pageIds.length > 0 && pageIds.every(id => selectedIds.has(id))
   const selectedCount = selectedIds.size
   const pageCount = getAccountPageCount(total, pageSize)
@@ -194,8 +194,8 @@ export default function TaskHistory() {
 
     if (selected.length > 0) {
       targetIds = tasks
-        .filter(task => selected.includes(String(task.id)) && isActiveTaskStatus(task.status))
-        .map(task => String(task.id))
+        .filter(task => selected.includes(String(task.task_id)) && isActiveTaskStatus(task.status))
+        .map(task => String(task.task_id))
     } else {
       const activeStatuses = ['pending', 'claimed', 'running', 'cancel_requested']
       const collected = new Set<string>()
@@ -209,7 +209,7 @@ export default function TaskHistory() {
         const data = await apiFetch(`/tasks?${params}`)
         const items = Array.isArray(data?.items) ? data.items : []
         for (const task of items) {
-          if (isActiveTaskStatus(task?.status)) collected.add(String(task.id))
+          if (isActiveTaskStatus(task?.status)) collected.add(String(task.task_id))
         }
       }
       targetIds = [...collected]
@@ -401,7 +401,7 @@ export default function TaskHistory() {
                   </tr>
                 )}
                 {tasks.map((task) => {
-                  const taskId = String(task.id)
+                  const taskId = String(task.task_id)
                   const success = task.success || 0
                   const errorCount = task.error_count || 0
                   const progressTotal = success + errorCount
@@ -448,7 +448,7 @@ export default function TaskHistory() {
                         </Badge>
                       </td>
                       <td className="px-3 py-2.5 text-xs text-[var(--text-secondary)] align-top">
-                        {task.progress || '-'}
+                        {formatTaskProgressLabel(task.progress_detail)}
                       </td>
                       <td className="px-3 py-2.5 align-top">
                         <div className="flex items-center gap-2">

@@ -154,7 +154,7 @@ def test_oauth_task_uses_generic_type_and_persists_result_counts(monkeypatch):
     assert stored["status"] == tasks.TASK_STATUS_SUCCEEDED
     assert stored["success"] == 3
     assert stored["error_count"] == 1
-    assert stored["data"] == {
+    assert stored["result"]["data"] == {
         "authorized": 1,
         "refreshed": 1,
         "skipped": 1,
@@ -178,7 +178,7 @@ def test_oauth_task_fails_when_every_account_fails(monkeypatch):
 
     stored = tasks.get_task(task["task_id"])
     assert stored["status"] == tasks.TASK_STATUS_FAILED
-    assert stored["data"] == {"authorized": 0, "refreshed": 0, "skipped": 0, "failed": 1}
+    assert stored["result"]["data"] == {"authorized": 0, "refreshed": 0, "skipped": 0, "failed": 1}
 
 
 class ConcurrentOAuthService:
@@ -279,7 +279,7 @@ def test_oauth_task_proxy_mode_fails_when_proxy_pool_is_empty(monkeypatch):
 
     stored = tasks.get_task(task["task_id"])
     assert stored["status"] == tasks.TASK_STATUS_FAILED
-    assert stored["data"] == {
+    assert stored["result"]["data"] == {
         "authorized": 0,
         "refreshed": 0,
         "skipped": 0,

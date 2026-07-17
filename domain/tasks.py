@@ -9,7 +9,6 @@ from typing import Any, Optional
 class TaskProgress:
     current: int = 0
     total: int = 0
-    label: str = "0/0"
 
 
 @dataclass(slots=True)
@@ -21,7 +20,6 @@ class TaskSummary:
     progress: TaskProgress
     success: int = 0
     error_count: int = 0
-    cashier_urls: list[str] = field(default_factory=list)
     error: str = ""
     created_at: Optional[datetime] = None
     started_at: Optional[datetime] = None

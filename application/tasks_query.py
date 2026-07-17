@@ -43,20 +43,16 @@ class TasksQueryService:
     @staticmethod
     def _serialize(item) -> dict:
         return {
-            "id": item.id,
             "task_id": item.id,
             "type": item.type,
             "platform": item.platform,
             "status": item.status,
-            "progress": item.progress.label,
             "progress_detail": {
                 "current": item.progress.current,
                 "total": item.progress.total,
-                "label": item.progress.label,
             },
             "success": item.success,
             "error_count": item.error_count,
-            "cashier_urls": item.cashier_urls,
             "error": item.error,
             "created_at": serialize_datetime(item.created_at),
             "started_at": serialize_datetime(item.started_at),

@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Play, CheckCircle, XCircle, Loader2, Orbit, Mail, ScanText, ShieldCheck, Workflow } from 'lucide-react'
-import { getTaskStatusText, isTerminalTaskStatus, TASK_STATUS_VARIANTS } from '@/lib/tasks'
+import { getTaskStatusText, isTerminalTaskStatus, TASK_STATUS_VARIANTS, formatTaskProgressLabel } from '@/lib/tasks'
 
 const DEFAULT_FORM: Record<string, any> = {
   platform: '',
@@ -74,12 +74,12 @@ export default function Register() {
     const resolvedStatus = statusHint || latest?.status || ''
     if (
       resolvedStatus === 'succeeded'
-      && latest?.cashier_urls
-      && latest.cashier_urls.length > 0
+      && Array.isArray(latest?.result?.cashier_urls)
+      && latest.result.cashier_urls.length > 0
       && !openedCashierTaskIdsRef.current.has(taskKey)
     ) {
       openedCashierTaskIdsRef.current.add(taskKey)
-      latest.cashier_urls.forEach((url: string) => window.open(url, '_blank'))
+      latest.result.cashier_urls.forEach((url: string) => window.open(url, '_blank'))
     }
   }, [task?.task_id])
 
@@ -356,7 +356,7 @@ export default function Register() {
   const summaryVerification = getCaptchaStrategyLabel(form.executor_type, configOptions.captcha_policy, configOptions.captcha_providers)
   const activeTaskStats = task ? [
     { label: '状态', value: getTaskStatusText(task.status), icon: Orbit },
-    { label: '进度', value: task.progress || '0/0', icon: Workflow },
+    { label: '进度', value: formatTaskProgressLabel(task.progress_detail), icon: Workflow },
     { label: '成功', value: String(task.success ?? 0), icon: CheckCircle },
     { label: '失败', value: String(task.error_count ?? (Array.isArray(task.result?.errors) ? task.result.errors.length : 0)), icon: XCircle },
   ] : []
@@ -548,7 +548,7 @@ export default function Register() {
                   </div>
                   <div className="rounded-lg border border-[var(--border-soft)] bg-[var(--chip-bg)] p-3 text-xs text-[var(--text-secondary)]">
                     <div>任务 ID</div>
-                    <div className="mt-1 break-all font-mono text-[var(--text-primary)]">{task.id}</div>
+                    <div className="mt-1 break-all font-mono text-[var(--text-primary)]">{task.task_id}</div>
                   </div>
                   {Array.isArray(task.result?.errors) && task.result.errors.length > 0 && (
                     <div className="space-y-1">
@@ -583,7 +583,7 @@ export default function Register() {
               <Card>
                 <CardHeader><CardTitle>实时日志</CardTitle></CardHeader>
                 <CardContent>
-                  <TaskLogPanel taskId={task.id} onDone={handleTaskDone} />
+                  <TaskLogPanel taskId={task.task_id} onDone={handleTaskDone} />
                 </CardContent>
               </Card>
             </>

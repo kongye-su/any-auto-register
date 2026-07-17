@@ -1048,7 +1048,7 @@ function ActionMenu({
     setRunning(null)
     try {
       const task = await apiFetch(`/tasks/${actionTask.taskId}`)
-      const data = task?.data ?? task?.result?.data
+      const data = task?.result?.data
       if (status !== 'succeeded') {
         setToast({ type: 'error', text: task?.error || getTaskStatusText(status) })
         return

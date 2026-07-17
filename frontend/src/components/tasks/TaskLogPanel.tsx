@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as SelectPrimitive from '@radix-ui/react-select'
 
 import { API_BASE, apiFetch } from '@/lib/utils'
-import { getTaskStatusText, isTerminalTaskStatus } from '@/lib/tasks'
+import { formatTaskProgressLabel, getTaskStatusText, isTerminalTaskStatus } from '@/lib/tasks'
 import { Check, ChevronDown } from 'lucide-react'
 
 export type TaskLogLevel = 'debug' | 'info' | 'warning' | 'error'
@@ -264,7 +264,7 @@ export function TaskLogPanel({
           </div>
           <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-hover)] px-4 py-3">
             <div className="text-[11px] uppercase tracking-[0.18em] text-[var(--text-muted)]">Progress</div>
-            <div className="mt-1 text-sm font-semibold text-[var(--text-primary)]">{progress.label || task?.progress || '0/0'}</div>
+            <div className="mt-1 text-sm font-semibold text-[var(--text-primary)]">{formatTaskProgressLabel(progress)}</div>
           </div>
           <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-hover)] px-4 py-3">
             <div className="text-[11px] uppercase tracking-[0.18em] text-[var(--text-muted)]">Events</div>

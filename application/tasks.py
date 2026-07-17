@@ -141,23 +141,18 @@ def serialize_task(task: TaskModel) -> dict[str, Any]:
     progress_total = int(task.progress_total or 0)
     progress_current = int(task.progress_current or 0)
     return {
-        "id": task.id,
         "task_id": task.id,
         "type": task.type,
         "platform": task.platform,
         "status": task.status,
         "terminal": task.status in TERMINAL_TASK_STATUSES,
         "cancellable": task.status in {TASK_STATUS_PENDING, TASK_STATUS_CLAIMED, TASK_STATUS_RUNNING, TASK_STATUS_CANCEL_REQUESTED},
-        "progress": f"{progress_current}/{progress_total}" if progress_total else "0/0",
         "progress_detail": {
             "current": progress_current,
             "total": progress_total,
-            "label": f"{progress_current}/{progress_total}" if progress_total else "0/0",
         },
         "success": int(task.success_count or 0),
         "error_count": int(task.error_count or 0),
-        "cashier_urls": list(result.get("cashier_urls", [])),
-        "data": result.get("data"),
         "result": result,
         "error": task.error,
         "created_at": _serialize_datetime(task.created_at),

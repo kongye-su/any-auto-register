@@ -398,11 +398,10 @@ def test_check_executor_runs_only_payload_ids_in_order_and_counts_statuses(monke
     assert stored["progress_detail"] == {
         "current": len(selected_ids),
         "total": len(selected_ids),
-        "label": f"{len(selected_ids)}/{len(selected_ids)}",
     }
     assert stored["error_count"] == 1
     assert stored["success"] == 2
-    assert stored["data"] == {
+    assert stored["result"]["data"] == {
         "valid": 1,
         "invalid": 1,
         "error": 1,
@@ -430,7 +429,7 @@ def test_check_executor_fails_task_when_every_check_errors(monkeypatch):
     stored = tasks.get_task(task["task_id"])
     assert stored is not None
     assert stored["status"] == tasks.TASK_STATUS_FAILED
-    assert stored["data"] == {
+    assert stored["result"]["data"] == {
         "valid": 0,
         "invalid": 0,
         "error": 2,
