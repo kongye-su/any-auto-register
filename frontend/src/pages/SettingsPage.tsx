@@ -385,14 +385,18 @@ export default function SettingsPage({
   }
 
   return (
-    <div className="w-full">
-      <h1 className="mb-6 text-xl font-semibold text-[var(--text-primary)]">
+    <div className={cn('w-full', tab === 'proxies' && 'flex h-full min-h-0 flex-col overflow-hidden')}>
+      <h1 className={cn('text-xl font-semibold text-[var(--text-primary)]', tab === 'proxies' ? 'mb-3 shrink-0' : 'mb-6')}>
         {titles[tab] || '设置'}
       </h1>
 
       {tab === 'general' && <GeneralTab theme={theme} setTheme={setTheme} />}
       {isConfigTab && <Settings embedded defaultTab={tab} />}
-      {tab === 'proxies' && <Proxies />}
+      {tab === 'proxies' && (
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <Proxies />
+        </div>
+      )}
       {tab === 'advanced' && <AdvancedSettings />}
       {tab === 'about' && <AboutTab />}
     </div>
