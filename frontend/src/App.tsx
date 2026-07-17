@@ -5,7 +5,6 @@ import { getAuthToken, setAuthToken, API, cn } from '@/lib/utils'
 import Dashboard from '@/pages/Dashboard'
 import Accounts from '@/pages/Accounts'
 import Register from '@/pages/Register'
-import Proxies from '@/pages/Proxies'
 import SettingsPage from '@/pages/SettingsPage'
 import TaskHistory from '@/pages/TaskHistory'
 import UpdateBanner from '@/components/UpdateBanner'
@@ -77,7 +76,7 @@ function Sidebar({
   return (
     <aside
       className={cn(
-        'flex h-screen flex-col border-r border-[var(--border)] bg-[var(--bg-surface)] transition-[width] duration-200',
+        'flex h-full min-h-0 shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg-surface)] transition-[width] duration-200',
         collapsed ? 'w-16' : 'w-[220px]'
       )}
     >
@@ -252,27 +251,30 @@ function Shell({
 }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar-collapsed') === 'true')
   const location = useLocation()
+  const isProxySettings =
+    location.pathname === '/settings' && new URLSearchParams(location.search).get('tab') === 'proxies'
   const isConstrainedRoute =
-    location.pathname.startsWith('/accounts') || location.pathname.startsWith('/history')
+    location.pathname.startsWith('/accounts') ||
+    location.pathname.startsWith('/history') ||
+    isProxySettings
 
   useEffect(() => {
     localStorage.setItem('sidebar-collapsed', String(collapsed))
   }, [collapsed])
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[var(--bg-base)]">
+    <div className="fixed inset-0 flex min-h-0 overflow-hidden bg-[var(--bg-base)]">
       <Sidebar theme={theme} toggleTheme={toggleTheme} collapsed={collapsed} setCollapsed={setCollapsed} />
-      <main className={cn('min-w-0 flex-1', isConstrainedRoute ? 'min-h-0 overflow-hidden' : 'overflow-y-auto')}>
-        <div className={cn('w-full px-6 py-6 lg:px-8', isConstrainedRoute && 'flex h-full min-h-0 flex-col')}>
+      <main className={cn('min-h-0 min-w-0 flex-1', isConstrainedRoute ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
+        <div className={cn('w-full px-6 lg:px-8', isConstrainedRoute ? 'flex min-h-0 flex-1 flex-col overflow-hidden py-3' : 'py-6')}>
           <UpdateBanner />
-          <div className={cn(isConstrainedRoute && 'min-h-0 flex-1 overflow-hidden')}>
+          <div className={cn(isConstrainedRoute ? 'min-h-0 flex-1 overflow-hidden' : undefined)}>
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/accounts" element={<Accounts />} />
               <Route path="/accounts/:platform" element={<Accounts />} />
               <Route path="/register" element={<Register />} />
               <Route path="/history" element={<TaskHistory />} />
-              <Route path="/proxies" element={<Proxies />} />
               <Route path="/settings" element={<SettingsPage theme={theme} setTheme={setTheme} />} />
             </Routes>
           </div>

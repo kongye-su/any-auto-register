@@ -8,19 +8,16 @@ from domain.tasks import TaskEvent, TaskProgress, TaskSummary
 def _to_task_summary(data: dict) -> TaskSummary:
     progress_raw = data.get("progress_detail") or {}
     return TaskSummary(
-        id=data["id"],
+        id=str(data.get("task_id") or data.get("id") or ""),
         type=data.get("type", ""),
         platform=data.get("platform", ""),
         status=data.get("status", ""),
         progress=TaskProgress(
             current=int(progress_raw.get("current", 0) or 0),
             total=int(progress_raw.get("total", 0) or 0),
-            label=str(progress_raw.get("label", data.get("progress", "0/0"))),
         ),
         success=int(data.get("success", 0) or 0),
         error_count=int(data.get("error_count", 0) or 0),
-        errors=list(data.get("errors", [])),
-        cashier_urls=list(data.get("cashier_urls", [])),
         error=str(data.get("error", "")),
         created_at=ensure_utc_datetime(data.get("created_at")),
         started_at=ensure_utc_datetime(data.get("started_at")),
