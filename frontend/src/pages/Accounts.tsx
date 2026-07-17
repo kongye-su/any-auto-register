@@ -1751,6 +1751,45 @@ export default function Accounts() {
     }
   }
 
+  const deleteAccounts = async () => {
+    if (bulkDeleting || loading || total === 0) return
+
+    const ids = [...selectedIds]
+    const targetCount = ids.length > 0 ? ids.length : total
+    const confirmText = ids.length > 0
+      ? `确认删除选中的 ${targetCount} 个账号？此操作不可撤销。`
+      : `确认删除全部 ${targetCount} 个账号？此操作不可撤销。`
+    if (!confirm(confirmText)) return
+
+    setBulkDeleting(true)
+    try {
+      let deleteIds = ids
+      if (deleteIds.length === 0) {
+        const params = buildAccountListParams({
+          platform: tab,
+          page: 1,
+          pageSize: Math.max(total, 1),
+          email: debouncedSearch,
+          lifecycleStatus: lifecycleStatusFilter,
+          validityStatus: validityStatusFilter,
+          plan: planFilter,
+        })
+        const data = await apiFetch(`/accounts?${params}`)
+        deleteIds = (Array.isArray(data?.items) ? data.items : [])
+          .map((item: any) => Number(item?.id))
+          .filter((id: number) => Number.isFinite(id) && id > 0)
+      }
+      if (deleteIds.length === 0) return
+      await Promise.allSettled(
+        deleteIds.map(id => apiFetch(`/accounts/${id}`, { method: 'DELETE' }))
+      )
+      setSelectedIds(new Set())
+      load()
+    } finally {
+      setBulkDeleting(false)
+    }
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
       {detail && <DetailModal acc={detail} onClose={() => setDetail(null)} onSave={() => { setDetail(null); load() }} />}
@@ -1908,30 +1947,21 @@ export default function Accounts() {
             <Button variant="ghost" size="sm" onClick={() => load()} disabled={loading} className="h-7 w-7 p-0 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             </Button>
-            {selectedCount > 0 && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={bulkDeleting}
-                className="h-7 px-2.5 text-red-500 hover:bg-red-500/10 hover:text-red-600"
-                onClick={async () => {
-                  if (!confirm(`确认删除选中的 ${selectedCount} 个账号？此操作不可撤销。`)) return
-                  setBulkDeleting(true)
-                  try {
-                    await Promise.allSettled(
-                      [...selectedIds].map(id => apiFetch(`/accounts/${id}`, { method: 'DELETE' }))
-                    )
-                    setSelectedIds(new Set())
-                    load()
-                  } finally {
-                    setBulkDeleting(false)
-                  }
-                }}
-              >
-                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-                {bulkDeleting ? '删除中...' : `删除`}
-              </Button>
-            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={bulkDeleting || loading || total === 0}
+              className="h-7 px-2.5 text-red-500 hover:bg-red-500/10 hover:text-red-600"
+              onClick={() => { void deleteAccounts() }}
+              title={selectedCount > 0 ? `删除 ${selectedCount} 个已选账号` : '删除全部账号'}
+            >
+              <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+              {bulkDeleting
+                ? '删除中...'
+                : selectedCount > 0
+                  ? `删除（${selectedCount}）`
+                  : '删除'}
+            </Button>
           </div>
         </div>
       </Card>
