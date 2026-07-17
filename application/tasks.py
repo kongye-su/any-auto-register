@@ -156,7 +156,6 @@ def serialize_task(task: TaskModel) -> dict[str, Any]:
         },
         "success": int(task.success_count or 0),
         "error_count": int(task.error_count or 0),
-        "errors": list(result.get("errors", [])),
         "cashier_urls": list(result.get("cashier_urls", [])),
         "data": result.get("data"),
         "result": result,

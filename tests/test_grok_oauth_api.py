@@ -285,4 +285,4 @@ def test_oauth_task_proxy_mode_fails_when_proxy_pool_is_empty(monkeypatch):
         "skipped": 0,
         "failed": 1,
     }
-    assert "代理池中没有可用代理" in stored["errors"][0]
+    assert "代理池中没有可用代理" in stored["result"]["errors"][0]

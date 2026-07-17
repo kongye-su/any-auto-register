@@ -19,7 +19,6 @@ def _to_task_summary(data: dict) -> TaskSummary:
         ),
         success=int(data.get("success", 0) or 0),
         error_count=int(data.get("error_count", 0) or 0),
-        errors=list(data.get("errors", [])),
         cashier_urls=list(data.get("cashier_urls", [])),
         error=str(data.get("error", "")),
         created_at=ensure_utc_datetime(data.get("created_at")),

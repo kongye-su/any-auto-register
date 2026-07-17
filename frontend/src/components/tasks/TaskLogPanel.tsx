@@ -242,7 +242,8 @@ export function TaskLogPanel({
   const progressTotal = Number(progress.total || 0)
   const progressCurrent = Number(progress.current || 0)
   const progressPercent = progressTotal > 0 ? Math.min(100, Math.round((progressCurrent / progressTotal) * 100)) : 0
-  const errorText = task?.error || (Array.isArray(task?.errors) ? task.errors[0] : '')
+  const resultErrors = Array.isArray(task?.result?.errors) ? task.result.errors : []
+  const errorText = task?.error || resultErrors[0] || ''
   const statusTone =
     currentStatus === 'succeeded' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' :
     currentStatus === 'failed' ? 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300' :

@@ -56,7 +56,6 @@ class TasksQueryService:
             },
             "success": item.success,
             "error_count": item.error_count,
-            "errors": item.errors,
             "cashier_urls": item.cashier_urls,
             "error": item.error,
             "created_at": serialize_datetime(item.created_at),

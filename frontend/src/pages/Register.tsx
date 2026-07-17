@@ -358,7 +358,7 @@ export default function Register() {
     { label: '状态', value: getTaskStatusText(task.status), icon: Orbit },
     { label: '进度', value: task.progress || '0/0', icon: Workflow },
     { label: '成功', value: String(task.success ?? 0), icon: CheckCircle },
-    { label: '失败', value: String(task.error_count ?? task.errors?.length ?? 0), icon: XCircle },
+    { label: '失败', value: String(task.error_count ?? (Array.isArray(task.result?.errors) ? task.result.errors.length : 0)), icon: XCircle },
   ] : []
 
   return (
@@ -550,9 +550,9 @@ export default function Register() {
                     <div>任务 ID</div>
                     <div className="mt-1 break-all font-mono text-[var(--text-primary)]">{task.id}</div>
                   </div>
-                  {task.errors?.length > 0 && (
+                  {Array.isArray(task.result?.errors) && task.result.errors.length > 0 && (
                     <div className="space-y-1">
-                      {task.errors.map((e: string, i: number) => (
+                      {task.result.errors.map((e: string, i: number) => (
                         <div key={i} className="flex items-center gap-2 text-red-400">
                           <XCircle className="h-4 w-4" />
                           <span className="text-xs">{e}</span>
