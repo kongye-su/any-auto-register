@@ -20,6 +20,17 @@ export function isTerminalTaskStatus(status: string) {
   return TERMINAL_TASK_STATUSES.has(status)
 }
 
+export const ACTIVE_TASK_STATUSES = new Set([
+  'pending',
+  'claimed',
+  'running',
+  'cancel_requested',
+])
+
+export function isActiveTaskStatus(status: string) {
+  return ACTIVE_TASK_STATUSES.has(status)
+}
+
 export function getTaskStatusText(status: string) {
   switch (status) {
     case 'succeeded':

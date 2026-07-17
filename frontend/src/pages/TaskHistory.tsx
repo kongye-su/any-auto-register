@@ -5,9 +5,9 @@ import { apiFetch } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { getTaskStatusText, TASK_STATUS_VARIANTS } from '@/lib/tasks'
+import { getTaskStatusText, isActiveTaskStatus, TASK_STATUS_VARIANTS } from '@/lib/tasks'
 import { TaskLogPanel } from '@/components/tasks/TaskLogPanel'
-import { RefreshCw, Activity, ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { RefreshCw, Activity, ChevronLeft, ChevronRight, Square, X } from 'lucide-react'
 
 function shortId(id: string) {
   if (!id) return '-'
@@ -102,6 +102,7 @@ export default function TaskHistory() {
   const [loading, setLoading] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [activeTask, setActiveTask] = useState<any | null>(null)
+  const [cancelling, setCancelling] = useState(false)
 
   const load = useCallback(async (
     selectedPlatform = platform,
@@ -185,6 +186,57 @@ export default function TaskHistory() {
   const running = tasks.filter((t) =>
     ['running', 'claimed', 'pending', 'cancel_requested'].includes(t.status)
   ).length
+  const cancelActiveTasks = async () => {
+    if (cancelling || loading) return
+
+    const selected = [...selectedIds]
+    let targetIds: string[] = []
+
+    if (selected.length > 0) {
+      targetIds = tasks
+        .filter(task => selected.includes(String(task.id)) && isActiveTaskStatus(task.status))
+        .map(task => String(task.id))
+    } else {
+      const activeStatuses = ['pending', 'claimed', 'running', 'cancel_requested']
+      const collected = new Set<string>()
+      for (const activeStatus of activeStatuses) {
+        const params = new URLSearchParams({
+          page: '1',
+          page_size: '1000',
+          status: activeStatus,
+        })
+        if (platform) params.set('platform', platform)
+        const data = await apiFetch(`/tasks?${params}`)
+        const items = Array.isArray(data?.items) ? data.items : []
+        for (const task of items) {
+          if (isActiveTaskStatus(task?.status)) collected.add(String(task.id))
+        }
+      }
+      targetIds = [...collected]
+    }
+
+    if (targetIds.length === 0) {
+      window.alert(selected.length > 0 ? '所选任务中没有正在运行的任务' : '当前没有正在运行的任务')
+      return
+    }
+
+    const confirmText = selected.length > 0
+      ? `确认停止选中的 ${targetIds.length} 个运行中任务？`
+      : `确认停止全部 ${targetIds.length} 个运行中任务？`
+    if (!confirm(confirmText)) return
+
+    setCancelling(true)
+    try {
+      await Promise.allSettled(
+        targetIds.map(id => apiFetch(`/tasks/${id}/cancel`, { method: 'POST' })),
+      )
+      setSelectedIds(new Set())
+      await load()
+    } finally {
+      setCancelling(false)
+    }
+  }
+
   const platformLabel = platform
     ? (platforms.find((item: any) => item.name === platform)?.display_name || platform)
     : '全部平台'
@@ -237,7 +289,7 @@ export default function TaskHistory() {
               size="sm"
               variant="outline"
               onClick={() => load()}
-              disabled={loading}
+              disabled={loading || cancelling}
               className="h-8 bg-transparent"
             >
               <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -278,6 +330,23 @@ export default function TaskHistory() {
                 清除
               </button>
             )}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={cancelling || loading}
+              className="h-8 px-2.5 text-red-500 hover:bg-red-500/10 hover:text-red-600"
+              onClick={() => { void cancelActiveTasks() }}
+              title={selectedCount > 0 ? '停止所选任务中正在运行的任务' : '停止全部正在运行的任务'}
+            >
+              <Square className={`mr-1.5 h-3.5 w-3.5 ${cancelling ? 'animate-pulse' : ''}`} />
+              {cancelling
+                ? '停止中...'
+                : selectedCount > 0
+                  ? `停止（${selectedCount}）`
+                  : '停止'}
+            </Button>
           </div>
         </div>
       </Card>
