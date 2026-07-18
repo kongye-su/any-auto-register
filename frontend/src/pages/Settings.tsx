@@ -10,7 +10,7 @@ import { Save, Eye, EyeOff, Mail, Shield, Cpu, Sliders, Plus, X, Orbit, Package2
 import { cn } from '@/lib/utils'
 import ProviderCards from '@/components/settings/ProviderCards'
 
-const PROVIDER_TYPES = ['mailbox', 'captcha', 'sms'] as const
+const PROVIDER_TYPES = ['mailbox', 'captcha', 'sms', 'vision'] as const
 
 type ProviderType = typeof PROVIDER_TYPES[number]
 
@@ -78,6 +78,24 @@ const PROVIDER_META: Record<ProviderType, {
     emptyText: '当前没有接码 provider 配置，请先新增一个 provider。',
     metricLabel: '接码服务',
   },
+
+  vision: {
+    tabLabel: '视觉服务',
+    icon: Orbit,
+    detailTitle: '视觉 Provider 详情',
+    addTitle: '新增视觉 Provider',
+    createTitle: '新建动态视觉 Provider',
+    addDialogHint: '从视觉 provider catalog 中选择',
+    usageHint: 'GitHub Arkose 全自动模式会并行调用这里启用的视觉模型进行投票。注册页不需要为每个任务单独选择模型。',
+    usageHintClassName: 'rounded-lg border border-violet-500/20 bg-violet-500/10 px-4 py-3 text-sm text-[var(--text-secondary)]',
+    listTitle: '视觉 Provider 列表',
+    listDescription: (count: number) => `${count} 个配置，GitHub Arkose 投票会读取全部启用项。`,
+    noAvailableText: '当前没有可新增的视觉 provider',
+    availableText: (count: number) => `还有 ${count} 个视觉 provider 可新增`,
+    emptyText: '当前没有视觉 provider 配置，请先新增一个 provider。',
+    metricLabel: '视觉服务',
+  },
+
 }
 
 function SettingsMetric({
@@ -266,6 +284,10 @@ const TABS: { id: string; label: string; icon: any; sections?: any[] }[] = [
   },
   {
     id: 'sms', label: PROVIDER_META.sms.tabLabel, icon: PROVIDER_META.sms.icon,
+    sections: [],
+  },
+  {
+    id: 'vision', label: PROVIDER_META.vision.tabLabel, icon: PROVIDER_META.vision.icon,
     sections: [],
   },
   {
@@ -798,19 +820,22 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
     mailbox_providers: [],
     captcha_providers: [],
     sms_providers: [],
+    vision_providers: [],
     mailbox_drivers: [],
     captcha_drivers: [],
     sms_drivers: [],
+    vision_drivers: [],
     mailbox_settings: [],
     captcha_settings: [],
     sms_settings: [],
+    vision_settings: [],
     captcha_policy: {},
     executor_options: [],
     identity_mode_options: [],
     oauth_provider_options: [],
   })
-  const [providerSettings, setProviderSettings] = useState<Record<ProviderType, ProviderSetting[]>>({ mailbox: [], captcha: [], sms: [] })
-  const [newProviderKey, setNewProviderKey] = useState<Record<ProviderType, string>>({ mailbox: '', captcha: '', sms: '' })
+  const [providerSettings, setProviderSettings] = useState<Record<ProviderType, ProviderSetting[]>>({ mailbox: [], captcha: [], sms: [], vision: [] })
+  const [newProviderKey, setNewProviderKey] = useState<Record<ProviderType, string>>({ mailbox: '', captcha: '', sms: '', vision: '' })
   const [providerDialog, setProviderDialog] = useState<{ providerType: ProviderType | null; providerKey: string; readOnly: boolean }>({ providerType: null, providerKey: '', readOnly: false })
   const [providerAddDialog, setProviderAddDialog] = useState<ProviderType | null>(null)
   const [providerCreateDialog, setProviderCreateDialog] = useState<ProviderType | null>(null)
@@ -819,10 +844,11 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
     mailbox: { provider_key: '', label: '', description: '', driver_type: '', auth_mode: '', config: {}, auth: {} },
     captcha: { provider_key: '', label: '', description: '', driver_type: '', auth_mode: '', config: {}, auth: {} },
     sms: { provider_key: '', label: '', description: '', driver_type: '', auth_mode: '', config: {}, auth: {} },
+    vision: { provider_key: '', label: '', description: '', driver_type: '', auth_mode: '', config: {}, auth: {} },
   })
   const [optionsError, setOptionsError] = useState('')
-  const [providerNotice, setProviderNotice] = useState<Record<ProviderType, string>>({ mailbox: '', captcha: '', sms: '' })
-  const [providerError, setProviderError] = useState<Record<ProviderType, string>>({ mailbox: '', captcha: '', sms: '' })
+  const [providerNotice, setProviderNotice] = useState<Record<ProviderType, string>>({ mailbox: '', captcha: '', sms: '', vision: '' })
+  const [providerError, setProviderError] = useState<Record<ProviderType, string>>({ mailbox: '', captcha: '', sms: '', vision: '' })
   const [showSecret, setShowSecret] = useState<Record<string, boolean>>({})
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -843,10 +869,12 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
       const nextMailbox = options.mailbox_settings || []
       const nextCaptcha = options.captcha_settings || []
       const nextSms = options.sms_settings || []
+      const nextVision = options.vision_settings || []
       setProviderSettings({
         mailbox: nextMailbox,
         captcha: nextCaptcha,
         sms: nextSms,
+        vision: nextVision,
       })
       setOptionsError('')
     } else {
@@ -854,18 +882,21 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
         mailbox_providers: [],
         captcha_providers: [],
         sms_providers: [],
+        vision_providers: [],
         mailbox_drivers: [],
         captcha_drivers: [],
         sms_drivers: [],
+        vision_drivers: [],
         mailbox_settings: [],
         captcha_settings: [],
         sms_settings: [],
+        vision_settings: [],
         captcha_policy: {},
         executor_options: [],
         identity_mode_options: [],
         oauth_provider_options: [],
       })
-      setProviderSettings({ mailbox: [], captcha: [], sms: [] })
+      setProviderSettings({ mailbox: [], captcha: [], sms: [], vision: [] })
       setOptionsError('未加载到 provider 元数据。请重启后端后刷新页面。')
     }
   }
@@ -906,23 +937,28 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
   const mailboxCatalog = configOptions.mailbox_providers || []
   const captchaCatalog = configOptions.captcha_providers || []
   const smsCatalog = configOptions.sms_providers || []
+  const visionCatalog = configOptions.vision_providers || []
   const mailboxDrivers = configOptions.mailbox_drivers || []
   const captchaDrivers = configOptions.captcha_drivers || []
   const smsDrivers = configOptions.sms_drivers || []
+  const visionDrivers = configOptions.vision_drivers || []
   const providerCatalogs: Record<ProviderType, ProviderOption[]> = {
     mailbox: mailboxCatalog,
     captcha: captchaCatalog,
     sms: smsCatalog,
+    vision: visionCatalog,
   }
   const providerDrivers: Record<ProviderType, ProviderDriver[]> = {
     mailbox: mailboxDrivers,
     captcha: captchaDrivers,
     sms: smsDrivers,
+    vision: visionDrivers,
   }
   const unusedProviders: Record<ProviderType, ProviderOption[]> = {
     mailbox: mailboxCatalog.filter(item => !providerSettings.mailbox.some(setting => setting.provider_key === item.value)),
     captcha: captchaCatalog.filter(item => !providerSettings.captcha.some(setting => setting.provider_key === item.value)),
     sms: smsCatalog.filter(item => !providerSettings.sms.some(setting => setting.provider_key === item.value)),
+    vision: visionCatalog.filter(item => !providerSettings.vision.some(setting => setting.provider_key === item.value)),
   }
 
   useEffect(() => {
@@ -942,7 +978,7 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
       }
       return next
     })
-  }, [mailboxCatalog, captchaCatalog, smsCatalog, providerSettings.mailbox, providerSettings.captcha, providerSettings.sms])
+  }, [mailboxCatalog, captchaCatalog, smsCatalog, visionCatalog, providerSettings.mailbox, providerSettings.captcha, providerSettings.sms, providerSettings.vision])
 
   useEffect(() => {
     setProviderDefinitionForm(current => {

@@ -30,6 +30,7 @@ _registry: dict[str, dict[str, type]] = {
     "captcha": {},
     "sms": {},
     "proxy": {},
+    "vision": {},
 }
 
 _loaded = False
@@ -77,8 +78,9 @@ def load_all() -> None:
     import providers.proxy
     import providers.sms
     import providers.mailbox
+    import providers.vision
 
-    for package in (providers.captcha, providers.proxy, providers.sms, providers.mailbox):
+    for package in (providers.captcha, providers.proxy, providers.sms, providers.mailbox, providers.vision):
         for _finder, name, _ispkg in pkgutil.iter_modules(
             package.__path__, package.__name__ + "."
         ):

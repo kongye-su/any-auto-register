@@ -481,6 +481,27 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         ],
     },
     # ── proxy ────────────────────────────────────────────────────────
+
+    # --- vision ---
+    {
+        "provider_type": "vision",
+        "provider_key": "openai_compatible_vision",
+        "label": "OpenAI-compatible Vision",
+        "description": "OpenAI 兼容视觉模型网关，用于 GitHub Arkose 多模型投票",
+        "driver_type": "openai_compatible_vision",
+        "default_auth_mode": "apikey",
+        "enabled": True,
+        "category": "thirdparty",
+        "auth_modes": [{"value": "apikey", "label": "API Key"}],
+        "fields": [
+            {"key": "vision_base_url", "label": "Base URL", "placeholder": "https://api.openai.com/v1", "category": "connection"},
+            {"key": "vision_api_key", "label": "API Key", "secret": True, "category": "auth"},
+            {"key": "vision_model", "label": "模型", "placeholder": "gpt-4.1-mini", "category": "connection"},
+            {"key": "vision_priority", "label": "优先级（数值越小，平票时越优先）", "placeholder": "100", "category": "connection"},
+            {"key": "vision_timeout", "label": "超时秒数", "placeholder": "30", "category": "connection"},
+        ],
+    },
+
     {
         "provider_type": "proxy",
         "provider_key": "api_extract",

@@ -548,7 +548,7 @@ export default function ProviderCards({ providerType, catalog, settings, onReloa
                     onClick={() => onCreateCustom?.()}
                   >
                     <Plus className="h-4 w-4" />
-                    添加自定义{providerType === 'mailbox' ? '邮箱' : providerType === 'captcha' ? '验证' : providerType === 'sms' ? '接码' : ''}服务
+                    添加自定义{providerType === 'mailbox' ? '邮箱' : providerType === 'captcha' ? '验证' : providerType === 'sms' ? '接码' : providerType === 'vision' ? '视觉' : ''}服务
                   </button>
                 )}
               </div>

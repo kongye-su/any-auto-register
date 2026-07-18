@@ -75,6 +75,8 @@ def test_provider(body: ProviderTestRequest):
         return _test_mailbox(definition.driver_type or body.provider_key, extra, definition)
     elif body.provider_type == "captcha":
         return {"ok": True, "message": "验证码服务暂不支持在线测试，请在注册任务中验证"}
+    elif body.provider_type == "vision":
+        return {"ok": True, "message": "视觉服务已配置；实际图像投票会在 GitHub 注册任务中验证"}
     elif body.provider_type == "sms":
         return {"ok": True, "message": "接码服务暂不支持在线测试，请在注册任务中验证"}
     else:
