@@ -1944,8 +1944,9 @@ export default function Accounts() {
               <Zap className={`mr-1 h-3.5 w-3.5 ${detectingMode ? 'animate-pulse' : ''}`} />
               {detectingMode ? '检测中...' : selectedCount > 0 ? `检测（${selectedCount}）` : '检测'}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => load()} disabled={loading} className="h-7 w-7 p-0 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <Button variant="ghost" size="sm" onClick={() => load()} disabled={loading} className="h-7 px-2.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+              <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              刷新
             </Button>
             <Button
               size="sm"
