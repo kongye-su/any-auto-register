@@ -28,6 +28,25 @@ from domain.accounts import (
 )
 
 
+def _normalize_account_sort(query: AccountQuery) -> tuple[str, str]:
+    sort_by = str(getattr(query, "sort_by", "") or "created_at").strip().lower()
+    sort_order = str(getattr(query, "sort_order", "") or "desc").strip().lower()
+    if sort_by not in {"email", "created_at"}:
+        sort_by = "created_at"
+    if sort_order not in {"asc", "desc"}:
+        sort_order = "desc"
+    return sort_by, sort_order
+
+
+def _account_list_order_by(query: AccountQuery):
+    sort_by, sort_order = _normalize_account_sort(query)
+    column = AccountModel.email if sort_by == "email" else AccountModel.created_at
+    if sort_order == "asc":
+        return column.asc(), AccountModel.id.asc()
+    return column.desc(), AccountModel.id.desc()
+
+
+
 def _build_summary_updates(
     overview: dict | None,
     *,
@@ -135,7 +154,7 @@ class AccountsRepository:
             if query.email:
                 statement = statement.where(AccountModel.email.contains(query.email))
                 total_statement = total_statement.where(AccountModel.email.contains(query.email))
-            statement = statement.order_by(AccountModel.created_at.desc(), AccountModel.id.desc())
+            statement = statement.order_by(*_account_list_order_by(query))
 
             has_graph_filters = bool(query.lifecycle_status or query.validity_status or query.plan)
             if not has_graph_filters:

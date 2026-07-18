@@ -9,6 +9,9 @@ const {
   buildAccountListParams,
   clampAccountPage,
   getAccountPageCount,
+  nextAccountSortState,
+  normalizeAccountSortField,
+  normalizeAccountSortOrder,
 } = accountList
 
 test('account pages default to 30 rows and expose the supported sizes', () => {
@@ -34,6 +37,35 @@ test('buildAccountListParams includes the requested page and selected page size'
   assert.equal(params.get('lifecycle_status'), 'trial')
   assert.equal(params.get('validity_status'), 'valid')
   assert.equal(params.get('plan'), 'supergrok')
+  assert.equal(params.get('sort_by'), 'created_at')
+  assert.equal(params.get('sort_order'), 'desc')
+})
+
+test('buildAccountListParams includes explicit sort fields', () => {
+  const params = buildAccountListParams({
+    platform: 'cursor',
+    page: 1,
+    sortBy: 'email',
+    sortOrder: 'asc',
+  })
+
+  assert.equal(params.get('sort_by'), 'email')
+  assert.equal(params.get('sort_order'), 'asc')
+})
+
+test('account sort helpers normalize values and toggle order', () => {
+  assert.equal(normalizeAccountSortField('email'), 'email')
+  assert.equal(normalizeAccountSortField('unknown'), 'created_at')
+  assert.equal(normalizeAccountSortOrder('asc'), 'asc')
+  assert.equal(normalizeAccountSortOrder('sideways'), 'desc')
+  assert.deepEqual(nextAccountSortState('created_at', 'desc', 'email'), {
+    sortBy: 'email',
+    sortOrder: 'asc',
+  })
+  assert.deepEqual(nextAccountSortState('email', 'asc', 'email'), {
+    sortBy: 'email',
+    sortOrder: 'desc',
+  })
 })
 
 test('account page helpers keep navigation inside the available result pages', () => {

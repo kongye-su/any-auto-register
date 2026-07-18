@@ -175,6 +175,53 @@ def test_list_accounts_respects_page_size_for_large_platform(client):
     assert {item["platform"] for item in second_data["items"]} == {"grok"}
 
 
+
+
+def test_list_accounts_supports_email_and_created_at_sort(client):
+    first = _create_account(client, platform="grok", email="b-sort@example.com", password="pass-b")
+    second = _create_account(client, platform="grok", email="a-sort@example.com", password="pass-a")
+    third = _create_account(client, platform="grok", email="c-sort@example.com", password="pass-c")
+
+    email_asc = client.get(
+        "/api/accounts",
+        params={"platform": "grok", "sort_by": "email", "sort_order": "asc"},
+    )
+    email_desc = client.get(
+        "/api/accounts",
+        params={"platform": "grok", "sort_by": "email", "sort_order": "desc"},
+    )
+    created_asc = client.get(
+        "/api/accounts",
+        params={"platform": "grok", "sort_by": "created_at", "sort_order": "asc"},
+    )
+    created_desc = client.get(
+        "/api/accounts",
+        params={"platform": "grok", "sort_by": "created_at", "sort_order": "desc"},
+    )
+
+    assert email_asc.status_code == 200
+    assert [item["email"] for item in email_asc.json()["items"]] == [
+        "a-sort@example.com",
+        "b-sort@example.com",
+        "c-sort@example.com",
+    ]
+    assert [item["email"] for item in email_desc.json()["items"]] == [
+        "c-sort@example.com",
+        "b-sort@example.com",
+        "a-sort@example.com",
+    ]
+    assert [item["id"] for item in created_asc.json()["items"]] == [
+        first.json()["id"],
+        second.json()["id"],
+        third.json()["id"],
+    ]
+    assert [item["id"] for item in created_desc.json()["items"]] == [
+        third.json()["id"],
+        second.json()["id"],
+        first.json()["id"],
+    ]
+
+
 def test_accounts_repository_loads_only_requested_page_models(client, monkeypatch):
     for index in range(105):
         _create_account(

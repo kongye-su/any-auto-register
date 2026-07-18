@@ -5,7 +5,7 @@ import { getConfig, getConfigOptions, getPlatforms } from '@/lib/app-data'
 import type { ConfigOptionsResponse } from '@/lib/config-options'
 import { getCaptchaStrategyLabel } from '@/lib/config-options'
 import { apiDownload, apiFetch, triggerBrowserDownload } from '@/lib/utils'
-import { ACCOUNT_PAGE_SIZE, ACCOUNT_PAGE_SIZE_OPTIONS, buildAccountDetailPath, buildAccountListParams, clampAccountPage, getAccountPageCount } from '@/lib/account-list'
+import { ACCOUNT_PAGE_SIZE, ACCOUNT_PAGE_SIZE_OPTIONS, DEFAULT_ACCOUNT_SORT_FIELD, DEFAULT_ACCOUNT_SORT_ORDER, buildAccountDetailPath, buildAccountListParams, clampAccountPage, getAccountPageCount, nextAccountSortState, type AccountSortField, type AccountSortOrder } from '@/lib/account-list'
 import { buildExecutorOptions, buildRegistrationOptions, hasReusableOAuthBrowser, pickOAuthExecutor } from '@/lib/registration'
 import { GrokExportModal } from '@/components/accounts/GrokExportModal'
 import { GrokOAuthModal } from '@/components/accounts/GrokOAuthModal'
@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { getTaskStatusText, TASK_STATUS_VARIANTS } from '@/lib/tasks'
-import { RefreshCw, Copy, Download, Upload, Plus, X, Mail, Trash2, Zap, ChevronDown, ChevronLeft, ChevronRight, KeyRound } from 'lucide-react'
+import { RefreshCw, Copy, Download, Upload, Plus, X, Mail, Trash2, Zap, ChevronDown, ChevronLeft, ChevronRight, KeyRound, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react'
 
 const STATUS_VARIANT: Record<string, any> = {
   registered: 'default', trial: 'success', subscribed: 'success',
@@ -1577,6 +1577,8 @@ export default function Accounts() {
   const [lifecycleStatusFilter, setLifecycleStatusFilter] = useState('')
   const [validityStatusFilter, setValidityStatusFilter] = useState('')
   const [planFilter, setPlanFilter] = useState('')
+  const [sortBy, setSortBy] = useState<AccountSortField>(DEFAULT_ACCOUNT_SORT_FIELD)
+  const [sortOrder, setSortOrder] = useState<AccountSortOrder>(DEFAULT_ACCOUNT_SORT_ORDER)
   const [detail, setDetail] = useState<any | null>(null)
   const [detailLoadingId, setDetailLoadingId] = useState<number | null>(null)
   const [showImport, setShowImport] = useState(false)
@@ -1631,6 +1633,8 @@ export default function Accounts() {
     selectedPlan = planFilter,
     currentPage = page,
     currentPageSize = pageSize,
+    currentSortBy = sortBy,
+    currentSortOrder = sortOrder,
   ) => {
     const requestId = ++loadRequestId.current
     setLoading(true)
@@ -1643,6 +1647,8 @@ export default function Accounts() {
         lifecycleStatus: lifecycle,
         validityStatus: validity,
         plan: selectedPlan,
+        sortBy: currentSortBy,
+        sortOrder: currentSortOrder,
       })
       const data = await apiFetch(`/accounts?${params}`)
       if (requestId === loadRequestId.current) {
@@ -1656,11 +1662,11 @@ export default function Accounts() {
     } finally {
       if (requestId === loadRequestId.current) setLoading(false)
     }
-  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize])
+  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, sortBy, sortOrder])
 
   useEffect(() => {
-    load(tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize)
-  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, load])
+    load(tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, sortBy, sortOrder)
+  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, sortBy, sortOrder, load])
 
   useEffect(() => {
     setPageInput(String(page))
@@ -1676,6 +1682,20 @@ export default function Accounts() {
   const pageIds = accounts.map(acc => acc.id)
   const allSelectedOnPage = pageIds.length > 0 && pageIds.every(id => selectedIds.has(id))
   const selectedCount = selectedIds.size
+
+  const handleSort = (field: AccountSortField) => {
+    const next = nextAccountSortState(sortBy, sortOrder, field)
+    setSortBy(next.sortBy)
+    setSortOrder(next.sortOrder)
+    setPage(1)
+  }
+
+  const renderSortIcon = (field: AccountSortField) => {
+    if (sortBy !== field) return <ArrowUpDown className="h-3 w-3 opacity-50" />
+    return sortOrder === 'asc'
+      ? <ArrowUp className="h-3 w-3 text-[var(--text-primary)]" />
+      : <ArrowDown className="h-3 w-3 text-[var(--text-primary)]" />
+  }
   const pageCount = getAccountPageCount(total, pageSize)
   const pageStart = total === 0 || accounts.length === 0 ? 0 : (page - 1) * pageSize + 1
   const pageEnd = total === 0 || accounts.length === 0 ? 0 : Math.min(total, (page - 1) * pageSize + accounts.length)
@@ -1773,6 +1793,8 @@ export default function Accounts() {
           lifecycleStatus: lifecycleStatusFilter,
           validityStatus: validityStatusFilter,
           plan: planFilter,
+          sortBy,
+          sortOrder,
         })
         const data = await apiFetch(`/accounts?${params}`)
         deleteIds = (Array.isArray(data?.items) ? data.items : [])
@@ -1989,10 +2011,30 @@ export default function Accounts() {
                   className="checkbox-accent rounded-[3px] border-[var(--border)] focus:ring-[var(--text-primary)] focus:ring-offset-0 bg-transparent text-[var(--text-primary)]"
                 />
               </th>
-              <th className="px-3 py-2 text-left">邮箱 (Email)</th>
+              <th className="px-3 py-2 text-left">
+                <button
+                  type="button"
+                  onClick={() => handleSort('email')}
+                  className="inline-flex items-center gap-1.5 transition-colors hover:text-[var(--text-primary)]"
+                  title={sortBy === 'email' ? (sortOrder === 'asc' ? '当前：邮箱升序，点击切换为降序' : '当前：邮箱降序，点击切换为升序') : '按邮箱排序'}
+                >
+                  <span>邮箱 (Email)</span>
+                  {renderSortIcon('email')}
+                </button>
+              </th>
               <th className="px-3 py-2 text-left">密码 (Pwd)</th>
               <th className="px-3 py-2 text-left">生命周期 / 有效性 / 套餐</th>
-              <th className="px-3 py-2 text-left">注册时间 (Date)</th>
+              <th className="px-3 py-2 text-left">
+                <button
+                  type="button"
+                  onClick={() => handleSort('created_at')}
+                  className="inline-flex items-center gap-1.5 transition-colors hover:text-[var(--text-primary)]"
+                  title={sortBy === 'created_at' ? (sortOrder === 'asc' ? '当前：注册时间升序，点击切换为降序' : '当前：注册时间降序，点击切换为升序') : '按注册时间排序'}
+                >
+                  <span>注册时间 (Date)</span>
+                  {renderSortIcon('created_at')}
+                </button>
+              </th>
               <th className="px-3 py-2 text-right">操作 (Action)</th>
             </tr>
           </thead>
