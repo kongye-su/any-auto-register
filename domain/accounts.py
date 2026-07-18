@@ -102,3 +102,9 @@ class AccountExportSelection:
     validity_status_filter: str = ""
     plan_filter: str = ""
     search_filter: str = ""
+
+
+@dataclass(slots=True)
+class AccountDeleteCommand:
+    platform: str
+    ids: list[int] = field(default_factory=list)

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from application.account_exports import AccountExportsService, ExportArtifact
 from application.account_imports import AccountImportService
 from application.accounts import AccountsService
-from domain.accounts import AccountCreateCommand, AccountExportSelection, AccountQuery, AccountUpdateCommand
+from domain.accounts import AccountCreateCommand, AccountDeleteCommand, AccountExportSelection, AccountQuery, AccountUpdateCommand
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 service = AccountsService()
@@ -86,6 +86,11 @@ class BatchExportRequest(BaseModel):
     plan_filter: Optional[str] = None
     email_service_filter: Optional[str] = None
     search_filter: Optional[str] = None
+
+
+class AccountDeleteRequest(BaseModel):
+    platform: str
+    ids: list[int] = Field(default_factory=list)
 
 
 def _stream_artifact(artifact: ExportArtifact) -> StreamingResponse:
@@ -578,6 +583,14 @@ def import_accounts_grok(body: PlatformImportRequest):
     return imports_service.import_grok(body.text)
 
 
+@router.post("/delete")
+def delete_accounts(body: AccountDeleteRequest):
+    try:
+        return service.delete_accounts(AccountDeleteCommand(platform=body.platform, ids=body.ids))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @router.get("/{account_id}")
 def get_account(account_id: int):
     item = service.get_account(account_id)
@@ -596,9 +609,3 @@ def update_account(account_id: int, body: AccountUpdateRequest):
     return item
 
 
-@router.delete("/{account_id}")
-def delete_account(account_id: int):
-    result = service.delete_account(account_id)
-    if not result["ok"]:
-        raise HTTPException(404, "账号不存在")
-    return result
