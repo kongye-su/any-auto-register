@@ -5,7 +5,7 @@ import { getConfig, getConfigOptions, getPlatforms } from '@/lib/app-data'
 import type { ConfigOptionsResponse } from '@/lib/config-options'
 import { getCaptchaStrategyLabel } from '@/lib/config-options'
 import { apiDownload, apiFetch, triggerBrowserDownload } from '@/lib/utils'
-import { ACCOUNT_PAGE_SIZE, ACCOUNT_PAGE_SIZE_OPTIONS, DEFAULT_ACCOUNT_SORT_FIELD, DEFAULT_ACCOUNT_SORT_ORDER, buildAccountDetailPath, buildAccountListParams, clampAccountPage, getAccountPageCount, nextAccountSortState, type AccountSortField, type AccountSortOrder } from '@/lib/account-list'
+import { ACCOUNT_PAGE_SIZE, ACCOUNT_PAGE_SIZE_OPTIONS, DEFAULT_ACCOUNT_SORT_FIELD, DEFAULT_ACCOUNT_SORT_ORDER, buildAccountDetailPath, buildAccountListParams, clampAccountPage, getAccountPageCount, isoToLocalDateTimeInputValue, nextAccountSortState, resolveAccountTimeRange, type AccountSortField, type AccountSortOrder, type AccountTimePreset, type AccountTimeRangeValue } from '@/lib/account-list'
 import { buildExecutorOptions, buildRegistrationOptions, hasReusableOAuthBrowser, pickOAuthExecutor } from '@/lib/registration'
 import { GrokExportModal } from '@/components/accounts/GrokExportModal'
 import { GrokOAuthModal } from '@/components/accounts/GrokOAuthModal'
@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { getTaskStatusText, TASK_STATUS_VARIANTS } from '@/lib/tasks'
-import { RefreshCw, Copy, Download, Upload, Plus, X, Mail, Trash2, Zap, ChevronDown, ChevronLeft, ChevronRight, KeyRound, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react'
+import { RefreshCw, Copy, Download, Upload, Plus, X, Mail, Trash2, Zap, ChevronDown, ChevronLeft, ChevronRight, KeyRound, ArrowUpDown, ArrowUp, ArrowDown, CalendarClock } from 'lucide-react'
 
 const STATUS_VARIANT: Record<string, any> = {
   registered: 'default', trial: 'success', subscribed: 'success',
@@ -1562,6 +1562,165 @@ function ExportMenu({
 }
 
 // ── Main ────────────────────────────────────────────────────
+
+function TimeRangeFilter({
+  value,
+  onChange,
+}: {
+  value: AccountTimeRangeValue
+  onChange: (next: AccountTimeRangeValue) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [draftPreset, setDraftPreset] = useState<AccountTimePreset | 'custom' | ''>(value.preset)
+  const [customAfterLocal, setCustomAfterLocal] = useState(isoToLocalDateTimeInputValue(value.createdAfter))
+  const [customBeforeLocal, setCustomBeforeLocal] = useState(isoToLocalDateTimeInputValue(value.createdBefore))
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    setDraftPreset(value.preset)
+    setCustomAfterLocal(isoToLocalDateTimeInputValue(value.createdAfter))
+    setCustomBeforeLocal(isoToLocalDateTimeInputValue(value.createdBefore))
+  }, [open, value.createdAfter, value.createdBefore, value.preset])
+
+  useEffect(() => {
+    if (!open) return
+    const handler = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [open])
+
+  const presets: Array<{ key: AccountTimePreset; label: string }> = [
+    { key: '3h', label: '近3小时' },
+    { key: '6h', label: '近6小时' },
+    { key: '12h', label: '近12小时' },
+    { key: 'today', label: '今天' },
+  ]
+
+  const applyPreset = (preset: AccountTimePreset) => {
+    const next = resolveAccountTimeRange(preset)
+    setDraftPreset(preset)
+    setCustomAfterLocal(isoToLocalDateTimeInputValue(next.createdAfter))
+    setCustomBeforeLocal(isoToLocalDateTimeInputValue(next.createdBefore))
+    onChange(next)
+    setOpen(false)
+  }
+
+  const applyCustom = () => {
+    const next = resolveAccountTimeRange('custom', {
+      customAfterLocal,
+      customBeforeLocal,
+    })
+    if (!next.createdAfter && !next.createdBefore) {
+      onChange(resolveAccountTimeRange(''))
+      setOpen(false)
+      return
+    }
+    onChange(next)
+    setOpen(false)
+  }
+
+  const clearRange = () => {
+    setDraftPreset('')
+    setCustomAfterLocal('')
+    setCustomBeforeLocal('')
+    onChange(resolveAccountTimeRange(''))
+    setOpen(false)
+  }
+
+  const active = Boolean(value.createdAfter || value.createdBefore || value.preset)
+
+  return (
+    <div className="relative" ref={menuRef}>
+      <button
+        type="button"
+        onClick={() => setOpen(v => !v)}
+        className={`inline-flex h-[34px] min-w-[132px] items-center gap-1.5 rounded-md border px-3 text-sm transition-colors ${
+          active
+            ? 'border-[var(--text-primary)]/40 bg-[var(--bg-hover)] text-[var(--text-primary)]'
+            : 'border-[var(--border)] bg-transparent text-[var(--text-primary)] hover:border-[var(--text-primary)]'
+        }`}
+        title="按注册时间筛选"
+      >
+        <CalendarClock className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+        <span className="max-w-[180px] truncate">{value.label || '全部时间'}</span>
+        <ChevronDown className={`h-3.5 w-3.5 text-[var(--text-muted)] transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-[calc(100%+6px)] z-30 w-[440px] max-w-[min(440px,calc(100vw-24px))] rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-3.5 shadow-lg">
+          <div className="mb-2 text-xs text-[var(--text-muted)]">时间范围</div>
+          <div className="grid grid-cols-2 gap-2">
+            {presets.map(item => {
+              const selected = draftPreset === item.key
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => applyPreset(item.key)}
+                  className={`rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                    selected
+                      ? 'border-emerald-400/40 bg-emerald-400/15 text-[var(--text-primary)]'
+                      : 'border-[var(--border)] bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              )
+            })}
+          </div>
+          <div className="my-3 border-t border-[var(--border)]" />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="min-w-0 space-y-1">
+              <span className="block text-xs text-[var(--text-muted)]">开始时间</span>
+              <input
+                type="datetime-local"
+                step={1}
+                value={customAfterLocal}
+                onChange={e => {
+                  setDraftPreset('custom')
+                  setCustomAfterLocal(e.target.value)
+                }}
+                className="box-border w-full min-w-0 rounded-md border border-[var(--border)] bg-transparent px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--text-primary)] [color-scheme:light] dark:[color-scheme:dark]"
+              />
+            </label>
+            <label className="min-w-0 space-y-1">
+              <span className="block text-xs text-[var(--text-muted)]">结束时间</span>
+              <input
+                type="datetime-local"
+                step={1}
+                value={customBeforeLocal}
+                onChange={e => {
+                  setDraftPreset('custom')
+                  setCustomBeforeLocal(e.target.value)
+                }}
+                className="box-border w-full min-w-0 rounded-md border border-[var(--border)] bg-transparent px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--text-primary)] [color-scheme:light] dark:[color-scheme:dark]"
+              />
+            </label>
+          </div>
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={clearRange}
+              className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              清除
+            </button>
+            <button
+              type="button"
+              onClick={applyCustom}
+              className="rounded-md bg-emerald-500/90 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500"
+            >
+              应用
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function Accounts() {
   const { platform } = useParams<{ platform: string }>()
   const [tab, setTab] = useState(platform || '')
@@ -1577,6 +1736,7 @@ export default function Accounts() {
   const [lifecycleStatusFilter, setLifecycleStatusFilter] = useState('')
   const [validityStatusFilter, setValidityStatusFilter] = useState('')
   const [planFilter, setPlanFilter] = useState('')
+  const [timeRange, setTimeRange] = useState<AccountTimeRangeValue>(() => resolveAccountTimeRange(''))
   const [sortBy, setSortBy] = useState<AccountSortField>(DEFAULT_ACCOUNT_SORT_FIELD)
   const [sortOrder, setSortOrder] = useState<AccountSortOrder>(DEFAULT_ACCOUNT_SORT_ORDER)
   const [detail, setDetail] = useState<any | null>(null)
@@ -1602,6 +1762,7 @@ export default function Accounts() {
     setLifecycleStatusFilter('')
     setValidityStatusFilter('')
     setPlanFilter('')
+    setTimeRange(resolveAccountTimeRange(''))
   }, [tab])
 
   useEffect(() => {
@@ -1623,7 +1784,7 @@ export default function Accounts() {
   useEffect(() => {
     setPage(1)
     setSelectedIds(new Set())
-  }, [tab, lifecycleStatusFilter, validityStatusFilter, planFilter, debouncedSearch])
+  }, [tab, lifecycleStatusFilter, validityStatusFilter, planFilter, debouncedSearch, timeRange.createdAfter, timeRange.createdBefore, timeRange.preset])
 
   const load = useCallback(async (
     p = tab,
@@ -1635,6 +1796,7 @@ export default function Accounts() {
     currentPageSize = pageSize,
     currentSortBy = sortBy,
     currentSortOrder = sortOrder,
+    currentTimeRange = timeRange,
   ) => {
     const requestId = ++loadRequestId.current
     setLoading(true)
@@ -1649,6 +1811,8 @@ export default function Accounts() {
         plan: selectedPlan,
         sortBy: currentSortBy,
         sortOrder: currentSortOrder,
+        createdAfter: currentTimeRange.createdAfter,
+        createdBefore: currentTimeRange.createdBefore,
       })
       const data = await apiFetch(`/accounts?${params}`)
       if (requestId === loadRequestId.current) {
@@ -1662,11 +1826,11 @@ export default function Accounts() {
     } finally {
       if (requestId === loadRequestId.current) setLoading(false)
     }
-  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, sortBy, sortOrder])
+  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, sortBy, sortOrder, timeRange])
 
   useEffect(() => {
-    load(tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, sortBy, sortOrder)
-  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, sortBy, sortOrder, load])
+    load(tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, sortBy, sortOrder, timeRange)
+  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, sortBy, sortOrder, timeRange, load])
 
   useEffect(() => {
     setPageInput(String(page))
@@ -1795,6 +1959,8 @@ export default function Accounts() {
           plan: planFilter,
           sortBy,
           sortOrder,
+          createdAfter: timeRange.createdAfter,
+          createdBefore: timeRange.createdBefore,
         })
         const data = await apiFetch(`/accounts?${params}`)
         deleteIds = (Array.isArray(data?.items) ? data.items : [])
@@ -1952,6 +2118,7 @@ export default function Accounts() {
               <option value="">全部套餐</option>
               {allowedPlans.map(plan => <option key={plan} value={plan}>{plan}</option>)}
             </select>
+            <TimeRangeFilter value={timeRange} onChange={setTimeRange} />
           </div>
           
           <div className="flex shrink-0 items-center gap-2">

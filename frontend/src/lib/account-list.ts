@@ -18,6 +18,125 @@ export type AccountListParamsInput = {
   pageSize?: number
   sortBy?: AccountSortField
   sortOrder?: AccountSortOrder
+  createdAfter?: string
+  createdBefore?: string
+}
+
+export const ACCOUNT_TIME_PRESETS = ['3h', '6h', '12h', 'today'] as const
+export type AccountTimePreset = (typeof ACCOUNT_TIME_PRESETS)[number]
+
+export type AccountTimeRangeValue = {
+  preset: AccountTimePreset | 'custom' | ''
+  createdAfter?: string
+  createdBefore?: string
+  label: string
+}
+
+function pad2(value: number) {
+  return String(value).padStart(2, '0')
+}
+
+export function toLocalDateTimeInputValue(date: Date) {
+  return [
+    date.getFullYear(),
+    pad2(date.getMonth() + 1),
+    pad2(date.getDate()),
+  ].join('-') + 'T' + [
+    pad2(date.getHours()),
+    pad2(date.getMinutes()),
+    pad2(date.getSeconds()),
+  ].join(':')
+}
+
+export function localDateTimeInputToIso(value?: string | null) {
+  const raw = String(value || '').trim()
+  if (!raw) return ''
+  const match = raw.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/,
+  )
+  if (!match) return ''
+  const [, year, month, day, hour, minute, second = '0'] = match
+  const date = new Date(
+    Number(year),
+    Number(month) - 1,
+    Number(day),
+    Number(hour),
+    Number(minute),
+    Number(second),
+    0,
+  )
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toISOString()
+}
+
+export function isoToLocalDateTimeInputValue(value?: string | null) {
+  const raw = String(value || '').trim()
+  if (!raw) return ''
+  const date = new Date(raw)
+  if (Number.isNaN(date.getTime())) return ''
+  return toLocalDateTimeInputValue(date)
+}
+
+export function formatAccountTimeRangeLabel(range: Pick<AccountTimeRangeValue, 'preset' | 'createdAfter' | 'createdBefore'>) {
+  if (range.preset === '3h') return '近3小时'
+  if (range.preset === '6h') return '近6小时'
+  if (range.preset === '12h') return '近12小时'
+  if (range.preset === 'today') return '今天'
+  if (range.createdAfter || range.createdBefore) {
+    const start = range.createdAfter ? isoToLocalDateTimeInputValue(range.createdAfter).replace('T', ' ') : '不限'
+    const end = range.createdBefore ? isoToLocalDateTimeInputValue(range.createdBefore).replace('T', ' ') : '不限'
+    return `${start} ~ ${end}`
+  }
+  return '全部时间'
+}
+
+export function resolveAccountTimeRange(
+  preset: AccountTimePreset | 'custom' | '',
+  options?: {
+    now?: Date
+    customAfterLocal?: string
+    customBeforeLocal?: string
+  },
+): AccountTimeRangeValue {
+  const now = options?.now ? new Date(options.now) : new Date()
+  if (preset === '3h' || preset === '6h' || preset === '12h') {
+    const hours = preset === '3h' ? 3 : preset === '6h' ? 6 : 12
+    const after = new Date(now.getTime() - hours * 60 * 60 * 1000)
+    return {
+      preset,
+      createdAfter: after.toISOString(),
+      createdBefore: now.toISOString(),
+      label: formatAccountTimeRangeLabel({ preset }),
+    }
+  }
+  if (preset === 'today') {
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0)
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999)
+    return {
+      preset,
+      createdAfter: start.toISOString(),
+      createdBefore: end.toISOString(),
+      label: formatAccountTimeRangeLabel({ preset }),
+    }
+  }
+  if (preset === 'custom') {
+    const createdAfter = localDateTimeInputToIso(options?.customAfterLocal)
+    const createdBefore = localDateTimeInputToIso(options?.customBeforeLocal)
+    return {
+      preset: 'custom',
+      createdAfter: createdAfter || undefined,
+      createdBefore: createdBefore || undefined,
+      label: formatAccountTimeRangeLabel({
+        preset: 'custom',
+        createdAfter: createdAfter || undefined,
+        createdBefore: createdBefore || undefined,
+      }),
+    }
+  }
+  return {
+    preset: '',
+    label: formatAccountTimeRangeLabel({ preset: '' }),
+  }
 }
 
 function positiveInteger(value: number, fallback: number) {
@@ -78,6 +197,8 @@ export function buildAccountListParams(input: AccountListParamsInput) {
   if (input.lifecycleStatus) params.set('lifecycle_status', input.lifecycleStatus)
   if (input.validityStatus) params.set('validity_status', input.validityStatus)
   if (input.plan) params.set('plan', input.plan)
+  if (input.createdAfter) params.set('created_after', input.createdAfter)
+  if (input.createdBefore) params.set('created_before', input.createdBefore)
   return params
 }
 

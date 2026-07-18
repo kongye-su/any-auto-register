@@ -9,9 +9,12 @@ const {
   buildAccountListParams,
   clampAccountPage,
   getAccountPageCount,
+  localDateTimeInputToIso,
   nextAccountSortState,
   normalizeAccountSortField,
   normalizeAccountSortOrder,
+  resolveAccountTimeRange,
+  toLocalDateTimeInputValue,
 } = accountList
 
 test('account pages default to 30 rows and expose the supported sizes', () => {
@@ -80,3 +83,44 @@ test('account details use the single-account endpoint', () => {
   assert.equal(typeof buildAccountDetailPath, 'function')
   assert.equal(buildAccountDetailPath(42), '/accounts/42')
 })
+
+test('buildAccountListParams includes created time range filters', () => {
+  const params = buildAccountListParams({
+    platform: 'grok',
+    page: 1,
+    createdAfter: '2026-07-18T01:00:00.000Z',
+    createdBefore: '2026-07-18T12:00:00.000Z',
+  })
+
+  assert.equal(params.get('created_after'), '2026-07-18T01:00:00.000Z')
+  assert.equal(params.get('created_before'), '2026-07-18T12:00:00.000Z')
+})
+
+test('account time presets resolve hour and day windows', () => {
+  const now = new Date('2026-07-18T15:30:45.000Z')
+  const threeHours = resolveAccountTimeRange('3h', { now })
+  const today = resolveAccountTimeRange('today', { now })
+
+  assert.equal(threeHours.preset, '3h')
+  assert.equal(threeHours.label, '近3小时')
+  assert.equal(threeHours.createdBefore, now.toISOString())
+  assert.equal(
+    threeHours.createdAfter,
+    new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString(),
+  )
+  assert.equal(today.preset, 'today')
+  assert.equal(today.label, '今天')
+
+  const localStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0)
+  const localEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999)
+  assert.equal(today.createdAfter, localStart.toISOString())
+  assert.equal(today.createdBefore, localEnd.toISOString())
+})
+
+test('custom datetime inputs keep second precision', () => {
+  const local = toLocalDateTimeInputValue(new Date(2026, 6, 18, 9, 8, 7))
+  assert.equal(local, '2026-07-18T09:08:07')
+  const iso = localDateTimeInputToIso(local)
+  assert.equal(iso, new Date(2026, 6, 18, 9, 8, 7).toISOString())
+})
+

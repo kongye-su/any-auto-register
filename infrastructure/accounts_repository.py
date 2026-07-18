@@ -143,7 +143,7 @@ class AccountsRepository:
 
     def list(self, query: AccountQuery) -> tuple[int, list[AccountRecord]]:
         page = max(query.page, 1)
-        page_size = max(query.page_size, 1)
+        page_size = max(query.page_size, 30)
         start = (page - 1) * page_size
         with Session(engine) as session:
             statement = select(AccountModel)
@@ -154,6 +154,14 @@ class AccountsRepository:
             if query.email:
                 statement = statement.where(AccountModel.email.contains(query.email))
                 total_statement = total_statement.where(AccountModel.email.contains(query.email))
+            created_after = ensure_utc_datetime(getattr(query, "created_after", None) or None)
+            if created_after is not None:
+                statement = statement.where(AccountModel.created_at >= created_after)
+                total_statement = total_statement.where(AccountModel.created_at >= created_after)
+            created_before = ensure_utc_datetime(getattr(query, "created_before", None) or None)
+            if created_before is not None:
+                statement = statement.where(AccountModel.created_at <= created_before)
+                total_statement = total_statement.where(AccountModel.created_at <= created_before)
             statement = statement.order_by(*_account_list_order_by(query))
 
             has_graph_filters = bool(query.lifecycle_status or query.validity_status or query.plan)
