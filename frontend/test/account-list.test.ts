@@ -5,16 +5,20 @@ import * as accountList from '../src/lib/account-list.ts'
 
 const {
   ACCOUNT_PAGE_SIZE,
+  ACCOUNT_PAGE_SIZE_STORAGE_KEY,
   buildAccountDetailPath,
   buildAccountListParams,
   clampAccountPage,
   getAccountPageCount,
   localDateTimeInputToIso,
   nextAccountSortState,
+  normalizeAccountPageSize,
   normalizeAccountSortField,
   normalizeAccountSortOrder,
+  readAccountPageSize,
   resolveAccountTimeRange,
   toLocalDateTimeInputValue,
+  writeAccountPageSize,
 } = accountList
 
 test('account pages default to 30 rows and expose the supported sizes', () => {
@@ -122,5 +126,28 @@ test('custom datetime inputs keep second precision', () => {
   assert.equal(local, '2026-07-18T09:08:07')
   const iso = localDateTimeInputToIso(local)
   assert.equal(iso, new Date(2026, 6, 18, 9, 8, 7).toISOString())
+})
+
+test('account page size session helpers only accept supported sizes', () => {
+  assert.equal(normalizeAccountPageSize(50), 50)
+  assert.equal(normalizeAccountPageSize(999), ACCOUNT_PAGE_SIZE)
+  assert.equal(normalizeAccountPageSize('nope'), ACCOUNT_PAGE_SIZE)
+
+  const memory = new Map<string, string>()
+  const storage = {
+    getItem(key: string) {
+      return memory.has(key) ? memory.get(key)! : null
+    },
+    setItem(key: string, value: string) {
+      memory.set(key, value)
+    },
+  }
+
+  assert.equal(readAccountPageSize(storage), ACCOUNT_PAGE_SIZE)
+  assert.equal(writeAccountPageSize(100, storage), 100)
+  assert.equal(memory.get(ACCOUNT_PAGE_SIZE_STORAGE_KEY), '100')
+  assert.equal(readAccountPageSize(storage), 100)
+  assert.equal(writeAccountPageSize(999, storage), ACCOUNT_PAGE_SIZE)
+  assert.equal(readAccountPageSize(storage), ACCOUNT_PAGE_SIZE)
 })
 

@@ -1,5 +1,6 @@
 export const ACCOUNT_PAGE_SIZE = 30
 export const ACCOUNT_PAGE_SIZE_OPTIONS = [30, 50, 100] as const
+export const ACCOUNT_PAGE_SIZE_STORAGE_KEY = 'list-page-size'
 
 export const ACCOUNT_SORT_FIELDS = ['email', 'created_at'] as const
 export type AccountSortField = (typeof ACCOUNT_SORT_FIELDS)[number]
@@ -141,6 +142,33 @@ export function resolveAccountTimeRange(
 
 function positiveInteger(value: number, fallback: number) {
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback
+}
+
+export function normalizeAccountPageSize(value: unknown, fallback = ACCOUNT_PAGE_SIZE) {
+  const size = positiveInteger(Number(value), fallback)
+  return (ACCOUNT_PAGE_SIZE_OPTIONS as readonly number[]).includes(size) ? size : fallback
+}
+
+export function readAccountPageSize(storage?: Pick<Storage, 'getItem'> | null) {
+  try {
+    const source = storage ?? (typeof sessionStorage === 'undefined' ? null : sessionStorage)
+    if (!source) return ACCOUNT_PAGE_SIZE
+    return normalizeAccountPageSize(source.getItem(ACCOUNT_PAGE_SIZE_STORAGE_KEY), ACCOUNT_PAGE_SIZE)
+  } catch {
+    return ACCOUNT_PAGE_SIZE
+  }
+}
+
+export function writeAccountPageSize(value: number, storage?: Pick<Storage, 'setItem'> | null) {
+  const size = normalizeAccountPageSize(value, ACCOUNT_PAGE_SIZE)
+  try {
+    const source = storage ?? (typeof sessionStorage === 'undefined' ? null : sessionStorage)
+    if (!source) return size
+    source.setItem(ACCOUNT_PAGE_SIZE_STORAGE_KEY, String(size))
+  } catch {
+    // Ignore storage write failures (private mode / disabled storage).
+  }
+  return size
 }
 
 export function getAccountPageCount(total: number, pageSize = ACCOUNT_PAGE_SIZE) {

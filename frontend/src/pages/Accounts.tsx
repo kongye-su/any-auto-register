@@ -5,7 +5,7 @@ import { getConfig, getConfigOptions, getPlatforms } from '@/lib/app-data'
 import type { ConfigOptionsResponse } from '@/lib/config-options'
 import { getCaptchaStrategyLabel } from '@/lib/config-options'
 import { apiDownload, apiFetch, triggerBrowserDownload } from '@/lib/utils'
-import { ACCOUNT_PAGE_SIZE, ACCOUNT_PAGE_SIZE_OPTIONS, DEFAULT_ACCOUNT_SORT_FIELD, DEFAULT_ACCOUNT_SORT_ORDER, buildAccountDetailPath, buildAccountListParams, clampAccountPage, getAccountPageCount, isoToLocalDateTimeInputValue, nextAccountSortState, resolveAccountTimeRange, type AccountSortField, type AccountSortOrder, type AccountTimePreset, type AccountTimeRangeValue } from '@/lib/account-list'
+import { ACCOUNT_PAGE_SIZE_OPTIONS, DEFAULT_ACCOUNT_SORT_FIELD, DEFAULT_ACCOUNT_SORT_ORDER, buildAccountDetailPath, buildAccountListParams, clampAccountPage, getAccountPageCount, isoToLocalDateTimeInputValue, nextAccountSortState, readAccountPageSize, resolveAccountTimeRange, writeAccountPageSize, type AccountSortField, type AccountSortOrder, type AccountTimePreset, type AccountTimeRangeValue } from '@/lib/account-list'
 import { buildExecutorOptions, buildRegistrationOptions, hasReusableOAuthBrowser, pickOAuthExecutor } from '@/lib/registration'
 import { GrokExportModal } from '@/components/accounts/GrokExportModal'
 import { GrokOAuthModal } from '@/components/accounts/GrokOAuthModal'
@@ -1728,7 +1728,7 @@ export default function Accounts() {
   const [accounts, setAccounts] = useState<any[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState<number>(ACCOUNT_PAGE_SIZE)
+  const [pageSize, setPageSize] = useState<number>(() => readAccountPageSize())
   const [pageInput, setPageInput] = useState('1')
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
@@ -2283,7 +2283,8 @@ export default function Accounts() {
                 aria-label="每页账号数"
                 value={pageSize}
                 onChange={event => {
-                  setPageSize(Number(event.target.value))
+                  const nextPageSize = writeAccountPageSize(Number(event.target.value))
+                  setPageSize(nextPageSize)
                   setPage(1)
                 }}
                 className="h-7 max-w-full rounded-md border border-[var(--border)] bg-transparent px-2 text-xs text-[var(--text-secondary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
