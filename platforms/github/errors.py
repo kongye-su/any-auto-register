@@ -27,12 +27,6 @@ class GithubFatalError(GithubError):
 
 class GithubEmailRejected(GithubFatalError):
     code = "github.email_rejected"
-
-
-class GithubUsernameExhausted(GithubFatalError):
-    code = "github.username_exhausted"
-
-
 class GithubCaptchaNotLoaded(GithubRetryableError):
     code = "github.captcha_not_loaded"
 

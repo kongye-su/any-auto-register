@@ -87,17 +87,14 @@ class ManualArkoseStrategy(ArkoseStrategy):
                 message="arkose_not_found",
             )
 
-        log_fn(
-            "GitHub Arkose detected. Complete the captcha in the visible browser window; "
-            "the task will continue automatically after verification."
-        )
+        log_fn("检测到 GitHub Arkose，请在可见浏览器中完成验证，完成后任务会自动继续")
         deadline = time.time() + self.timeout_seconds
         while time.time() < deadline:
             if detect_otp_page(page):
-                log_fn("Arkose passed; OTP page is ready")
+                log_fn("Arkose 已通过，OTP 页面已就绪")
                 return ArkoseSolveResult(status="solved", message="otp_ready")
             if not detect_arkose_frame(page):
-                log_fn("Arkose frame disappeared")
+                log_fn("Arkose 验证框已消失")
                 return ArkoseSolveResult(status="solved", message="frame_gone")
             time.sleep(1.0)
 

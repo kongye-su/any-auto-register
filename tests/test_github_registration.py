@@ -16,7 +16,7 @@ from platforms.github.browser_register import (
     click_create_account,
     collect_cookies,
     collect_suggested_usernames,
-    confirm_session,
+    _confirm_session_via_cookies,
     detect_email_rejected,
     human_type,
     collect_otp_inputs,
@@ -99,7 +99,7 @@ class FakePage:
         return _LocatorList([])
 
     def locator(self, selector):
-        if selector == "button":
+        if selector == "button" or str(selector).startswith("button"):
             return _LocatorList(self.buttons)
         if selector in self.selectors:
             value = self.selectors[selector]
