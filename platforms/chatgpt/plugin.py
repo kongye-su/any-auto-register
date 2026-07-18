@@ -225,7 +225,8 @@ class ChatGPTPlatform(BasePlatform):
             ),
         )
 
-    def get_platform_actions(self) -> list:
+    @classmethod
+    def get_platform_actions(cls) -> list:
         return [
             {"id": "switch_account", "label": "切换到 Codex 桌面端", "params": []},
             {"id": "get_account_state", "label": "查询账号状态/订阅", "params": []},

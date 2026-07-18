@@ -70,7 +70,8 @@ class CerebrasPlatform(BasePlatform):
         except Exception:
             return False
 
-    def get_platform_actions(self) -> list:
+    @classmethod
+    def get_platform_actions(cls) -> list:
         return [
             {"id": "get_account_state", "label": "查询账号状态", "params": []},
         ]

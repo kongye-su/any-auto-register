@@ -222,9 +222,8 @@ class PlatformRuntime:
     def list_actions(self, platform: str) -> list[PlatformAction]:
         load_all()
         platform_cls = get(platform)
-        instance = platform_cls(config=RegisterConfig())
         actions = []
-        for item in instance.get_platform_actions():
+        for item in platform_cls.get_platform_actions():
             params = [
                 ActionParameter(
                     key=str(param.get("key", "")),
@@ -248,8 +247,7 @@ class PlatformRuntime:
         """List platform's declared capabilities."""
         load_all()
         platform_cls = get(platform)
-        instance = platform_cls(config=RegisterConfig())
-        return instance.get_platform_capabilities()
+        return platform_cls.get_platform_capabilities()
 
     def get_desktop_state(self, platform: str) -> dict[str, Any]:
         load_all()

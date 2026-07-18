@@ -92,7 +92,8 @@ class TraePlatform(BasePlatform):
     def check_valid(self, account: Account) -> bool:
         return bool(account.token)
 
-    def get_platform_actions(self) -> list:
+    @classmethod
+    def get_platform_actions(cls) -> list:
         """返回平台支持的操作列表"""
         return [
             {"id": "switch_account", "label": "切换到桌面应用", "params": []},

@@ -99,7 +99,8 @@ class AnythingPlatform(BasePlatform):
             return False
         return bool((state.get("summary") or {}).get("valid"))
 
-    def get_platform_actions(self) -> list:
+    @classmethod
+    def get_platform_actions(cls) -> list:
         return [
             {"id": "get_account_state", "label": "查询账号状态", "params": []},
             {"id": "generate_checkout_link", "label": "生成支付链接", "params": []},

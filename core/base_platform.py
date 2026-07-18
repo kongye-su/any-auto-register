@@ -35,7 +35,7 @@ class Account:
 @dataclass
 class RegisterConfig:
     """注册任务配置"""
-    executor_type: str = "protocol"   # protocol | headless | headed
+    executor_type: str = "default"   # default | protocol | headless | headed
     captcha_solver: str = "auto"  # auto | <provider_key> | manual
     proxy: Optional[str] = None
     extra: dict = field(default_factory=dict)
@@ -69,17 +69,28 @@ class BasePlatform(ABC):
         db_caps = list(capabilities.get("capabilities", []))
         if db_caps:
             self.capabilities = db_caps
-        if self.config.executor_type not in self.supported_executors:
-            raise NotImplementedError(
-                f"{self.display_name} 暂不支持 '{self.config.executor_type}' 执行器，"
-                f"当前支持: {self.supported_executors}"
-            )
+        self.config.executor_type = self._resolve_executor_type(self.config.executor_type)
+            
 
     def set_logger(self, logger):
         self._log_fn = logger or print
 
     def log(self, message: str):
         self._log_fn(message)
+
+    def _resolve_executor_type(self, requested: str) -> str:
+        if requested == "default":
+            for candidate in ("protocol", "headless", "headed"):
+                if candidate in self.supported_executors:
+                    self.log(f"[debug] executor_type default → {candidate}")
+                    return candidate
+            raise NotImplementedError(f"{self.display_name} 未声明任何 supported_executors")
+        if requested not in self.supported_executors:
+            raise NotImplementedError(
+                f"{self.display_name} 暂不支持 '{requested}' 执行器，"
+                f"当前支持: {self.supported_executors}"
+            )
+        return requested
 
     @classmethod
     def normalize_plan(cls, value: object) -> str:
@@ -174,20 +185,16 @@ class BasePlatform(ABC):
         """生成试用激活链接（可选实现）"""
         return None
 
-    def get_platform_actions(self) -> list:
+    @classmethod
+    def get_platform_actions(cls) -> list:
         """
         Return platform-supported extra operation list, each item format:
         {"id": str, "label": str, "params": [{"key": str, "label": str, "type": str}]}
-        
-        For backward compatibility, this now uses the capability system.
-        Override this method in platform classes for custom actions.
+
+        Class-level metadata only. Override on platform classes for custom actions.
+        Execution stays on execute_action (instance method).
         """
-        # Use capability system if capabilities are defined
-        if hasattr(self, 'capabilities') and self.capabilities:
-            return self.get_capability_actions()
-        
-        # Fallback to empty list for platforms that haven't migrated yet
-        return []
+        return cls.get_capability_actions()
 
     def get_desktop_state(self) -> dict:
         return {
@@ -289,20 +296,25 @@ class BasePlatform(ABC):
         """Default create_api_key handler - platform should override."""
         raise NotImplementedError(f"API key creation not implemented for {self.display_name}")
     
-    def get_platform_capabilities(self) -> list:
-        """Return the platform's declared capabilities."""
-        return list(getattr(self, 'capabilities', []))
-    
-    def get_capability_actions(self) -> list:
+    @classmethod
+    def get_platform_capabilities(cls) -> list:
+        """Return the platform's declared capabilities from registry/DB."""
+        from core.registry import get_platform_capabilities
+
+        caps = get_platform_capabilities(cls.name) or {}
+        return list(caps.get("capabilities") or [])
+
+    @classmethod
+    def get_capability_actions(cls) -> list:
         """
         Return actions list for backward compatibility.
         Maps capabilities to action definitions, with per-platform overrides.
         """
         from .capability_registry import CapabilityRegistry
-        
-        overrides = getattr(self, 'capability_overrides', {}) or {}
+
+        overrides = getattr(cls, "capability_overrides", {}) or {}
         actions = []
-        for cap_id in self.get_platform_capabilities():
+        for cap_id in cls.get_platform_capabilities():
             definition = CapabilityRegistry.get_definition(cap_id)
             if definition:
                 override = overrides.get(cap_id, {})

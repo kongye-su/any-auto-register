@@ -598,7 +598,7 @@ def _build_platform_instance(platform_name: str, payload: dict[str, Any], logger
     from core.base_identity import normalize_identity_provider
     from core.base_mailbox import create_mailbox
 
-    executor_type = str(payload.get("executor_type", "protocol") or "protocol")
+    executor_type = str(payload.get("executor_type", "default") or "default")
     captcha_solver = str(payload.get("captcha_solver", "auto") or "auto")
     extra = dict(payload.get("extra") or {})
     config = RegisterConfig(

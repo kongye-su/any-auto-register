@@ -130,7 +130,8 @@ class GrokPlatform(BasePlatform):
     def get_last_check_overview(self) -> dict:
         return dict(getattr(self, "_last_check_overview", {}) or {})
 
-    def get_platform_actions(self) -> list:
+    @classmethod
+    def get_platform_actions(cls) -> list:
         return []
 
     def execute_action(self, action_id: str, account: Account, params: dict) -> dict:

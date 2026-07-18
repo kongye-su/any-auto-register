@@ -147,7 +147,8 @@ class KiroPlatform(BasePlatform):
         except Exception:
             return False
 
-    def get_platform_actions(self) -> list:
+    @classmethod
+    def get_platform_actions(cls) -> list:
         return [
             {"id": "switch_account", "label": "切换到桌面应用", "params": []},
             {"id": "refresh_token", "label": "刷新 Token", "params": []},
