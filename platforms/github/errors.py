@@ -27,20 +27,6 @@ class GithubFatalError(GithubError):
 
 class GithubEmailRejected(GithubFatalError):
     code = "github.email_rejected"
-class GithubCaptchaNotLoaded(GithubRetryableError):
-    code = "github.captcha_not_loaded"
-
-
-class GithubCaptchaVariantSkipped(GithubRetryableError):
-    code = "github.captcha_variant_skipped"
-
-
-class GithubCaptchaTimeout(GithubRetryableError):
-    code = "github.captcha_timeout"
-
-
-class GithubCaptchaFailed(GithubRetryableError):
-    code = "github.captcha_failed"
 
 
 class GithubOtpTimeout(GithubFatalError):

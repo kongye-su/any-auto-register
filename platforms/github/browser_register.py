@@ -10,13 +10,7 @@ from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
 from platforms.github.account_status import KEY_COOKIE_NAMES, extract_session_cookie, has_key_session_cookie
-from platforms.github.arkose.manual import ManualArkoseStrategy, detect_arkose_frame, detect_otp_page
-from platforms.github.arkose.vision_voting import VisionVotingArkoseStrategy
-from platforms.github.errors import GithubCaptchaVariantSkipped
 from platforms.github.errors import (
-    GithubCaptchaFailed,
-    GithubCaptchaNotLoaded,
-    GithubCaptchaTimeout,
     GithubEmailRejected,
     GithubError,
     GithubNetworkError,
@@ -351,6 +345,24 @@ def collect_otp_inputs(page, selectors: list[str] | None = None) -> tuple[list[A
             return visible, selector
     return [], ""
 
+def detect_otp_page(page: Any) -> bool:
+    selectors = [
+        'input[name="otp"]',
+        'input[autocomplete="one-time-code"]',
+        'input[inputmode="numeric"]',
+    ]
+    for selector in selectors:
+        try:
+            if page.query_selector(selector):
+                return True
+        except Exception:
+            continue
+    text = _page_text(page).lower()
+    return any(
+        token in text
+        for token in ("launch code", "enter the code", "verification code", "one-time code")
+    )
+
 
 def detect_post_signup_login_page(page) -> bool:
     """True when OTP succeeds and account-created notice is shown.
@@ -365,6 +377,7 @@ def detect_post_signup_login_page(page) -> bool:
     )
     if any(marker in page_text for marker in success_markers):
         return True
+    return False
 
 
 def submit_otp(page, code: str, log_fn: Callable[[str], None]) -> bool:
@@ -383,9 +396,9 @@ def submit_otp(page, code: str, log_fn: Callable[[str], None]) -> bool:
         return False
 
     log_fn(f"正在填写 GitHub OTP（{len(code)} 位，选择器: {selector}）")
-    # for index, digit in enumerate(code):
-    #     human_type(inputs[index], digit)
-    #     _safe_wait(page, 40)
+    for index, digit in enumerate(code):
+        human_type(inputs[index], digit)
+        _safe_wait(page, 40)
 
     # Last digit often auto-submits; success notice may appear without /login URL.
     for _ in range(12):
@@ -422,10 +435,7 @@ class GithubBrowserRegister:
         log_fn: Callable[[str], None] = print,
         executor_type: str = "headed",
         keep_open_on_failure: bool = False,
-        manual_arkose_timeout: int = 300,
         max_session_attempts: int = MAX_SESSION_ATTEMPTS,
-        prefer_vision: bool = True,
-        vision_providers: list[Any] | None = None,
     ):
         self.headless = bool(headless)
         self.proxy = proxy
@@ -433,42 +443,13 @@ class GithubBrowserRegister:
         self.log = log_fn
         self.executor_type = str(executor_type or ("headless" if headless else "headed"))
         self.keep_open_on_failure = bool(keep_open_on_failure)
-        self.manual_arkose_timeout = max(int(manual_arkose_timeout or 300), 1)
         self.max_session_attempts = max(int(max_session_attempts or 1), 1)
-        self.prefer_vision = bool(prefer_vision)
-        self._vision_providers = list(vision_providers or [])
-        self.manual_strategy = ManualArkoseStrategy(timeout_seconds=self.manual_arkose_timeout)
-        self.arkose_strategy = self.manual_strategy
-
-    def _resolve_arkose_strategy(self):
-        providers = list(self._vision_providers)
-        if self.prefer_vision and not providers:
-            try:
-                from core.base_vision import list_enabled_vision_providers
-
-                providers = list_enabled_vision_providers()
-            except Exception as exc:
-                self.log(f"加载视觉模型 Provider 失败: {exc}")
-                providers = []
-        self._vision_providers = providers
-
-        if providers:
-            self.log(f"使用视觉投票处理 Arkose，共 {len(providers)} 个 Provider")
-            return VisionVotingArkoseStrategy(vision_providers=providers)
-        if self.executor_type == "headless" or self.headless:
-            raise GithubCaptchaFailed(
-                "GitHub headless registration requires configured Vision providers",
-                code="github.captcha_failed",
-            )
-        self.log("使用人工方式处理 Arkose 验证")
-        return self.manual_strategy
 
     def run(self, email: str, password: str = "") -> dict:
         email = str(email or "").strip()
         if not email:
             raise ValueError("GitHub registration requires email")
         password = str(password or "").strip() or generate_github_password()
-        self.arkose_strategy = self._resolve_arkose_strategy()
 
         last_error: Exception | None = None
         for attempt in range(1, self.max_session_attempts + 1):
@@ -508,15 +489,10 @@ class GithubBrowserRegister:
             except Exception:
                 pass
 
-            signup = self._handle_signup_page(
+            username = self._handle_signup_page(
                 page,
                 email=email,
                 password=password,
-            )
-            username = str(signup.get("username") or "")
-            arkose_stats = self._handle_captcha(
-                page,
-                captcha_seen=bool(signup.get("captcha_seen")),
             )
             account_created = self._handle_otp_page(page)
             if not account_created:
@@ -541,7 +517,6 @@ class GithubBrowserRegister:
                 "cookies": cookies,
                 "cookie_names": cookie_names,
                 "browser_backend": "camoufox",
-                "arkose_stats": arkose_stats,
                 "account_overview": {
                     "username": username,
                     "remote_email": email,
@@ -562,7 +537,7 @@ class GithubBrowserRegister:
                 except Exception:
                     pass
 
-    def _handle_signup_page(self, page, *, email: str, password: str) -> dict[str, Any]:
+    def _handle_signup_page(self, page, *, email: str, password: str) -> str:
         """Open signup form, fill fields, trigger Create account."""
         self.log("正在打开 GitHub 注册页")
         page.goto(SIGNUP_URL, wait_until="domcontentloaded", timeout=60000)
@@ -607,7 +582,6 @@ class GithubBrowserRegister:
             fill_first_input(page, USERNAME_SELECTORS, username)
 
         self.log("准备点击 Create account 触发验证")
-        captcha_seen = False
         for click_index in range(1, MAX_CREATE_CLICKS + 1):
             if detect_otp_page(page):
                 break
@@ -615,70 +589,16 @@ class GithubBrowserRegister:
             if not clicked:
                 self.log(f"第 {click_index} 次点击 Create account 跳过（按钮不可用）")
             _safe_wait(page, 2000)
-            if detect_arkose_frame(page):
-                captcha_seen = True
-                break
             if detect_otp_page(page):
                 break
         else:
-            if not detect_otp_page(page) and not detect_arkose_frame(page):
-                raise GithubCaptchaNotLoaded(
-                    "Arkose and OTP page did not appear after Create account clicks",
-                    code="github.captcha_not_loaded",
+            if not detect_otp_page(page):
+                raise GithubOtpTimeout(
+                    "OTP page did not appear after Create account clicks",
+                    code="github.otp_timeout",
                 )
 
-        return {
-            "username": username,
-            "captcha_seen": captcha_seen,
-        }
-
-    def _handle_captcha(self, page, *, captcha_seen: bool = False) -> dict[str, Any]:
-        """Solve Arkose challenge when present."""
-        
-        strategy_name = type(self.arkose_strategy).__name__
-        arkose_stats: dict[str, Any] = {
-            "mode": "vision" if "Vision" in strategy_name else "manual",
-            "strategy": strategy_name,
-            "seen": bool(captcha_seen),
-            "vision_providers": [
-                str(getattr(provider, "provider_key", provider.__class__.__name__))
-                for provider in getattr(self, "_vision_providers", []) or []
-            ],
-        }
-        if not captcha_seen:
-            self.log("未检测到 Arkose 验证，继续后续流程")
-            return arkose_stats
-
-        self.log(f"开始处理 Arkose 验证（模式: {arkose_stats['mode']}）")
-        result = self.arkose_strategy.solve(
-            page,
-            log_fn=self.log,
-            executor_type=self.executor_type,
-        )
-        arkose_stats["status"] = result.status
-        arkose_stats["message"] = result.message
-        arkose_stats["variant"] = result.variant
-        arkose_stats["rounds"] = result.rounds
-        arkose_stats["selected_answer"] = result.selected_answer
-        if result.artifacts:
-            arkose_stats["artifacts"] = result.artifacts
-
-        if result.status == "solved":
-            return arkose_stats
-        if result.status == "retry_session":
-            raise GithubCaptchaVariantSkipped(
-                result.message or "Arkose variant skipped",
-                code=result.error_code or "github.captcha_variant_skipped",
-            )
-        if result.status == "timeout":
-            raise GithubCaptchaTimeout(
-                result.message or "Arkose timeout",
-                code=result.error_code or "github.captcha_timeout",
-            )
-        raise GithubCaptchaFailed(
-            result.message or "Arkose failed",
-            code=result.error_code or "github.captcha_failed",
-        )
+        return username
 
     def _handle_otp_page(self, page) -> bool:
         """Read launch code from mailbox and submit OTP form."""

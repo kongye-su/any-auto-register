@@ -82,7 +82,6 @@ class GithubPlatform(BasePlatform):
             "cookies": cookies_json,
             "cookie_names": [str(name) for name in cookie_names],
             "browser_backend": str(result.get("browser_backend") or "camoufox"),
-            "arkose_stats": dict(result.get("arkose_stats") or {}),
             "account_overview": dict(result.get("account_overview") or {}),
         }
         return RegistrationResult(
@@ -98,15 +97,6 @@ class GithubPlatform(BasePlatform):
         executor = str(ctx.executor_type or "").strip().lower()
         if executor not in {"headed", "headless"}:
             raise RuntimeError("GitHub registration only supports headed/headless browser")
-        if executor == "headless":
-            from core.base_vision import list_enabled_vision_providers
-
-            providers = list_enabled_vision_providers(ctx.extra or {})
-            if not providers:
-                raise RuntimeError(
-                    "GitHub headless registration requires at least one configured Vision provider"
-                )
-            ctx.log(f"GitHub vision providers ready: {len(providers)}")
         mail_provider = str((ctx.extra or {}).get("mail_provider") or "").strip().lower()
         if mail_provider and mail_provider not in {"outlook_email_api", "local_ms_pool"}:
             ctx.log(
@@ -127,8 +117,6 @@ class GithubPlatform(BasePlatform):
                 log_fn=ctx.log,
                 executor_type=ctx.executor_type,
                 keep_open_on_failure=bool((ctx.extra or {}).get("keep_browser_on_failure")),
-                manual_arkose_timeout=int((ctx.extra or {}).get("github_manual_arkose_timeout", 300) or 300),
-                prefer_vision=bool((ctx.extra or {}).get("github_prefer_vision", True)),
                 max_session_attempts=int((ctx.extra or {}).get("github_max_sessions", 8) or 8),
             ),
             browser_register_runner=lambda worker, ctx, artifacts: worker.run(

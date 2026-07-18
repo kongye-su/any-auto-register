@@ -10,8 +10,8 @@ from core.base_platform import Account, RegisterConfig
 from core.registry import get, load_all, list_platforms
 from platforms.github import account_status as github_status
 from platforms.github.account_status import GithubAccountStatusClient, extract_session_cookie, has_key_session_cookie
-from platforms.github.arkose.manual import ManualArkoseStrategy, detect_arkose_frame, detect_otp_page
 from platforms.github.browser_register import (
+    detect_otp_page,
     blur_active_field,
     click_create_account,
     collect_cookies,
@@ -23,7 +23,7 @@ from platforms.github.browser_register import (
     detect_post_signup_login_page,
     submit_otp,
 )
-from platforms.github.errors import GithubCaptchaTimeout, TemporaryUpstreamError
+from platforms.github.errors import TemporaryUpstreamError
 from platforms.github.plugin import GithubPlatform, generate_github_password, generate_github_username
 
 
@@ -197,7 +197,6 @@ def test_github_adapter_otp_and_result_mapping():
             "cookies": [{"name": "user_session", "value": "sess-1", "domain": ".github.com", "path": "/"}],
             "cookie_names": ["user_session"],
             "browser_backend": "camoufox",
-            "arkose_stats": {"mode": "manual"},
             "account_overview": {"username": "swiftotter1234"},
         },
     )
@@ -321,22 +320,6 @@ def test_blur_active_field_clicks_body():
     assert body.actions
 
 
-def test_manual_arkose_requires_headed_and_detects_otp():
-    strategy = ManualArkoseStrategy(timeout_seconds=1)
-    page = SimpleNamespace(frames=[], query_selector=lambda selector: None, locator=lambda selector: SimpleNamespace(inner_text=lambda timeout=0: "Enter the code"), content=lambda: "Enter the code")
-    # no arkose frames, otp text present
-    result = strategy.solve(page, log_fn=lambda m: None, executor_type="headed")
-    assert result.status == "solved"
-
-    with pytest.raises(Exception):
-        strategy.solve(page, log_fn=lambda m: None, executor_type="headless")
-
-
-def test_detect_arkose_frame_from_frame_url():
-    page = SimpleNamespace(frames=[SimpleNamespace(url="https://octocaptcha.com/challenge", name="")], query_selector=lambda selector: None)
-    assert detect_arkose_frame(page) is True
-    page = SimpleNamespace(frames=[], query_selector=lambda selector: None)
-    assert detect_arkose_frame(page) is False
 
 
 def test_has_key_session_cookie_and_extract():
@@ -436,7 +419,8 @@ def test_submit_otp_skips_enter_when_account_created_notice_shown():
     try:
         logs = []
         assert submit_otp(page, "123456", logs.append) is True
-        assert any("account created successfully" in msg.lower() for msg in logs)
+        assert page.url == "https://github.com/session"
+        assert page.body_text.lower().find("account was created successfully") >= 0
         assert not any(action[0] == "press" and action[1] == "Enter" for action in boxes[-1].actions)
     finally:
         br.human_type = old_type
@@ -469,66 +453,5 @@ def test_collect_otp_inputs_returns_visible_boxes():
 
 
 
-def test_headless_requires_vision_providers():
-    platform = GithubPlatform(config=RegisterConfig(executor_type="headless"))
-    adapter = platform.build_browser_registration_adapter()
-    ctx = SimpleNamespace(executor_type="headless", extra={}, log=lambda m: None)
-    # no vision providers configured in test env
-    from core.base_vision import list_enabled_vision_providers
-    # preflight should fail when no providers
-    import platforms.github.plugin as plugin_mod
-
-    def empty_providers(extra=None):
-        return []
-
-    original = None
-    try:
-        import core.base_vision as bv
-        original = bv.list_enabled_vision_providers
-        bv.list_enabled_vision_providers = empty_providers
-        with pytest.raises(RuntimeError, match="Vision provider"):
-            adapter.preflight(ctx)
-    finally:
-        if original is not None:
-            import core.base_vision as bv
-            bv.list_enabled_vision_providers = original
 
 
-def test_browser_register_uses_vision_strategy_when_providers_present():
-    from platforms.github.browser_register import GithubBrowserRegister
-    from platforms.github.arkose.vision_voting import VisionVotingArkoseStrategy
-
-    class DummyProvider:
-        provider_key = "v1"
-        priority = 1
-        timeout = 5
-
-        def answer_images(self, **kwargs):
-            return {"answer": 1, "raw": "ANSWER=1", "error": ""}
-
-    worker = GithubBrowserRegister(
-        headless=True,
-        executor_type="headless",
-        prefer_vision=True,
-        vision_providers=[DummyProvider()],
-        log_fn=lambda m: None,
-    )
-    strategy = worker._resolve_arkose_strategy()
-    assert isinstance(strategy, VisionVotingArkoseStrategy)
-
-
-def test_browser_register_headless_without_vision_fails():
-    from platforms.github.browser_register import GithubBrowserRegister
-    from platforms.github.errors import GithubCaptchaFailed
-
-    worker = GithubBrowserRegister(
-        headless=True,
-        executor_type="headless",
-        prefer_vision=True,
-        vision_providers=[],
-        log_fn=lambda m: None,
-    )
-    # force no auto-load
-    worker.prefer_vision = False
-    with pytest.raises(GithubCaptchaFailed):
-        worker._resolve_arkose_strategy()
