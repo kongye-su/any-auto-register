@@ -827,6 +827,37 @@ def _execute_register_task(payload: dict[str, Any], logger: TaskLogger) -> None:
     success = 0
     errors: list[str] = []
 
+    from application.registration_followups import (
+        GrokProtocolFollowupCollector,
+        enqueue_grok_protocol_oauth,
+    )
+
+    protocol_followups = GrokProtocolFollowupCollector()
+    protocol_followup_enqueued = False
+
+    def _enqueue_protocol_followup() -> None:
+        nonlocal protocol_followup_enqueued
+        if protocol_followup_enqueued:
+            return
+        protocol_followup_enqueued = True
+        account_ids, use_proxy = protocol_followups.snapshot()
+        if not account_ids:
+            return
+        result = enqueue_grok_protocol_oauth(
+            account_ids,
+            concurrency=min(concurrency, 4),
+            use_proxy=use_proxy,
+        )
+        if result.get("error"):
+            logger.log(
+                f"Grok protocol accounts saved, but OAuth follow-up creation failed: {result['error']}",
+                level="warning",
+            )
+        elif result.get("created"):
+            logger.log(
+                f"Grok protocol OAuth follow-up queued: {result.get('queued', 0)} account(s)"
+            )
+
     # Pre-create a shared mailbox instance for the entire task to avoid
     # concurrent initialization issues (e.g. MoeMail auto-registering
     # multiple provider accounts simultaneously).
@@ -860,7 +891,14 @@ def _execute_register_task(payload: dict[str, Any], logger: TaskLogger) -> None:
             if resolved_proxy:
                 logger.log(f"使用代理: {resolved_proxy}")
             account = platform.register(email=email, password=password)
-            save_account(account)
+            saved_account = save_account(account)
+            protocol_followups.record(
+                platform_name=platform_name,
+                payload=payload,
+                account=account,
+                account_id=int(saved_account.id or 0),
+                resolved_proxy=resolved_proxy,
+            )
             _mark_outlook_mailbox_event(shared_mailbox, account, "registration_success", logger)
             _auto_followup_windsurf_payment(
                 platform_name=platform_name,
@@ -950,9 +988,12 @@ def _execute_register_task(payload: dict[str, Any], logger: TaskLogger) -> None:
                 if logger.is_cancel_requested() and not futures:
                     break
     except Exception as exc:
+        _enqueue_protocol_followup()
         logger.log(f"致命错误: {exc}", level="error")
         logger.finish(TASK_STATUS_FAILED, error=str(exc))
         return
+
+    _enqueue_protocol_followup()
 
     if herosms_enabled:
         logger.set_result_data({

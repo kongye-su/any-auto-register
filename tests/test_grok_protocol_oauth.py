@@ -571,11 +571,35 @@ def test_success_logs_do_not_contain_credentials(monkeypatch):
 
 
 def test_mailbox_worker_success_logs_do_not_contain_sso_credentials():
+    from contextlib import nullcontext
+
+    from platforms.grok.protocol_signup.models import (
+        ProtocolEvent,
+        ProtocolRegistrationResult,
+    )
+
     sso = "secret-sso-cookie-value-that-must-never-appear-in-logs"
     messages = []
-    worker = object.__new__(GrokProtocolMailboxWorker)
-    worker.client = FakeMailboxClient((("sso", sso), ("sso-rw", "write-token")))
-    worker.log = messages.append
+
+    class FakeRegistrationClient:
+        def register(self, **kwargs):
+            kwargs["progress"](ProtocolEvent(stage="extract_sso", message="SSO recovered"))
+            return ProtocolRegistrationResult(
+                email=kwargs["email"],
+                password=kwargs["password"],
+                given_name="Given",
+                family_name="Family",
+                sso=sso,
+                sso_rw="write-token",
+                metadata={"registration_mode": "protocol"},
+            )
+
+    worker = GrokProtocolMailboxWorker(
+        captcha_solver=object(),
+        log_fn=messages.append,
+        client=FakeRegistrationClient(),
+        admission_controller=types.SimpleNamespace(slot=nullcontext),
+    )
 
     result = worker.run(
         email="person@example.com",
