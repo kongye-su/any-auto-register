@@ -229,16 +229,48 @@ def test_get_account_not_found(client):
     assert resp.status_code == 404
 
 
-def test_delete_account(client):
-    create_resp = _create_account(client)
-    account_id = create_resp.json()["id"]
-    del_resp = client.delete(f"/api/accounts/{account_id}")
-    assert del_resp.status_code == 200
-    assert del_resp.json()["ok"] is True
-    # Verify it's gone
-    get_resp = client.get(f"/api/accounts/{account_id}")
-    assert get_resp.status_code == 404
 
+def test_delete_accounts_by_ids(client):
+    first = _create_account(client, email="delete-a@example.com").json()
+    second = _create_account(client, email="delete-b@example.com").json()
+    third = _create_account(client, platform="cursor", email="keep@example.com").json()
+
+    resp = client.post(
+        "/api/accounts/delete",
+        json={"platform": "chatgpt", "ids": [first["id"], second["id"], 999999]},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ok"] is True
+    assert data["deleted"] == 2
+    assert data["requested"] == 3
+    assert client.get(f"/api/accounts/{first['id']}").status_code == 404
+    assert client.get(f"/api/accounts/{second['id']}").status_code == 404
+    assert client.get(f"/api/accounts/{third['id']}").status_code == 200
+
+
+def test_delete_accounts_platform_all_when_ids_empty(client):
+    first = _create_account(client, email="all-a@example.com").json()
+    second = _create_account(client, email="all-b@example.com").json()
+    other = _create_account(client, platform="cursor", email="other@example.com").json()
+
+    resp = client.post(
+        "/api/accounts/delete",
+        json={"platform": "chatgpt", "ids": []},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ok"] is True
+    assert data["deleted"] == 2
+    assert data["requested"] == 2
+    assert client.get(f"/api/accounts/{first['id']}").status_code == 404
+    assert client.get(f"/api/accounts/{second['id']}").status_code == 404
+    assert client.get(f"/api/accounts/{other['id']}").status_code == 200
+
+
+def test_delete_accounts_requires_platform(client):
+    resp = client.post("/api/accounts/delete", json={"platform": "", "ids": [1]})
+    assert resp.status_code == 400
 
 def test_update_account(client):
     create_resp = _create_account(client)

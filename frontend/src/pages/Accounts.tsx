@@ -1158,7 +1158,7 @@ function ActionMenu({
                 onClick={() => {
                   setOpen(false)
                   if (confirm(`确认删除 ${acc.email}？`)) {
-                    apiFetch(`/accounts/${acc.id}`, { method: 'DELETE' }).then(onDelete)
+                    apiFetch('/accounts/delete', { method: 'POST', body: JSON.stringify({ platform: acc.platform, ids: [acc.id] }) }).then(onDelete)
                   }
                 }}
                 className="w-full px-3 py-2 text-left text-xs text-[#f0b0b0] transition-colors hover:bg-[rgba(239,68,68,0.08)] hover:text-[#ffd5d5]"
@@ -1172,7 +1172,7 @@ function ActionMenu({
       )}
       {actions.length === 0 && (
         <button
-          onClick={() => { if (confirm(`确认删除 ${acc.email}？`)) apiFetch(`/accounts/${acc.id}`, { method: 'DELETE' }).then(onDelete) }}
+          onClick={() => { if (confirm(`确认删除 ${acc.email}？`)) apiFetch('/accounts/delete', { method: 'POST', body: JSON.stringify({ platform: acc.platform, ids: [acc.id] }) }).then(onDelete) }}
           className="table-action-btn table-action-btn-danger"
         >
           删除
@@ -1758,33 +1758,19 @@ export default function Accounts() {
     const targetCount = ids.length > 0 ? ids.length : total
     const confirmText = ids.length > 0
       ? `确认删除选中的 ${targetCount} 个账号？此操作不可撤销。`
-      : `确认删除全部 ${targetCount} 个账号？此操作不可撤销。`
+      : `确认删除 ${platformLabel} 平台全部账号？此操作不可撤销。`
     if (!confirm(confirmText)) return
 
     setBulkDeleting(true)
     try {
-      let deleteIds = ids
-      if (deleteIds.length === 0) {
-        const params = buildAccountListParams({
-          platform: tab,
-          page: 1,
-          pageSize: Math.max(total, 1),
-          email: debouncedSearch,
-          lifecycleStatus: lifecycleStatusFilter,
-          validityStatus: validityStatusFilter,
-          plan: planFilter,
-        })
-        const data = await apiFetch(`/accounts?${params}`)
-        deleteIds = (Array.isArray(data?.items) ? data.items : [])
-          .map((item: any) => Number(item?.id))
-          .filter((id: number) => Number.isFinite(id) && id > 0)
-      }
-      if (deleteIds.length === 0) return
-      await Promise.allSettled(
-        deleteIds.map(id => apiFetch(`/accounts/${id}`, { method: 'DELETE' }))
-      )
+      await apiFetch('/accounts/delete', {
+        method: 'POST',
+        body: JSON.stringify({ platform: tab, ids }),
+      })
       setSelectedIds(new Set())
       load()
+    } catch (error: any) {
+      window.alert(error?.message || '删除失败')
     } finally {
       setBulkDeleting(false)
     }

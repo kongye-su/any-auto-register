@@ -8,6 +8,7 @@ import re
 from core.datetime_utils import serialize_datetime
 from domain.accounts import (
     AccountCreateCommand,
+    AccountDeleteCommand,
     AccountImportLine,
     AccountQuery,
     AccountRecord,
@@ -62,8 +63,27 @@ class AccountsService:
         item = self.repository.update(account_id, command)
         return self._serialize_detail(item) if item else None
 
-    def delete_account(self, account_id: int) -> dict:
-        return {"ok": self.repository.delete(account_id)}
+    def delete_accounts(self, command: AccountDeleteCommand) -> dict:
+        platform = str(command.platform or "").strip()
+        if not platform:
+            raise ValueError("platform is required")
+        requested_ids = []
+        seen: set[int] = set()
+        for value in command.ids or []:
+            try:
+                account_id = int(value)
+            except (TypeError, ValueError):
+                continue
+            if account_id <= 0 or account_id in seen:
+                continue
+            seen.add(account_id)
+            requested_ids.append(account_id)
+        deleted = self.repository.delete(platform, requested_ids)
+        return {
+            "ok": True,
+            "deleted": deleted,
+            "requested": len(requested_ids) if requested_ids else deleted,
+        }
 
     def import_accounts(self, platform: str, lines: list[str]) -> dict:
         parsed: list[AccountImportLine] = []

@@ -296,15 +296,28 @@ class AccountsRepository:
             session.commit()
             return self._load_records(session, [model])[0]
 
-    def delete(self, account_id: int) -> bool:
+    def delete(self, platform: str, account_ids: list[int]) -> int:
+        platform = str(platform or "").strip()
+        if not platform:
+            return 0
+        requested_ids = [int(account_id) for account_id in account_ids if int(account_id) > 0]
         with Session(engine) as session:
-            model = session.get(AccountModel, account_id)
-            if not model:
-                return False
-            purge_account_graph(session, account_id)
-            session.delete(model)
+            if not requested_ids:
+                statement = select(AccountModel).where(AccountModel.platform == platform)
+            else:
+                statement = select(AccountModel).where(
+                    AccountModel.platform == platform,
+                    AccountModel.id.in_(requested_ids),
+                )
+            models = session.exec(statement).all()
+            deleted = 0
+            for model in models:
+                account_id = model.id
+                purge_account_graph(session, account_id)
+                session.delete(model)
+                deleted += 1
             session.commit()
-            return True
+            return deleted
 
     def import_lines(self, platform: str, lines: list[AccountImportLine]) -> int:
         created = 0
