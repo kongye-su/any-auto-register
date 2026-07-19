@@ -34,6 +34,10 @@ class AccountQuery:
     validity_status: str = ""
     plan: str = ""
     email: str = ""
+    created_after: str = ""
+    created_before: str = ""
+    sort_by: str = "created_at"
+    sort_order: str = "desc"
     page: int = 1
     page_size: int = 20
 

@@ -175,6 +175,92 @@ def test_list_accounts_respects_page_size_for_large_platform(client):
     assert {item["platform"] for item in second_data["items"]} == {"grok"}
 
 
+
+
+
+
+def test_list_accounts_supports_created_time_range_filter(client):
+    from datetime import datetime, timedelta, timezone
+    from sqlmodel import Session, select
+
+    from core.db import AccountModel, engine
+
+    older = _create_account(client, platform="grok", email="older@example.com", password="pass-1")
+    newer = _create_account(client, platform="grok", email="newer@example.com", password="pass-2")
+
+    with Session(engine) as session:
+        older_model = session.exec(select(AccountModel).where(AccountModel.id == older.json()["id"])).one()
+        newer_model = session.exec(select(AccountModel).where(AccountModel.id == newer.json()["id"])).one()
+        older_model.created_at = datetime(2026, 7, 18, 1, 0, 0, tzinfo=timezone.utc)
+        newer_model.created_at = datetime(2026, 7, 18, 10, 30, 15, tzinfo=timezone.utc)
+        session.add(older_model)
+        session.add(newer_model)
+        session.commit()
+
+    after = "2026-07-18T08:00:00+00:00"
+    before = "2026-07-18T12:00:00+00:00"
+    resp = client.get(
+        "/api/accounts",
+        params={
+            "platform": "grok",
+            "created_after": after,
+            "created_before": before,
+            "sort_by": "created_at",
+            "sort_order": "asc",
+        },
+    )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total"] == 1
+    assert [item["email"] for item in data["items"]] == ["newer@example.com"]
+
+
+def test_list_accounts_supports_email_and_created_at_sort(client):
+    first = _create_account(client, platform="grok", email="b-sort@example.com", password="pass-b")
+    second = _create_account(client, platform="grok", email="a-sort@example.com", password="pass-a")
+    third = _create_account(client, platform="grok", email="c-sort@example.com", password="pass-c")
+
+    email_asc = client.get(
+        "/api/accounts",
+        params={"platform": "grok", "sort_by": "email", "sort_order": "asc"},
+    )
+    email_desc = client.get(
+        "/api/accounts",
+        params={"platform": "grok", "sort_by": "email", "sort_order": "desc"},
+    )
+    created_asc = client.get(
+        "/api/accounts",
+        params={"platform": "grok", "sort_by": "created_at", "sort_order": "asc"},
+    )
+    created_desc = client.get(
+        "/api/accounts",
+        params={"platform": "grok", "sort_by": "created_at", "sort_order": "desc"},
+    )
+
+    assert email_asc.status_code == 200
+    assert [item["email"] for item in email_asc.json()["items"]] == [
+        "a-sort@example.com",
+        "b-sort@example.com",
+        "c-sort@example.com",
+    ]
+    assert [item["email"] for item in email_desc.json()["items"]] == [
+        "c-sort@example.com",
+        "b-sort@example.com",
+        "a-sort@example.com",
+    ]
+    assert [item["id"] for item in created_asc.json()["items"]] == [
+        first.json()["id"],
+        second.json()["id"],
+        third.json()["id"],
+    ]
+    assert [item["id"] for item in created_desc.json()["items"]] == [
+        third.json()["id"],
+        second.json()["id"],
+        first.json()["id"],
+    ]
+
+
 def test_accounts_repository_loads_only_requested_page_models(client, monkeypatch):
     for index in range(105):
         _create_account(

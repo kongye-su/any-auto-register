@@ -114,6 +114,10 @@ def list_accounts(
     validity_status: str = "",
     plan: str = "",
     email: str = "",
+    created_after: str = "",
+    created_before: str = "",
+    sort_by: str = "created_at",
+    sort_order: str = "desc",
     page: int = 1,
     page_size: int = 30,
 ):
@@ -123,6 +127,10 @@ def list_accounts(
         validity_status=validity_status,
         plan=plan,
         email=email,
+        created_after=created_after,
+        created_before=created_before,
+        sort_by=sort_by,
+        sort_order=sort_order,
         page=page,
         page_size=page_size,
     ))

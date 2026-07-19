@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { apiFetch } from '@/lib/utils'
-import { ACCOUNT_PAGE_SIZE, ACCOUNT_PAGE_SIZE_OPTIONS, clampAccountPage, getAccountPageCount } from '@/lib/account-list'
+import { ACCOUNT_PAGE_SIZE_OPTIONS, clampAccountPage, getAccountPageCount, readAccountPageSize, writeAccountPageSize } from '@/lib/account-list'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -21,7 +21,7 @@ export default function Proxies() {
   const [region, setRegion] = useState('')
   const [checking, setChecking] = useState(false)
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState<number>(ACCOUNT_PAGE_SIZE)
+  const [pageSize, setPageSize] = useState<number>(() => readAccountPageSize())
   const [pageInput, setPageInput] = useState('1')
 
   const load = () => apiFetch('/proxies').then((items: ProxyItem[]) => {
@@ -232,7 +232,8 @@ export default function Proxies() {
                   aria-label="每页代理数"
                   value={pageSize}
                   onChange={event => {
-                    setPageSize(Number(event.target.value))
+                    const nextPageSize = writeAccountPageSize(Number(event.target.value))
+                    setPageSize(nextPageSize)
                     setPage(1)
                   }}
                   className="h-7 max-w-full rounded-md border border-[var(--border)] bg-transparent px-2 text-xs text-[var(--text-secondary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"

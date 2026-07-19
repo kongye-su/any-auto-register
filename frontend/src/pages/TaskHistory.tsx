@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getPlatforms } from '@/lib/app-data'
-import { ACCOUNT_PAGE_SIZE, ACCOUNT_PAGE_SIZE_OPTIONS, clampAccountPage, getAccountPageCount } from '@/lib/account-list'
+import { ACCOUNT_PAGE_SIZE_OPTIONS, clampAccountPage, getAccountPageCount, readAccountPageSize, writeAccountPageSize } from '@/lib/account-list'
 import { apiFetch } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -94,7 +94,7 @@ export default function TaskHistory() {
   const [tasks, setTasks] = useState<any[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState<number>(ACCOUNT_PAGE_SIZE)
+  const [pageSize, setPageSize] = useState<number>(() => readAccountPageSize())
   const [pageInput, setPageInput] = useState('1')
   const [platform, setPlatform] = useState('')
   const [status, setStatus] = useState('')
@@ -506,7 +506,8 @@ export default function TaskHistory() {
                 aria-label="每页任务数"
                 value={pageSize}
                 onChange={event => {
-                  setPageSize(Number(event.target.value))
+                  const nextPageSize = writeAccountPageSize(Number(event.target.value))
+                  setPageSize(nextPageSize)
                   setPage(1)
                 }}
                 className="h-7 max-w-full rounded-md border border-[var(--border)] bg-transparent px-2 text-xs text-[var(--text-secondary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
