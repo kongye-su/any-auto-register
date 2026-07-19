@@ -207,6 +207,7 @@ return String(cfInput.value || '').trim().length;
 
 def _reuse_turnstile_token(page, log_fn: Callable[[str], None] = print) -> bool:
     token = _read_turnstile_token(page)
+    _safe_wait(page, 1000)
     if len(token) < 80:
         _click_turnstile_in_iframe(page, log_fn)
         deadline = time.time() + 12
