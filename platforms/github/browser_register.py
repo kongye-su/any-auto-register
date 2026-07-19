@@ -20,10 +20,11 @@ from platforms.github.errors import (
 from platforms.github.plugin import generate_github_password, generate_github_username
 
 SIGNUP_URL = "https://github.com/signup"
+LOGIN_URL = "https://github.com/login"
 HOME_URL = "https://github.com/"
 SETTINGS_URL = "https://github.com/settings/profile"
 MAX_CREATE_CLICKS = 4
-MAX_SESSION_ATTEMPTS = 8
+MAX_SESSION_ATTEMPTS = 3
 
 EMAIL_SELECTORS = [
     "input#email",
@@ -49,6 +50,17 @@ OTP_SELECTORS = [
     'input[name="launch_code[]"]',
     'input[id^="launch-code"]',
     'input[type="number"]',
+]
+
+LOGIN_FIELD_SELECTORS = [
+    "input#login_field"
+]
+LOGIN_PASSWORD_SELECTORS = [
+    "input#password"
+]
+SIGN_IN_BUTTON_SELECTORS = [
+    "input.js-sign-in-button",
+    ".js-sign-in-button"
 ]
 
 
@@ -321,6 +333,85 @@ def _confirm_session_via_cookies(page, log_fn: Callable[[str], None]) -> tuple[l
     return cookies, session_cookie
 
 
+def _click_sign_in_button(page) -> bool:
+    """Click the sign-in submit button (an <input>) on the login form."""
+    for selector in SIGN_IN_BUTTON_SELECTORS:
+        try:
+            locator = page.locator(selector)
+            count = int(locator.count() or 0)
+        except Exception:
+            continue
+        for index in range(count):
+            button = locator.nth(index)
+            try:
+                if button.is_visible() and button.is_enabled():
+                    button.click(timeout=3000)
+                    return True
+            except Exception:
+                continue
+    return False
+
+
+def login_and_collect_cookies(
+    page,
+    *,
+    email: str,
+    password: str,
+    log_fn: Callable[[str], None],
+) -> tuple[list[dict[str, Any]], str, list[str]]:
+    """Sign in with the freshly-created account and capture github.com cookies.
+
+    Opens the login page, fills #login_field with the email and #password with
+    the password, clicks the .js-sign-in-button submit input, then returns all
+    github.com cookies.
+    """
+    log_fn("正在打开 GitHub 登录页")
+    try:
+        page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=60000)
+    except Exception as exc:
+        raise GithubNetworkError(f"Failed to open {LOGIN_URL}: {exc}", code="github.network_error") from exc
+    _safe_wait(page, 1200)
+
+    ready = False
+    for _ in range(30):
+        login_locator, _ = _first_visible_selector(page, LOGIN_FIELD_SELECTORS)
+        password_locator, _ = _first_visible_selector(page, LOGIN_PASSWORD_SELECTORS)
+        if login_locator and password_locator:
+            ready = True
+            break
+        _safe_wait(page, 500)
+    if not ready:
+        raise GithubNetworkError("GitHub login form not ready", code="github.network_error")
+
+    log_fn("填写 GitHub 登录表单")
+    fill_first_input(page, LOGIN_FIELD_SELECTORS, email)
+    fill_first_input(page, LOGIN_PASSWORD_SELECTORS, password)
+
+    if not _click_sign_in_button(page):
+        raise GithubNetworkError("GitHub sign-in button not found", code="github.network_error")
+
+    # Wait for the login POST to settle and the session cookie to appear.
+    cookies: list[dict[str, Any]] = []
+    for _ in range(30):
+        _safe_wait(page, 500)
+        cookies = collect_cookies(page)
+        if has_key_session_cookie(cookies) and _cookie_is_logged_in_url(getattr(page, "url", "")):
+            break
+
+    # For now, keep whatever github.com cookies we have regardless of a strict
+    # session check — just log when the login cookie is not present.
+    cookies = collect_cookies(page)
+    if not has_key_session_cookie(cookies):
+        log_fn("登录后未检测到关键会话 Cookie，仍保存当前全部 Cookie")
+    elif not _cookie_is_logged_in_url(getattr(page, "url", "")):
+        log_fn("登录后仍停留在登录页，仍保存当前全部 Cookie")
+
+    session_cookie = extract_session_cookie(cookies)
+    cookie_names = [item["name"] for item in cookies if item.get("name")]
+    log_fn(f"GitHub 登录完成，已捕获 {len(cookies)} 个 Cookie")
+    return cookies, session_cookie, cookie_names
+
+
 def collect_otp_inputs(page, selectors: list[str] | None = None) -> tuple[list[Any], str]:
     """Collect visible OTP inputs in DOM order using selector candidates.
 
@@ -503,12 +594,15 @@ class GithubBrowserRegister:
                     code="github.session_missing",
                 )
 
-            # Cookie login confirmation intentionally skipped for now:
-            # _confirm_session_via_cookies(page, self.log)
-            cookies: list[dict[str, Any]] = []
-            session_cookie = ""
-            cookie_names: list[str] = []
-            self.log("注册完成：账号已创建，登录 Cookie 稍后再补")
+            # Sign in with the freshly-created account and capture cookies.
+            cookies, session_cookie, cookie_names = login_and_collect_cookies(
+                page,
+                email=email,
+                password=password,
+                log_fn=self.log,
+            )
+            logged_in = has_key_session_cookie(cookies)
+            self.log("注册完成：账号已创建并登录" if logged_in else "注册完成：账号已创建，但未确认登录态")
             return {
                 "email": email,
                 "password": password,
@@ -522,7 +616,7 @@ class GithubBrowserRegister:
                     "remote_email": email,
                     "lifecycle_status": "registered",
                     "plan": "unknown",
-                    "auth_state": "account_created_pending_login",
+                    "auth_state": "logged_in" if logged_in else "account_created_pending_login",
                 },
             }
         except Exception:
