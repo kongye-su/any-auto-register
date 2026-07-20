@@ -1836,12 +1836,8 @@ export default function Accounts() {
     setPageInput(String(page))
   }, [page])
 
-  useEffect(() => {
-    setSelectedIds(prev => {
-      const visible = new Set(accounts.map(acc => acc.id))
-      return new Set([...prev].filter(id => visible.has(id)))
-    })
-  }, [accounts])
+  // Keep checkbox selection across pagination within the same platform session.
+  // Selection is cleared on platform/filter changes above, and is memory-only (refresh resets).
 
   const pageIds = accounts.map(acc => acc.id)
   const allSelectedOnPage = pageIds.length > 0 && pageIds.every(id => selectedIds.has(id))
@@ -2266,7 +2262,15 @@ export default function Accounts() {
                     <ActionMenu
                       acc={acc}
                       onDetail={() => openAccountDetail(acc.id)}
-                      onDelete={() => load()}
+                      onDelete={() => {
+                        setSelectedIds(prev => {
+                          if (!prev.has(acc.id)) return prev
+                          const next = new Set(prev)
+                          next.delete(acc.id)
+                          return next
+                        })
+                        load()
+                      }}
                       onResult={(title, payload) => setActionResult({ title, payload })}
                       onChanged={() => load()}
                     />
