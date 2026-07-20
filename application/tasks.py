@@ -288,17 +288,34 @@ def list_tasks(*, platform: str = "", status: str = "", page: int = 1, page_size
     return {"total": total, "page": page, "items": [serialize_task(item) for item in items]}
 
 
-def list_task_events(task_id: str, *, since: int = 0, limit: int = 200) -> list[dict[str, Any]]:
-    limit = min(max(limit, 1), 500)
+def list_task_events(
+    task_id: str,
+    *,
+    since: int = 0,
+    before: int | None = None,
+    limit: int = 200,
+) -> list[dict[str, Any]]:
+    """List task events.
+
+    - Forward mode (default): id > since, ascending.
+    - Backward mode (before is not None): id < before (and id > since if since > 0),
+      fetch newest-first then return ascending. Use before=0 or a large value for the latest page.
+    """
+    limit = min(max(int(limit or 0), 1), 500)
+    since = max(int(since or 0), 0)
     with Session(engine) as session:
-        q = (
-            select(TaskEventModel)
-            .where(TaskEventModel.task_id == task_id)
-            .where(TaskEventModel.id > since)
-            .order_by(TaskEventModel.id)
-            .limit(limit)
-        )
-        items = session.exec(q).all()
+        q = select(TaskEventModel).where(TaskEventModel.task_id == task_id)
+        if before is not None:
+            before_id = max(int(before or 0), 0)
+            if before_id > 0:
+                q = q.where(TaskEventModel.id < before_id)
+            if since > 0:
+                q = q.where(TaskEventModel.id > since)
+            items = list(session.exec(q.order_by(TaskEventModel.id.desc()).limit(limit)).all())
+            items.reverse()
+        else:
+            q = q.where(TaskEventModel.id > since).order_by(TaskEventModel.id).limit(limit)
+            items = list(session.exec(q).all())
     return [serialize_event(item) for item in items]
 
 

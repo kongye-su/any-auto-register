@@ -22,8 +22,8 @@ def get_task(task_id: str):
 
 
 @router.get("/{task_id}/events")
-def list_task_events(task_id: str, since: int = 0, limit: int = 200):
+def list_task_events(task_id: str, since: int = 0, before: int | None = None, limit: int = 200):
     task = service.get_task(task_id)
     if not task:
         raise HTTPException(404, "任务不存在")
-    return service.list_events(task_id, since=since, limit=limit)
+    return service.list_events(task_id, since=since, before=before, limit=limit)

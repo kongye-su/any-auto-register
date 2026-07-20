@@ -22,8 +22,15 @@ class TasksQueryService:
             "items": [self._serialize(item) for item in items],
         }
 
-    def list_events(self, task_id: str, *, since: int = 0, limit: int = 200) -> dict:
-        items = self.repository.list_events(task_id, since=since, limit=limit)
+    def list_events(
+        self,
+        task_id: str,
+        *,
+        since: int = 0,
+        before: int | None = None,
+        limit: int = 200,
+    ) -> dict:
+        items = self.repository.list_events(task_id, since=since, before=before, limit=limit)
         return {
             "items": [
                 {
@@ -37,7 +44,8 @@ class TasksQueryService:
                     "created_at": serialize_datetime(item.created_at),
                 }
                 for item in items
-            ]
+            ],
+            "has_more": len(items) >= max(int(limit or 0), 1),
         }
 
     @staticmethod

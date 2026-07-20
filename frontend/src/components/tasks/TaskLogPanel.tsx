@@ -1,7 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as SelectPrimitive from '@radix-ui/react-select'
 
 import { API_BASE, apiFetch } from '@/lib/utils'
+import {
+  TASK_LOG_PAGE_SIZE,
+  buildTaskEventsPath,
+  isNearBottom,
+  mergeTaskLogEvents,
+  shouldLoadOlderLogs,
+} from '@/lib/task-log-events'
 import { formatTaskProgressLabel, getTaskStatusText, isTerminalTaskStatus } from '@/lib/tasks'
 import { Check, ChevronDown } from 'lucide-react'
 
@@ -58,6 +65,18 @@ function lineTone(level: string) {
   return 'border-[var(--border)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
 }
 
+function toEntry(payload: any, fallbackId: number): TaskLogEntry | null {
+  const eventId = Number(payload?.id || 0)
+  const line = String(payload?.line || payload?.message || '').trim()
+  if (!line) return null
+  return {
+    id: eventId > 0 ? eventId : fallbackId,
+    line,
+    level: normalizeLevel(payload?.level),
+    message: payload?.message,
+  }
+}
+
 export function TaskLogPanel({
   taskId,
   onDone,
@@ -71,14 +90,23 @@ export function TaskLogPanel({
   const [task, setTask] = useState<any | null>(null)
   const [doneStatus, setDoneStatus] = useState<string | null>(null)
   const [levelFilter, setLevelFilter] = useState<TaskLogLevel>(defaultLevel)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const [hasOlder, setHasOlder] = useState(false)
+  const [initialLoading, setInitialLoading] = useState(true)
+
   const bottomRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const seenEventIdsRef = useRef<Set<number>>(new Set())
-  const cursorRef = useRef(0)
+  const oldestIdRef = useRef<number | null>(null)
+  const newestIdRef = useRef(0)
   const doneRef = useRef(false)
   const onDoneRef = useRef(onDone)
   const sseHealthyRef = useRef(false)
   const eventSourceRef = useRef<EventSource | null>(null)
   const entrySeqRef = useRef(0)
+  const stickToBottomRef = useRef(true)
+  const loadingOlderRef = useRef(false)
+  const hasOlderRef = useRef(false)
 
   useEffect(() => {
     onDoneRef.current = onDone
@@ -89,19 +117,47 @@ export function TaskLogPanel({
   }, [defaultLevel, taskId])
 
   useEffect(() => {
+    hasOlderRef.current = hasOlder
+  }, [hasOlder])
+
+  useEffect(() => {
+    loadingOlderRef.current = loadingOlder
+  }, [loadingOlder])
+
+  const rememberEntries = useCallback((items: TaskLogEntry[]) => {
+    for (const item of items) {
+      if (item.id > 0) seenEventIdsRef.current.add(item.id)
+    }
+    if (items.length === 0) return
+    const ids = items.map(item => item.id).filter(id => id > 0)
+    if (ids.length === 0) return
+    const minId = Math.min(...ids)
+    const maxId = Math.max(...ids)
+    oldestIdRef.current = oldestIdRef.current == null ? minId : Math.min(oldestIdRef.current, minId)
+    newestIdRef.current = Math.max(newestIdRef.current, maxId)
+  }, [])
+
+  useEffect(() => {
     if (!taskId) return
 
     let cancelled = false
     let pollTimer: number | null = null
 
     seenEventIdsRef.current = new Set()
-    cursorRef.current = 0
+    oldestIdRef.current = null
+    newestIdRef.current = 0
     doneRef.current = false
     sseHealthyRef.current = false
     entrySeqRef.current = 0
+    stickToBottomRef.current = true
+    loadingOlderRef.current = false
+    hasOlderRef.current = false
     setEntries([])
     setTask(null)
     setDoneStatus(null)
+    setLoadingOlder(false)
+    setHasOlder(false)
+    setInitialLoading(true)
 
     const markDone = (status: string) => {
       if (doneRef.current) return
@@ -117,26 +173,24 @@ export function TaskLogPanel({
       onDoneRef.current?.(status)
     }
 
-    const pushEvent = (payload: any) => {
+    const pushLiveEvent = (payload: any) => {
       if (cancelled) return
 
       const eventId = Number(payload?.id || 0)
       const seenBefore = eventId > 0 && seenEventIdsRef.current.has(eventId)
       if (eventId > 0 && !seenBefore) {
         seenEventIdsRef.current.add(eventId)
-        cursorRef.current = Math.max(cursorRef.current, eventId)
+        newestIdRef.current = Math.max(newestIdRef.current, eventId)
+        if (oldestIdRef.current == null) oldestIdRef.current = eventId
       }
 
       const line = String(payload?.line || payload?.message || '').trim()
       if (line && !seenBefore) {
         entrySeqRef.current += 1
-        const entry: TaskLogEntry = {
-          id: eventId || entrySeqRef.current,
-          line,
-          level: normalizeLevel(payload?.level),
-          message: payload?.message,
+        const entry = toEntry(payload, entrySeqRef.current)
+        if (entry) {
+          setEntries(prev => mergeTaskLogEvents(prev, [entry]))
         }
-        setEntries(prev => [...prev, entry])
       }
 
       if (payload?.done) {
@@ -144,25 +198,32 @@ export function TaskLogPanel({
       }
     }
 
-    const loadHistory = async () => {
-      // Page through all historical events first so completed tasks render fully.
-      let since = 0
-      // Hard stop prevents runaway loops on a bad backend.
-      for (let page = 0; page < 100; page += 1) {
-        const data = await apiFetch(`/tasks/${taskId}/events?since=${since}&limit=500`)
-        const items = Array.isArray(data.items) ? data.items : []
-        if (items.length === 0) break
-        for (const item of items) pushEvent(item)
-        const lastId = Number(items[items.length - 1]?.id || since)
-        if (lastId <= since) break
-        since = lastId
-        if (items.length < 500) break
+    const loadInitialPage = async () => {
+      // Latest page first (before=0 means no upper bound, newest-first then reverse to asc).
+      const data = await apiFetch(
+        buildTaskEventsPath({
+          taskId,
+          before: 0,
+          limit: TASK_LOG_PAGE_SIZE,
+        }),
+      )
+      const items = Array.isArray(data.items) ? data.items : []
+      const mapped: TaskLogEntry[] = []
+      for (const item of items) {
+        entrySeqRef.current += 1
+        const entry = toEntry(item, entrySeqRef.current)
+        if (entry) mapped.push(entry)
       }
+      if (cancelled) return
+      rememberEntries(mapped)
+      setEntries(mapped)
+      setHasOlder(Boolean(data.has_more) || mapped.length >= TASK_LOG_PAGE_SIZE)
+      hasOlderRef.current = Boolean(data.has_more) || mapped.length >= TASK_LOG_PAGE_SIZE
     }
 
     const startStream = () => {
       if (cancelled || doneRef.current) return
-      const es = new EventSource(`${API_BASE}/tasks/${taskId}/logs/stream?since=${cursorRef.current}`)
+      const es = new EventSource(`${API_BASE}/tasks/${taskId}/logs/stream?since=${newestIdRef.current}`)
       eventSourceRef.current = es
       es.onopen = () => {
         sseHealthyRef.current = true
@@ -170,13 +231,12 @@ export function TaskLogPanel({
       es.onmessage = (e) => {
         sseHealthyRef.current = true
         try {
-          pushEvent(JSON.parse(e.data))
+          pushLiveEvent(JSON.parse(e.data))
         } catch {
           // ignore malformed chunks
         }
       }
       es.onerror = () => {
-        // Stream end is normal for finished tasks; fall back to REST polling only while running.
         sseHealthyRef.current = false
         es.close()
         if (eventSourceRef.current === es) eventSourceRef.current = null
@@ -188,21 +248,32 @@ export function TaskLogPanel({
         const latest = await apiFetch(`/tasks/${taskId}`)
         if (cancelled) return
         setTask(latest)
-        await loadHistory()
+        await loadInitialPage()
         if (cancelled) return
+        setInitialLoading(false)
+
+        // Keep the viewport pinned to the newest logs after the first page.
+        requestAnimationFrame(() => {
+          bottomRef.current?.scrollIntoView({ behavior: 'auto' })
+        })
 
         if (isTerminalTaskStatus(latest.status)) {
           markDone(latest.status)
           return
         }
 
-        // Live tasks: stream new events, with REST polling as fallback.
         startStream()
         pollTimer = window.setInterval(async () => {
           if (cancelled || doneRef.current || sseHealthyRef.current) return
           try {
-            const data = await apiFetch(`/tasks/${taskId}/events?since=${cursorRef.current}&limit=500`)
-            for (const item of data.items || []) pushEvent(item)
+            const data = await apiFetch(
+              buildTaskEventsPath({
+                taskId,
+                since: newestIdRef.current,
+                limit: TASK_LOG_PAGE_SIZE,
+              }),
+            )
+            for (const item of data.items || []) pushLiveEvent(item)
             const latestTask = await apiFetch(`/tasks/${taskId}`)
             if (cancelled) return
             setTask(latestTask)
@@ -212,7 +283,7 @@ export function TaskLogPanel({
           }
         }, 1000)
       } catch {
-        // If bootstrap fails, still try stream so running tasks can recover.
+        if (!cancelled) setInitialLoading(false)
         if (!cancelled && !doneRef.current) startStream()
       }
     }
@@ -226,7 +297,82 @@ export function TaskLogPanel({
       eventSourceRef.current = null
       if (pollTimer !== null) window.clearInterval(pollTimer)
     }
-  }, [taskId])
+  }, [taskId, rememberEntries])
+
+  const loadOlder = useCallback(async () => {
+    if (!taskId || loadingOlderRef.current || !hasOlderRef.current) return
+    const before = oldestIdRef.current
+    if (before == null || before <= 0) {
+      setHasOlder(false)
+      hasOlderRef.current = false
+      return
+    }
+
+    loadingOlderRef.current = true
+    setLoadingOlder(true)
+    const scroller = scrollRef.current
+    const previousHeight = scroller?.scrollHeight || 0
+    const previousTop = scroller?.scrollTop || 0
+
+    try {
+      const data = await apiFetch(
+        buildTaskEventsPath({
+          taskId,
+          before,
+          limit: TASK_LOG_PAGE_SIZE,
+        }),
+      )
+      const items = Array.isArray(data.items) ? data.items : []
+      const mapped: TaskLogEntry[] = []
+      for (const item of items) {
+        const eventId = Number(item?.id || 0)
+        if (eventId > 0 && seenEventIdsRef.current.has(eventId)) continue
+        entrySeqRef.current += 1
+        const entry = toEntry(item, entrySeqRef.current)
+        if (entry) mapped.push(entry)
+      }
+
+      if (mapped.length > 0) {
+        rememberEntries(mapped)
+        setEntries(prev => mergeTaskLogEvents(prev, mapped))
+        requestAnimationFrame(() => {
+          const el = scrollRef.current
+          if (!el) return
+          el.scrollTop = previousTop + (el.scrollHeight - previousHeight)
+        })
+      }
+
+      const more = mapped.length >= TASK_LOG_PAGE_SIZE || Boolean(data.has_more)
+      // If API returned a short page, there is no older history left.
+      const hasMore = items.length >= TASK_LOG_PAGE_SIZE && more
+      setHasOlder(hasMore)
+      hasOlderRef.current = hasMore
+    } catch {
+      // keep current window; user can retry by scrolling to top again
+    } finally {
+      loadingOlderRef.current = false
+      setLoadingOlder(false)
+    }
+  }, [rememberEntries, taskId])
+
+  const onScroll = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    stickToBottomRef.current = isNearBottom({
+      scrollTop: el.scrollTop,
+      clientHeight: el.clientHeight,
+      scrollHeight: el.scrollHeight,
+    })
+    if (
+      shouldLoadOlderLogs({
+        scrollTop: el.scrollTop,
+        loadingOlder: loadingOlderRef.current,
+        hasOlder: hasOlderRef.current,
+      })
+    ) {
+      void loadOlder()
+    }
+  }, [loadOlder])
 
   const visibleEntries = useMemo(
     () => entries.filter(entry => shouldShowLevel(entry.level, levelFilter)),
@@ -234,6 +380,7 @@ export function TaskLogPanel({
   )
 
   useEffect(() => {
+    if (!stickToBottomRef.current) return
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [visibleEntries.length, levelFilter])
 
@@ -346,8 +493,23 @@ export function TaskLogPanel({
       </div>
 
       <div className="relative z-0 min-h-0 flex-1 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-input)]">
-        <div className="h-full overflow-y-auto p-4 font-mono text-xs">
-          {entries.length === 0 && (
+        <div
+          ref={scrollRef}
+          onScroll={onScroll}
+          className="h-full overflow-y-auto p-4 font-mono text-xs"
+        >
+          {loadingOlder && (
+            <div className="mb-2 text-center text-[11px] text-[var(--text-muted)]">加载更早日志...</div>
+          )}
+          {!loadingOlder && hasOlder && entries.length > 0 && (
+            <div className="mb-2 text-center text-[11px] text-[var(--text-muted)]">上滑加载更早日志</div>
+          )}
+          {initialLoading && entries.length === 0 && (
+            <div className="flex h-full min-h-[220px] items-center justify-center rounded-xl border border-dashed border-[var(--border)] text-[var(--text-muted)]">
+              加载任务日志...
+            </div>
+          )}
+          {!initialLoading && entries.length === 0 && (
             <div className="flex h-full min-h-[220px] items-center justify-center rounded-xl border border-dashed border-[var(--border)] text-[var(--text-muted)]">
               等待任务日志...
             </div>

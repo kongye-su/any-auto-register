@@ -1,0 +1,30 @@
+﻿from __future__ import annotations
+
+from application.tasks import append_task_event, create_task, list_task_events
+
+
+def test_list_task_events_supports_latest_page_and_before_cursor():
+    task = create_task(task_type="test", platform="test", payload={"n": 1}, progress_total=1)
+    task_id = task["task_id"]
+
+    # create_task already inserts a creation event; collect only the events we append here.
+    created_ids = []
+    for i in range(1, 8):
+        event = append_task_event(task_id, f"line-{i}", level="info")
+        created_ids.append(int(event["id"]))
+
+    latest = list_task_events(task_id, before=0, limit=3)
+    assert [item["id"] for item in latest] == created_ids[-3:]
+    assert [item["message"] for item in latest] == ["line-5", "line-6", "line-7"]
+
+    older = list_task_events(task_id, before=created_ids[-3], limit=3)
+    assert [item["id"] for item in older] == created_ids[-6:-3]
+    assert [item["message"] for item in older] == ["line-2", "line-3", "line-4"]
+
+    # Remaining history includes the create-task event plus line-1.
+    oldest = list_task_events(task_id, before=created_ids[-6], limit=5)
+    assert [item["message"] for item in oldest][-1] == "line-1"
+    assert len(oldest) >= 1
+
+    forward = list_task_events(task_id, since=created_ids[2], limit=10)
+    assert [item["id"] for item in forward] == created_ids[3:]
