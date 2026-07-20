@@ -1,11 +1,11 @@
-import { useEffect, useState, useRef, useCallback } from 'react'
+import { useEffect, useState, useRef, useCallback, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useParams } from 'react-router-dom'
 import { getConfig, getConfigOptions, getPlatforms } from '@/lib/app-data'
 import type { ConfigOptionsResponse } from '@/lib/config-options'
 import { getCaptchaStrategyLabel } from '@/lib/config-options'
 import { apiDownload, apiFetch, triggerBrowserDownload } from '@/lib/utils'
-import { ACCOUNT_PAGE_SIZE_OPTIONS, DEFAULT_ACCOUNT_SORT_FIELD, DEFAULT_ACCOUNT_SORT_ORDER, buildAccountDetailPath, buildAccountListParams, clampAccountPage, getAccountPageCount, isoToLocalDateTimeInputValue, nextAccountSortState, readAccountPageSize, resolveAccountTimeRange, writeAccountPageSize, type AccountSortField, type AccountSortOrder, type AccountTimePreset, type AccountTimeRangeValue } from '@/lib/account-list'
+import { ACCOUNT_PAGE_SIZE_OPTIONS, DEFAULT_ACCOUNT_SORT_FIELD, DEFAULT_ACCOUNT_SORT_ORDER, buildAccountDetailPath, buildAccountListParams, clampAccountPage, getAccountPageCount, getIdsInIndexRange, isoToLocalDateTimeInputValue, nextAccountSortState, readAccountPageSize, resolveAccountTimeRange, toggleIdInSelection, toggleIdsInSelection, writeAccountPageSize, type AccountSortField, type AccountSortOrder, type AccountTimePreset, type AccountTimeRangeValue } from '@/lib/account-list'
 import { buildExecutorOptions, buildRegistrationOptions, hasReusableOAuthBrowser, pickOAuthExecutor } from '@/lib/registration'
 import { GrokExportModal } from '@/components/accounts/GrokExportModal'
 import { GrokOAuthModal } from '@/components/accounts/GrokOAuthModal'
@@ -1747,6 +1747,9 @@ export default function Accounts() {
   const [showOAuth, setShowOAuth] = useState(false)
   const [platformsMap, setPlatformsMap] = useState<Record<string, any>>({})
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [dragSelect, setDragSelect] = useState<{ startIndex: number; endIndex: number } | null>(null)
+  const dragSelectRef = useRef<{ startIndex: number; endIndex: number } | null>(null)
+  const suppressClickRef = useRef(false)
   const [actionResult, setActionResult] = useState<{ title: string; payload: any } | null>(null)
   const [bulkDeleting, setBulkDeleting] = useState(false)
   const [detectingMode, setDetectingMode] = useState(false)
@@ -1861,12 +1864,7 @@ export default function Accounts() {
   const pageEnd = total === 0 || accounts.length === 0 ? 0 : Math.min(total, (page - 1) * pageSize + accounts.length)
 
   const toggleOne = (id: number) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+    setSelectedIds(prev => toggleIdInSelection(prev, id))
   }
 
   const togglePage = () => {
@@ -1877,6 +1875,57 @@ export default function Accounts() {
       return next
     })
   }
+
+  const updateDragSelect = (next: { startIndex: number; endIndex: number } | null) => {
+    dragSelectRef.current = next
+    setDragSelect(next)
+  }
+
+  const beginRowDragSelect = (index: number, event: ReactMouseEvent) => {
+    if (event.button !== 0) return
+    const target = event.target as HTMLElement | null
+    if (target?.closest('input, button, a, textarea, select, label')) return
+    event.preventDefault()
+    suppressClickRef.current = false
+    updateDragSelect({ startIndex: index, endIndex: index })
+  }
+
+  const moveRowDragSelect = (index: number) => {
+    const current = dragSelectRef.current
+    if (!current) return
+    if (current.endIndex === index) return
+    if (current.startIndex !== index) suppressClickRef.current = true
+    updateDragSelect({ startIndex: current.startIndex, endIndex: index })
+  }
+
+  const finishRowDragSelect = useCallback(() => {
+    const current = dragSelectRef.current
+    if (!current) return
+    if (current.startIndex !== current.endIndex) {
+      const ids = getIdsInIndexRange(pageIds, current.startIndex, current.endIndex)
+      setSelectedIds(prev => toggleIdsInSelection(prev, ids))
+      suppressClickRef.current = true
+    }
+    updateDragSelect(null)
+  }, [pageIds])
+
+  useEffect(() => {
+    const onWindowMouseUp = () => {
+      if (!dragSelectRef.current) return
+      finishRowDragSelect()
+    }
+    window.addEventListener('mouseup', onWindowMouseUp)
+    return () => window.removeEventListener('mouseup', onWindowMouseUp)
+  }, [finishRowDragSelect])
+
+  const previewSelectedIds = (() => {
+    if (!dragSelect) return selectedIds
+    const ids = getIdsInIndexRange(pageIds, dragSelect.startIndex, dragSelect.endIndex)
+    // Drag selects invert the range (selected becomes unselected and vice versa).
+    return toggleIdsInSelection(selectedIds, ids)
+  })()
+  const previewSelectedCount = previewSelectedIds.size
+  const allSelectedOnPagePreview = pageIds.length > 0 && pageIds.every(id => previewSelectedIds.has(id))
 
   const copy = (text: string) => {
     if (navigator.clipboard) { navigator.clipboard.writeText(text) }
@@ -2032,7 +2081,7 @@ export default function Accounts() {
               {visibleTrial > 0 && <span className="flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-500 ring-1 ring-inset ring-emerald-500/20">试用 {visibleTrial}</span>}
               {visibleSubscribed > 0 && <span className="flex items-center rounded-full bg-blue-500/10 px-2 py-0.5 font-medium text-blue-500 ring-1 ring-inset ring-blue-500/20">订阅 {visibleSubscribed}</span>}
               {visibleInvalid > 0 && <span className="flex items-center rounded-full bg-red-500/10 px-2 py-0.5 font-medium text-red-500 ring-1 ring-inset ring-red-500/20">失效 {visibleInvalid}</span>}
-              {selectedCount > 0 && <span className="flex items-center rounded-full bg-[var(--text-primary)]/10 px-2 py-0.5 font-medium text-[var(--text-primary)] ring-1 ring-inset ring-[var(--text-primary)]/20">已选 {selectedCount}</span>}
+              {previewSelectedCount > 0 && <span className="flex items-center rounded-full bg-[var(--text-primary)]/10 px-2 py-0.5 font-medium text-[var(--text-primary)] ring-1 ring-inset ring-[var(--text-primary)]/20">已选 {previewSelectedCount}</span>}
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -2172,7 +2221,7 @@ export default function Accounts() {
               <th className="w-10 px-3 py-2 text-left">
                 <input
                   type="checkbox"
-                  checked={allSelectedOnPage}
+                  checked={allSelectedOnPagePreview}
                   onChange={togglePage}
                   className="checkbox-accent rounded-[3px] border-[var(--border)] focus:ring-[var(--text-primary)] focus:ring-offset-0 bg-transparent text-[var(--text-primary)]"
                 />
@@ -2218,13 +2267,30 @@ export default function Accounts() {
                 </td>
               </tr>
             )}
-            {accounts.map(acc => (
-              <tr key={acc.id} className="group border-b border-[var(--border)]/30 hover:bg-[var(--text-primary)]/[0.02] transition-colors cursor-pointer"
-                  onClick={() => openAccountDetail(acc.id)}>
-                <td className="px-3 py-2.5" onClick={e => e.stopPropagation()}>
+            {accounts.map((acc, index) => (
+              <tr
+                key={acc.id}
+                className={`group border-b border-[var(--border)]/30 transition-colors cursor-pointer select-none ${
+                  previewSelectedIds.has(acc.id)
+                    ? 'bg-[var(--text-primary)]/[0.05]'
+                    : 'hover:bg-[var(--text-primary)]/[0.02]'
+                }`}
+                onMouseDown={event => beginRowDragSelect(index, event)}
+                onMouseEnter={() => moveRowDragSelect(index)}
+                onClick={event => {
+                  const target = event.target as HTMLElement | null
+                  if (target?.closest('input, button, a, textarea, select, label')) return
+                  if (suppressClickRef.current) {
+                    suppressClickRef.current = false
+                    return
+                  }
+                  toggleOne(acc.id)
+                }}
+              >
+                <td className="px-3 py-2.5" onClick={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}>
                   <input
                     type="checkbox"
-                    checked={selectedIds.has(acc.id)}
+                    checked={previewSelectedIds.has(acc.id)}
                     onChange={() => toggleOne(acc.id)}
                     className="checkbox-accent rounded-[3px] border-[var(--border)] focus:ring-[var(--text-primary)] focus:ring-offset-0 bg-transparent text-[var(--text-primary)] transition-all opacity-40 group-hover:opacity-100 data-[state=checked]:opacity-100"
                   />
@@ -2232,13 +2298,13 @@ export default function Accounts() {
                 <td className="px-3 py-2.5 font-mono text-sm text-[var(--text-primary)] align-top">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span className="truncate tracking-tight" title={acc.email}>{acc.email}</span>
-                    <button onClick={e => { e.stopPropagation(); copy(acc.email) }} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] opacity-0 group-hover:opacity-100 transition-opacity"><Copy className="h-3 w-3" /></button>
+                    <button onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); copy(acc.email) }} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] opacity-0 group-hover:opacity-100 transition-opacity"><Copy className="h-3 w-3" /></button>
                   </div>
                 </td>
                 <td className="px-3 py-2.5 font-mono text-[13px] text-[var(--text-muted)] align-top">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span className="truncate blur-[3px] transition-all cursor-default hover:blur-none select-none hover:select-auto hover:text-[var(--text-primary)]" title={acc.password}>{acc.password}</span>
-                    <button onClick={e => { e.stopPropagation(); copy(acc.password) }} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] opacity-0 group-hover:opacity-100 transition-opacity"><Copy className="h-3 w-3" /></button>
+                    <button onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); copy(acc.password) }} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] opacity-0 group-hover:opacity-100 transition-opacity"><Copy className="h-3 w-3" /></button>
                   </div>
                 </td>
                 <td className="px-3 py-2.5 align-top">
@@ -2257,7 +2323,7 @@ export default function Accounts() {
                     hour12: false 
                   }) : '-'}
                 </td>
-                <td className="px-3 py-2.5 align-top" onClick={e => e.stopPropagation()}>
+                <td className="px-3 py-2.5 align-top" onClick={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}>
                   <div className="flex items-center justify-end opacity-60 group-hover:opacity-100 transition-opacity">
                     <ActionMenu
                       acc={acc}

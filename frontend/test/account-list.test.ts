@@ -19,6 +19,11 @@ const {
   resolveAccountTimeRange,
   toLocalDateTimeInputValue,
   writeAccountPageSize,
+  getInclusiveIndexRange,
+  getIdsInIndexRange,
+  addIdsToSelection,
+  toggleIdInSelection,
+  toggleIdsInSelection,
 } = accountList
 
 test('account pages default to 30 rows and expose the supported sizes', () => {
@@ -151,3 +156,19 @@ test('account page size session helpers only accept supported sizes', () => {
   assert.equal(readAccountPageSize(storage), ACCOUNT_PAGE_SIZE)
 })
 
+test('drag range selection helpers pick inclusive ids and invert selection in range', () => {
+  assert.deepEqual(getInclusiveIndexRange(4, 1), [1, 4])
+  assert.deepEqual(getIdsInIndexRange([10, 20, 30, 40, 50], 1, 3), [20, 30, 40])
+  assert.deepEqual(getIdsInIndexRange([10, 20, 30], 2, 0), [10, 20, 30])
+  assert.deepEqual(getIdsInIndexRange([10, 20], 5, 8), [])
+
+  const merged = addIdsToSelection([1, 2], getIdsInIndexRange([1, 2, 3, 4], 1, 3))
+  assert.deepEqual([...merged].sort((a, b) => a - b), [1, 2, 3, 4])
+
+  // Drag range invert: previously selected ids become unselected, unselected become selected.
+  const inverted = toggleIdsInSelection([2, 9], getIdsInIndexRange([1, 2, 3, 4], 0, 2))
+  assert.deepEqual([...inverted].sort((a, b) => a - b), [1, 3, 9])
+
+  assert.deepEqual([...toggleIdInSelection([1, 2], 2)].sort((a, b) => a - b), [1])
+  assert.deepEqual([...toggleIdInSelection([1], 3)].sort((a, b) => a - b), [1, 3])
+})

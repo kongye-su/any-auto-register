@@ -233,3 +233,45 @@ export function buildAccountListParams(input: AccountListParamsInput) {
 export function buildAccountDetailPath(accountId: number) {
   return `/accounts/${positiveInteger(accountId, 0)}`
 }
+
+export function getInclusiveIndexRange(startIndex: number, endIndex: number): [number, number] {
+  const start = Number.isFinite(startIndex) ? Math.floor(startIndex) : 0
+  const end = Number.isFinite(endIndex) ? Math.floor(endIndex) : 0
+  return start <= end ? [start, end] : [end, start]
+}
+
+export function getIdsInIndexRange(ids: number[], startIndex: number, endIndex: number) {
+  const [from, to] = getInclusiveIndexRange(startIndex, endIndex)
+  if (ids.length === 0) return [] as number[]
+  const safeFrom = Math.max(0, from)
+  const safeTo = Math.min(ids.length - 1, to)
+  if (safeFrom > safeTo) return [] as number[]
+  return ids.slice(safeFrom, safeTo + 1)
+}
+
+export function addIdsToSelection(previous: Iterable<number>, ids: Iterable<number>) {
+  const next = new Set(previous)
+  for (const id of ids) {
+    if (Number.isFinite(id)) next.add(Number(id))
+  }
+  return next
+}
+
+export function toggleIdInSelection(previous: Iterable<number>, id: number) {
+  const next = new Set(previous)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  return next
+}
+
+export function toggleIdsInSelection(previous: Iterable<number>, ids: Iterable<number>) {
+  const next = new Set(previous)
+  for (const raw of ids) {
+    if (!Number.isFinite(raw)) continue
+    const id = Number(raw)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+  }
+  return next
+}
+
