@@ -1,18 +1,13 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { getPlatforms } from '@/lib/app-data'
-import { ACCOUNT_PAGE_SIZE_OPTIONS, clampAccountPage, getAccountPageCount, readAccountPageSize, writeAccountPageSize } from '@/lib/account-list'
+import { ACCOUNT_PAGE_SIZE_OPTIONS, clampAccountPage, getAccountPageCount, getIdsInIndexRange, readAccountPageSize, toggleIdInSelection, toggleIdsInSelection, writeAccountPageSize } from '@/lib/account-list'
 import { apiFetch } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { formatTaskProgressLabel, getTaskStatusText, isActiveTaskStatus, TASK_STATUS_VARIANTS } from '@/lib/tasks'
 import { TaskLogPanel } from '@/components/tasks/TaskLogPanel'
-import { RefreshCw, Activity, ChevronLeft, ChevronRight, Square, X } from 'lucide-react'
-
-function shortId(id: string) {
-  if (!id) return '-'
-  return id.length > 12 ? '...' + id.slice(-8) : id
-}
+import { RefreshCw, Activity, ChevronLeft, ChevronRight, Square, Trash2, X } from 'lucide-react'
 
 function formatError(error: string | null | undefined): string {
   if (!error) return ''
@@ -101,8 +96,12 @@ export default function TaskHistory() {
   const [platforms, setPlatforms] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [dragSelect, setDragSelect] = useState<{ startIndex: number; endIndex: number } | null>(null)
+  const dragSelectRef = useRef<{ startIndex: number; endIndex: number } | null>(null)
+  const suppressClickRef = useRef(false)
   const [activeTask, setActiveTask] = useState<any | null>(null)
   const [cancelling, setCancelling] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const load = useCallback(async (
     selectedPlatform = platform,
@@ -149,13 +148,6 @@ export default function TaskHistory() {
     setPageInput(String(page))
   }, [page])
 
-  useEffect(() => {
-    setSelectedIds(prev => {
-      const visible = new Set(tasks.map(task => String(task.task_id)))
-      return new Set([...prev].filter(id => visible.has(id)))
-    })
-  }, [tasks])
-
   const pageIds = tasks.map(task => String(task.task_id))
   const allSelectedOnPage = pageIds.length > 0 && pageIds.every(id => selectedIds.has(id))
   const selectedCount = selectedIds.size
@@ -164,12 +156,7 @@ export default function TaskHistory() {
   const pageEnd = total === 0 || tasks.length === 0 ? 0 : Math.min(total, (page - 1) * pageSize + tasks.length)
 
   const toggleOne = (id: string) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+    setSelectedIds(prev => toggleIdInSelection(prev, id))
   }
 
   const togglePage = () => {
@@ -178,6 +165,129 @@ export default function TaskHistory() {
       if (allSelectedOnPage) pageIds.forEach(id => next.delete(id))
       else pageIds.forEach(id => next.add(id))
       return next
+    })
+  }
+
+  const updateDragSelect = (next: { startIndex: number; endIndex: number } | null) => {
+    dragSelectRef.current = next
+    setDragSelect(next)
+  }
+
+  const beginRowDragSelect = (index: number, event: ReactMouseEvent) => {
+    if (event.button !== 0) return
+    const target = event.target as HTMLElement | null
+    if (target?.closest('input, button, a, textarea, select, label')) return
+    event.preventDefault()
+    suppressClickRef.current = false
+    updateDragSelect({ startIndex: index, endIndex: index })
+  }
+
+  const moveRowDragSelect = (index: number) => {
+    const current = dragSelectRef.current
+    if (!current) return
+    if (current.endIndex === index) return
+    if (current.startIndex !== index) suppressClickRef.current = true
+    updateDragSelect({ startIndex: current.startIndex, endIndex: index })
+  }
+
+  const finishRowDragSelect = useCallback(() => {
+    const current = dragSelectRef.current
+    if (!current) return
+    if (current.startIndex !== current.endIndex) {
+      const ids = getIdsInIndexRange(pageIds, current.startIndex, current.endIndex)
+      setSelectedIds(prev => toggleIdsInSelection(prev, ids))
+      suppressClickRef.current = true
+    }
+    updateDragSelect(null)
+  }, [pageIds])
+
+  useEffect(() => {
+    const onWindowMouseUp = () => {
+      if (!dragSelectRef.current) return
+      finishRowDragSelect()
+    }
+    window.addEventListener('mouseup', onWindowMouseUp)
+    return () => window.removeEventListener('mouseup', onWindowMouseUp)
+  }, [finishRowDragSelect])
+
+  const previewSelectedIds = (() => {
+    if (!dragSelect) return selectedIds
+    const ids = getIdsInIndexRange(pageIds, dragSelect.startIndex, dragSelect.endIndex)
+    return toggleIdsInSelection(selectedIds, ids)
+  })()
+  const previewSelectedCount = previewSelectedIds.size
+  const allSelectedOnPagePreview = pageIds.length > 0 && pageIds.every(id => previewSelectedIds.has(id))
+
+  const deleteTasksByIds = async (
+    ids: string[],
+    options?: { selectAll?: boolean; platform?: string; status?: string },
+  ) => {
+    if (deleting || loading) return false
+    const unique = [...new Set(ids.map(id => String(id || '').trim()).filter(Boolean))]
+    const selectAll = Boolean(options?.selectAll)
+    if (!selectAll && unique.length === 0) return false
+
+    setDeleting(true)
+    try {
+      await apiFetch('/tasks/delete', {
+        method: 'POST',
+        body: JSON.stringify({
+          ids: selectAll ? [] : unique,
+          platform: options?.platform || '',
+          status: options?.status || '',
+        }),
+      })
+      if (selectAll) {
+        setSelectedIds(new Set())
+        setActiveTask(null)
+      } else {
+        setSelectedIds(prev => {
+          const next = new Set(prev)
+          unique.forEach(id => next.delete(id))
+          return next
+        })
+        if (activeTask && unique.includes(String(activeTask.task_id))) {
+          setActiveTask(null)
+        }
+      }
+      await load()
+      return true
+    } catch (error: any) {
+      window.alert(error?.message || '删除任务失败')
+      return false
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const deleteOneTask = async (taskId: string) => {
+    if (!confirm(`确认删除该任务？\n${taskId}`)) return
+    await deleteTasksByIds([taskId])
+  }
+
+  const deleteSelectedOrAllTasks = async () => {
+    if (deleting || loading || cancelling) return
+
+    const selected = [...selectedIds]
+    if (selected.length > 0) {
+      if (!confirm(`确认删除选中的 ${selected.length} 个任务？此操作不可撤销。`)) return
+      await deleteTasksByIds(selected)
+      return
+    }
+
+    if (total === 0) {
+      window.alert('当前没有可删除的任务')
+      return
+    }
+
+    const scopeLabel = platform || status
+      ? `当前筛选下的全部 ${total} 个任务`
+      : `全部 ${total} 个任务`
+    if (!confirm(`确认删除${scopeLabel}？此操作不可撤销。`)) return
+    await deleteTasksByIds([], {
+      selectAll: true,
+      platform,
+      status,
     })
   }
 
@@ -277,9 +387,9 @@ export default function TaskHistory() {
                   进行中 {running}
                 </span>
               )}
-              {selectedCount > 0 && (
+              {previewSelectedCount > 0 && (
                 <span className="flex items-center rounded-full bg-[var(--text-primary)]/10 px-2 py-0.5 font-medium text-[var(--text-primary)] ring-1 ring-inset ring-[var(--text-primary)]/20">
-                  已选 {selectedCount}
+                  已选 {previewSelectedCount}
                 </span>
               )}
             </div>
@@ -335,7 +445,22 @@ export default function TaskHistory() {
             <Button
               size="sm"
               variant="ghost"
-              disabled={cancelling || loading}
+              disabled={deleting || cancelling || loading || total === 0}
+              className="h-8 px-2.5 text-red-500 hover:bg-red-500/10 hover:text-red-600"
+              onClick={() => { void deleteSelectedOrAllTasks() }}
+              title={selectedCount > 0 ? `删除选中的 ${selectedCount} 个任务` : '删除当前筛选下的全部任务'}
+            >
+              <Trash2 className={`mr-1.5 h-3.5 w-3.5 ${deleting ? 'animate-pulse' : ''}`} />
+              {deleting
+                ? '删除中...'
+                : selectedCount > 0
+                  ? `删除（${selectedCount}）`
+                  : '删除'}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={cancelling || loading || deleting}
               className="h-8 px-2.5 text-red-500 hover:bg-red-500/10 hover:text-red-600"
               onClick={() => { void cancelActiveTasks() }}
               title={selectedCount > 0 ? '停止所选任务中正在运行的任务' : '停止全部正在运行的任务'}
@@ -357,31 +482,31 @@ export default function TaskHistory() {
             <table className="table-fixed w-full min-w-[960px] text-sm">
               <colgroup>
                 <col className="w-10" />
-                <col className="w-[13%]" />
-                <col className="w-[13%]" />
-                <col className="w-[11%]" />
-                <col className="w-[11%]" />
-                <col className="w-[11%]" />
-                <col className="w-[15%]" />
+                <col className="w-[14%]" />
+                <col className="w-[12%]" />
+                <col className="w-[12%]" />
+                <col className="w-[12%]" />
+                <col className="w-[14%]" />
                 <col className="w-[18%]" />
+                <col className="w-[120px]" />
               </colgroup>
               <thead className="sticky top-0 z-10 bg-[var(--bg-pane)]">
                 <tr className="border-b border-[var(--border)] text-xs uppercase tracking-wider font-medium text-[var(--text-muted)]">
                   <th className="w-10 px-3 py-2 text-left">
                     <input
                       type="checkbox"
-                      checked={allSelectedOnPage}
+                      checked={allSelectedOnPagePreview}
                       onChange={togglePage}
                       className="checkbox-accent rounded-[3px] border-[var(--border)] focus:ring-[var(--text-primary)] focus:ring-offset-0 bg-transparent text-[var(--text-primary)]"
                     />
                   </th>
                   <th className="px-3 py-2 text-left">时间 (Time)</th>
-                  <th className="px-3 py-2 text-left">任务 ID</th>
                   <th className="px-3 py-2 text-left">平台</th>
                   <th className="px-3 py-2 text-left">状态</th>
                   <th className="px-3 py-2 text-left">进度</th>
                   <th className="px-3 py-2 text-left">成功 / 失败</th>
                   <th className="px-3 py-2 text-left">错误</th>
+                  <th className="px-3 py-2 text-right">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -400,22 +525,37 @@ export default function TaskHistory() {
                     </td>
                   </tr>
                 )}
-                {tasks.map((task) => {
+                {tasks.map((task, index) => {
                   const taskId = String(task.task_id)
                   const success = task.success || 0
                   const errorCount = task.error_count || 0
                   const progressTotal = success + errorCount
                   const errorText = formatError(task.error)
+                  const selected = previewSelectedIds.has(taskId)
                   return (
                     <tr
                       key={taskId}
-                      className="group border-b border-[var(--border)]/30 hover:bg-[var(--text-primary)]/[0.02] transition-colors cursor-pointer"
-                      onClick={() => setActiveTask(task)}
+                      className={`group border-b border-[var(--border)]/30 transition-colors cursor-pointer select-none ${
+                        selected
+                          ? 'bg-[var(--text-primary)]/[0.05]'
+                          : 'hover:bg-[var(--text-primary)]/[0.02]'
+                      }`}
+                      onMouseDown={event => beginRowDragSelect(index, event)}
+                      onMouseEnter={() => moveRowDragSelect(index)}
+                      onClick={event => {
+                        const target = event.target as HTMLElement | null
+                        if (target?.closest('input, button, a, textarea, select, label')) return
+                        if (suppressClickRef.current) {
+                          suppressClickRef.current = false
+                          return
+                        }
+                        toggleOne(taskId)
+                      }}
                     >
-                      <td className="px-3 py-2.5" onClick={e => e.stopPropagation()}>
+                      <td className="px-3 py-2.5" onClick={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}>
                         <input
                           type="checkbox"
-                          checked={selectedIds.has(taskId)}
+                          checked={selected}
                           onChange={() => toggleOne(taskId)}
                           className="checkbox-accent rounded-[3px] border-[var(--border)] focus:ring-[var(--text-primary)] focus:ring-offset-0 bg-transparent text-[var(--text-primary)] transition-all opacity-40 group-hover:opacity-100 data-[state=checked]:opacity-100"
                         />
@@ -430,14 +570,6 @@ export default function TaskHistory() {
                               hour12: false,
                             })
                           : '-'}
-                      </td>
-                      <td className="px-3 py-2.5 align-top">
-                        <span
-                          className="cursor-default font-mono text-xs text-[var(--text-muted)]"
-                          title={taskId}
-                        >
-                          {shortId(taskId)}
-                        </span>
                       </td>
                       <td className="px-3 py-2.5 align-top">
                         <Badge variant="secondary">{task.platform || '-'}</Badge>
@@ -490,6 +622,30 @@ export default function TaskHistory() {
                         ) : (
                           <span className="text-xs text-[var(--text-muted)]">-</span>
                         )}
+                      </td>
+                      <td
+                        className="px-3 py-2.5 align-top"
+                        onClick={e => e.stopPropagation()}
+                        onMouseDown={e => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-end gap-1.5 opacity-70 group-hover:opacity-100 transition-opacity">
+                          <button
+                            type="button"
+                            className="table-action-btn"
+                            onClick={() => setActiveTask(task)}
+                          >
+                            详情
+                          </button>
+                          <button
+                            type="button"
+                            className="table-action-btn text-red-500 hover:text-red-600"
+                            disabled={deleting || loading}
+                            onClick={() => { void deleteOneTask(taskId) }}
+                            title="删除任务"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   )

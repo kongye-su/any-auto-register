@@ -13,6 +13,7 @@ from application.tasks import (
     get_task,
     list_task_events,
     request_cancel,
+    delete_tasks as delete_tasks_records,
 )
 from services.task_runtime import task_runtime
 
@@ -28,6 +29,18 @@ class TaskCommandsService:
         if task:
             task_runtime.wake_up()
         return task
+
+    def delete_tasks(
+        self,
+        task_ids: list[str] | None = None,
+        *,
+        platform: str = "",
+        status: str = "",
+    ) -> dict:
+        result = delete_tasks_records(task_ids, platform=platform, status=status)
+        if result.get("deleted"):
+            task_runtime.wake_up()
+        return result
 
     async def stream_task_events(self, task_id: str, *, since: int = 0) -> AsyncIterator[str]:
         cursor = since

@@ -14,6 +14,12 @@ command_service = TaskCommandsService()
 query_service = TasksQueryService()
 
 
+class DeleteTasksRequest(BaseModel):
+    ids: list[str] = Field(default_factory=list)
+    platform: str = ""
+    status: str = ""
+
+
 class RegisterTaskRequest(BaseModel):
     platform: str
     email: Optional[str] = None
@@ -37,6 +43,17 @@ def cancel_task(task_id: str):
     if not task:
         raise HTTPException(404, "任务不存在")
     return task
+
+
+@router.post("/delete")
+def delete_tasks(body: DeleteTasksRequest):
+    # Empty ids means delete all tasks (optionally limited by platform/status filters).
+    ids = [str(item).strip() for item in (body.ids or []) if str(item or "").strip()]
+    return command_service.delete_tasks(
+        ids,
+        platform=str(body.platform or ""),
+        status=str(body.status or ""),
+    )
 
 
 @router.get("/{task_id}/logs/stream")

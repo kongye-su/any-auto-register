@@ -240,35 +240,31 @@ export function getInclusiveIndexRange(startIndex: number, endIndex: number): [n
   return start <= end ? [start, end] : [end, start]
 }
 
-export function getIdsInIndexRange(ids: number[], startIndex: number, endIndex: number) {
+export function getIdsInIndexRange<T>(ids: T[], startIndex: number, endIndex: number): T[] {
   const [from, to] = getInclusiveIndexRange(startIndex, endIndex)
-  if (ids.length === 0) return [] as number[]
+  if (ids.length === 0) return []
   const safeFrom = Math.max(0, from)
   const safeTo = Math.min(ids.length - 1, to)
-  if (safeFrom > safeTo) return [] as number[]
+  if (safeFrom > safeTo) return []
   return ids.slice(safeFrom, safeTo + 1)
 }
 
-export function addIdsToSelection(previous: Iterable<number>, ids: Iterable<number>) {
+export function addIdsToSelection<T>(previous: Iterable<T>, ids: Iterable<T>) {
   const next = new Set(previous)
-  for (const id of ids) {
-    if (Number.isFinite(id)) next.add(Number(id))
-  }
+  for (const id of ids) next.add(id)
   return next
 }
 
-export function toggleIdInSelection(previous: Iterable<number>, id: number) {
+export function toggleIdInSelection<T>(previous: Iterable<T>, id: T) {
   const next = new Set(previous)
   if (next.has(id)) next.delete(id)
   else next.add(id)
   return next
 }
 
-export function toggleIdsInSelection(previous: Iterable<number>, ids: Iterable<number>) {
+export function toggleIdsInSelection<T>(previous: Iterable<T>, ids: Iterable<T>) {
   const next = new Set(previous)
-  for (const raw of ids) {
-    if (!Number.isFinite(raw)) continue
-    const id = Number(raw)
+  for (const id of ids) {
     if (next.has(id)) next.delete(id)
     else next.add(id)
   }

@@ -356,6 +356,65 @@ def mark_incomplete_tasks_interrupted() -> None:
         )
 
 
+
+def delete_tasks(
+    task_ids: list[str] | None = None,
+    *,
+    platform: str = "",
+    status: str = "",
+) -> dict[str, Any]:
+    """Delete tasks by explicit IDs, or all matching filters when IDs are empty.
+
+    Empty ``task_ids`` means delete all tasks (optionally filtered by platform/status).
+    """
+    ids = [str(item).strip() for item in (task_ids or []) if str(item or "").strip()]
+    unique_ids = list(dict.fromkeys(ids))
+    deleted_ids: list[str] = []
+    platform = str(platform or "").strip()
+    status = str(status or "").strip()
+
+    with Session(engine) as session:
+        if unique_ids:
+            tasks = [
+                task
+                for task_id in unique_ids
+                if (task := session.get(TaskModel, task_id)) is not None
+            ]
+        else:
+            q = select(TaskModel)
+            if platform:
+                q = q.where(TaskModel.platform == platform)
+            if status:
+                q = q.where(TaskModel.status == status)
+            tasks = list(session.exec(q).all())
+
+        for task in tasks:
+            task_id = str(task.id)
+            if task.status in {
+                TASK_STATUS_PENDING,
+                TASK_STATUS_CLAIMED,
+                TASK_STATUS_RUNNING,
+                TASK_STATUS_CANCEL_REQUESTED,
+            }:
+                _request_cancel_mutation(task)
+                session.add(task)
+            for event in session.exec(
+                select(TaskEventModel).where(TaskEventModel.task_id == task_id)
+            ).all():
+                session.delete(event)
+            session.delete(task)
+            deleted_ids.append(task_id)
+        session.commit()
+
+    return {
+        "deleted": len(deleted_ids),
+        "ids": deleted_ids,
+        "select_all": not bool(unique_ids),
+        "platform": platform or None,
+        "status": status or None,
+    }
+
+
 def request_cancel(task_id: str) -> Optional[dict[str, Any]]:
     task = _mutate_task(
         task_id,
