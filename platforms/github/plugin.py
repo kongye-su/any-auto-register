@@ -81,7 +81,7 @@ class GithubPlatform(BasePlatform):
             "session_cookie": session_cookie,
             "cookies": cookies_json,
             "cookie_names": [str(name) for name in cookie_names],
-            "browser_backend": str(result.get("browser_backend") or "camoufox"),
+            "browser_backend": str(result.get("browser_backend") or "chromium"),
             "account_overview": dict(result.get("account_overview") or {}),
         }
         return RegistrationResult(

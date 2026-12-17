@@ -9,6 +9,10 @@ import time
 from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
+from playwright.sync_api import sync_playwright
+from core.chromium import Chromium
+from core.config_store import config_store
+
 from platforms.github.account_status import KEY_COOKIE_NAMES, extract_session_cookie, has_key_session_cookie
 from platforms.github.errors import (
     GithubEmailRejected,
@@ -560,8 +564,6 @@ class GithubBrowserRegister:
         raise last_error
     
     def _run_once(self, *, email: str, password: str) -> dict:
-        from camoufox.sync_api import Camoufox
-
         launch_options: dict[str, Any] = {
             "headless": bool(self.headless or self.executor_type == "headless"),
         }
@@ -569,67 +571,63 @@ class GithubBrowserRegister:
         if proxy:
             launch_options["proxy"] = proxy
 
-        browser = None
-        page = None
-        try:
-            browser = Camoufox(**launch_options)
-            browser_cm = browser.__enter__()
-            page = browser_cm.new_page()
+        with sync_playwright() as playwright:
+            chromium = Chromium(config_store.get_all())
+            context = chromium.launch_persistent_context(playwright, **launch_options)
+            page = None
             try:
-                page.set_extra_http_headers({"Accept-Language": "en-US,en;q=0.9"})
-            except Exception:
-                pass
-
-            username = self._handle_signup_page(
-                page,
-                email=email,
-                password=password,
-            )
-            account_created = self._handle_otp_page(page)
-            if not account_created:
-                # Keep cookie confirmer isolated for later; current flow only accepts
-                # the explicit account-created success notice.
-                raise GithubSessionMissing(
-                    "GitHub account-created success notice not detected after OTP",
-                    code="github.session_missing",
-                )
-
-            # Sign in with the freshly-created account and capture cookies.
-            cookies, session_cookie, cookie_names = login_and_collect_cookies(
-                page,
-                email=email,
-                password=password,
-                log_fn=self.log,
-            )
-            logged_in = has_key_session_cookie(cookies)
-            self.log("注册完成：账号已创建并登录" if logged_in else "注册完成：账号已创建，但未确认登录态")
-            return {
-                "email": email,
-                "password": password,
-                "username": username,
-                "session_cookie": session_cookie,
-                "cookies": cookies,
-                "cookie_names": cookie_names,
-                "browser_backend": "camoufox",
-                "account_overview": {
-                    "username": username,
-                    "remote_email": email,
-                    "lifecycle_status": "registered",
-                    "plan": "unknown",
-                    "auth_state": "logged_in" if logged_in else "account_created_pending_login",
-                },
-            }
-        except Exception:
-            if self.keep_open_on_failure and page is not None:
-                self.log("已开启 keep_browser_on_failure，失败后保留浏览器窗口便于排查")
-                _safe_wait(page, 30000)
-            raise
-        finally:
-            if browser is not None:
+                page = context.pages[0] if context.pages else context.new_page()
                 try:
-                    browser.__exit__(None, None, None)
+                    page.set_extra_http_headers({"Accept-Language": "en-US,en;q=0.9"})
                 except Exception:
                     pass
+
+                username = self._handle_signup_page(
+                    page,
+                    email=email,
+                    password=password,
+                )
+                account_created = self._handle_otp_page(page)
+                if not account_created:
+                    # Keep cookie confirmer isolated for later; current flow only accepts
+                    # the explicit account-created success notice.
+                    raise GithubSessionMissing(
+                        "GitHub account-created success notice not detected after OTP",
+                        code="github.session_missing",
+                    )
+
+                # Sign in with the freshly-created account and capture cookies.
+                cookies, session_cookie, cookie_names = login_and_collect_cookies(
+                    page,
+                    email=email,
+                    password=password,
+                    log_fn=self.log,
+                )
+                logged_in = has_key_session_cookie(cookies)
+                self.log("注册完成：账号已创建并登录" if logged_in else "注册完成：账号已创建，但未确认登录态")
+                return {
+                    "email": email,
+                    "password": password,
+                    "username": username,
+                    "session_cookie": session_cookie,
+                    "cookies": cookies,
+                    "cookie_names": cookie_names,
+                    "browser_backend": "chromium",
+                    "account_overview": {
+                        "username": username,
+                        "remote_email": email,
+                        "lifecycle_status": "registered",
+                        "plan": "unknown",
+                        "auth_state": "logged_in" if logged_in else "account_created_pending_login",
+                    },
+                }
+            except Exception:
+                if self.keep_open_on_failure and page is not None:
+                    self.log("已开启 keep_browser_on_failure，失败后保留浏览器窗口便于排查")
+                    _safe_wait(page, 30000)
+                raise
+            finally:
+                context.close()
 
     def _handle_signup_page(self, page, *, email: str, password: str) -> str:
         """Open signup form, fill fields, trigger Create account."""
