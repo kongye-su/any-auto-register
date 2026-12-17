@@ -176,6 +176,7 @@ function Sidebar({
               {[
                 { label: '通用', hash: 'general' },
                 { label: '注册策略', hash: 'register' },
+                { label: '浏览器', hash: 'browser' },
                 { label: '邮箱服务', hash: 'mailbox' },
                 { label: '验证服务', hash: 'captcha' },
                 { label: '接码服务', hash: 'sms' },

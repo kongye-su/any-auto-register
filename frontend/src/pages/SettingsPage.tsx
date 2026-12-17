@@ -9,6 +9,7 @@ import { Save, RefreshCw, CheckCircle, ExternalLink, Sparkles } from 'lucide-rea
 import Settings from '@/pages/Settings'
 import Proxies from '@/pages/Proxies'
 import AdvancedSettings from '@/components/settings/AdvancedSettings'
+import { Toggle } from '@/components/settings/ProviderCards'
 
 /* ------------------------------------------------------------------ */
 /*  Tab definitions                                                    */
@@ -212,6 +213,126 @@ function GeneralTab({
 /* ------------------------------------------------------------------ */
 /*  Setting row — label + control                                      */
 /* ------------------------------------------------------------------ */
+function BrowserTab() {
+  const [form, setForm] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [fingerprintError, setFingerprintError] = useState("")
+
+  useEffect(() => {
+    getConfig()
+      .then((config) => setForm({
+        ...config,
+        chromium_profile_mode: config.chromium_profile_mode || "new",
+        chromium_profile_number: config.chromium_profile_number || "0",
+        chromium_fingerprint: config.chromium_fingerprint || "1000",
+      }))
+      .catch(() => setForm({
+        chromium_profile_mode: "new",
+        chromium_profile_number: "0",
+        chromium_fingerprint: "1000",
+      }))
+  }, [])
+
+  const save = async () => {
+    const fingerprint = (form.chromium_fingerprint || "1000").trim()
+    if (!isFingerprintRandom && !/^[1-9]\d*$/.test(fingerprint)) {
+      setFingerprintError("请输入大于 0 的整数")
+      return
+    }
+    setFingerprintError("")
+    setSaving(true)
+    try {
+      await apiFetch("/config", { method: "PUT", body: JSON.stringify({ data: form }) })
+      invalidateConfigCache()
+      setSaved(true)
+      setTimeout(() => setSaved(false), 2000)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const isFingerprintRandom = (form.chromium_fingerprint_random || "true") === "true"
+
+  return (
+    <div className="space-y-8">
+      <SettingGroup title="Chromium 浏览器" desc="程序路径填写 Chromium 所在目录，支持直接输入 Windows 路径。">
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] divide-y divide-[var(--border)]/50">
+          <SettingRow label="Chromium 程序目录">
+            <input type="text" value={form.chromium_executable_path || ""}
+              onChange={(e) => setForm((f) => ({ ...f, chromium_executable_path: e.target.value }))}
+              placeholder="E:\Tools\Chromium" className="control-surface" />
+          </SettingRow>
+          <SettingRow label="Profile 根目录">
+            <input type="text" value={form.chromium_user_data_dir || ""}
+              onChange={(e) => setForm((f) => ({ ...f, chromium_user_data_dir: e.target.value }))}
+              placeholder="E:\Downloads\chromium-profile" className="control-surface" />
+          </SettingRow>
+          <SettingRow label="Profile 方式">
+            <select value={form.chromium_profile_mode || "new"}
+              onChange={(e) => setForm((f) => ({ ...f, chromium_profile_mode: e.target.value }))}
+              className="control-surface appearance-none">
+              <option value="new">新建 Profile</option>
+              <option value="existing">使用已有 Profile</option>
+            </select>
+          </SettingRow>
+          {form.chromium_profile_mode === "new" ? (
+            <SettingRow label="新 Profile 编号">
+              <input type="number" min={0} step={1} value={form.chromium_profile_number ?? "0"}
+                onChange={(e) => setForm((f) => ({ ...f, chromium_profile_number: e.target.value }))}
+                className="control-surface" />
+            </SettingRow>
+          ) : (
+            <SettingRow label="选择 Profile 编号">
+              <input type="number" min={1} step={1} value={form.chromium_profile_number || ""}
+                onChange={(e) => setForm((f) => ({ ...f, chromium_profile_number: e.target.value }))}
+                placeholder="填写已有的 profile-编号" className="control-surface" />
+            </SettingRow>
+          )}
+          <SettingRow label="Fingerprint 随机">
+            <Toggle checked={isFingerprintRandom} onChange={(checked) => {
+              setFingerprintError("")
+              setForm((f) => ({
+                ...f,
+                chromium_fingerprint_random: checked ? "true" : "false",
+                chromium_fingerprint: f.chromium_fingerprint || "1000",
+              }))
+            }} />
+          </SettingRow>
+          {!isFingerprintRandom && (
+            <SettingRow label="Fingerprint 数值">
+              <input type="number" min={1} step={1} value={form.chromium_fingerprint || "1000"}
+                onChange={(e) => { setFingerprintError(""); setForm((f) => ({ ...f, chromium_fingerprint: e.target.value })) }}
+                placeholder="正整数" className="control-surface" />
+            </SettingRow>
+          )}
+          <SettingRow label="Fingerprint 平台">
+            <select value={form.chromium_fingerprint_platform || "random"}
+              onChange={(e) => setForm((f) => ({ ...f, chromium_fingerprint_platform: e.target.value }))}
+              className="control-surface appearance-none">
+              <option value="random">随机</option>
+              <option value="windows">Windows</option>
+              <option value="linux">Linux</option>
+              <option value="macos">macOS</option>
+            </select>
+          </SettingRow>
+          <SettingRow label="启动参数">
+            <textarea value={form.chromium_args ?? "--disable-spoofing=canvas"}
+              onChange={(e) => setForm((f) => ({ ...f, chromium_args: e.target.value }))}
+              placeholder="--disable-spoofing=canvas" rows={3}
+              className="control-surface resize-y" />
+          </SettingRow>
+        </div>
+      {fingerprintError && <p className="px-1 text-sm text-red-500">请输入大于 0 的整数</p>}
+      </SettingGroup>
+      <Button onClick={save} disabled={saving} className="w-full">
+        <Save className="mr-2 h-4 w-4" />
+        {saved ? "已保存 ✓" : saving ? "保存中..." : "保存设置"}
+      </Button>
+    </div>
+  )
+}
+
 function SettingRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4 px-4 py-3.5">
@@ -374,6 +495,7 @@ export default function SettingsPage({
   // Page title mapping
   const titles: Record<string, string> = {
     general: '通用设置',
+    browser: '浏览器设置',
     register: '注册策略',
     mailbox: '邮箱服务',
     captcha: '验证服务',
@@ -391,6 +513,7 @@ export default function SettingsPage({
       </h1>
 
       {tab === 'general' && <GeneralTab theme={theme} setTheme={setTheme} />}
+      {tab === 'browser' && <BrowserTab />}
       {isConfigTab && <Settings embedded defaultTab={tab} />}
       {tab === 'proxies' && (
         <div className="min-h-0 flex-1 overflow-hidden">

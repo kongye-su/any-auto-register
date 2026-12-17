@@ -3,7 +3,10 @@ type ChoiceOption = {
   label: string
 }
 
-export function hasReusableOAuthBrowser(config: { chrome_user_data_dir?: string; chrome_cdp_url?: string }) {
+export function hasReusableOAuthBrowser(config: {
+  chrome_user_data_dir?: string
+  chrome_cdp_url?: string
+}) {
   return Boolean(config.chrome_user_data_dir?.trim() || config.chrome_cdp_url?.trim())
 }
 
