@@ -311,7 +311,6 @@ account_manager/
 │   ├── sms/
 │   └── proxy/
 ├── services/               # 后台服务(Solver 进程 / 任务执行器)
-├── customer_portal_api/    # C 端 / 管理端独立 API
 ├── electron/               # Electron 桌面端打包
 ├── tests/                  # 测试
 └── frontend/               # React 前端

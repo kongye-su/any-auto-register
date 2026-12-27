@@ -307,7 +307,6 @@ account_manager/
 ├── platforms/              # platform plugins
 ├── providers/              # provider plugins
 ├── services/               # dịch vụ nền (Solver / task runner)
-├── customer_portal_api/    # API người dùng + admin
 ├── electron/               # đóng gói Electron desktop
 ├── tests/                  # tests
 └── frontend/               # React frontend

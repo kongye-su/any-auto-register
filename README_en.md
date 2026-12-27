@@ -307,7 +307,6 @@ account_manager/
 ├── platforms/              # platform plugins
 ├── providers/              # provider plugins (mailbox / captcha / SMS / proxy)
 ├── services/               # background services (Solver process / task runner)
-├── customer_portal_api/    # consumer + admin APIs
 ├── electron/               # Electron desktop packaging
 ├── tests/                  # tests
 └── frontend/               # React frontend
