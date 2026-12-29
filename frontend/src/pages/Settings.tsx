@@ -4,6 +4,7 @@ import type { ChoiceOption, ConfigOptionsResponse, ProviderDriver, ProviderField
 import { getCaptchaStrategyLabel } from '@/lib/config-options'
 import { apiFetch } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { SearchableSelect } from '@/components/ui/searchable-select'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { Save, Eye, EyeOff, Mail, Shield, Cpu, Sliders, Plus, X, Orbit, Package2, MessageSquare } from 'lucide-react'
@@ -364,11 +365,55 @@ function Field({ field, form, setForm, showSecret, setShowSecret, selectOptions 
 
 function ProviderField({ field, value, onChange, showSecret, setShowSecret, secretKey, disabled = false }: any) {
   const { label, placeholder, secret, type, options } = field
+  const [asyncOptions, setAsyncOptions] = useState<Array<{ value: string; label: string }>>([])
+  const [asyncLoading, setAsyncLoading] = useState(false)
+
+  useEffect(() => {
+    if (type !== 'async-select' || !field.asyncUrl) return
+    let cancelled = false
+    setAsyncLoading(true)
+    apiFetch(field.asyncUrl)
+      .then((data: any) => {
+        const items = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.domains)
+            ? data.domains
+            : Array.isArray(data?.data)
+              ? data.data
+              : []
+        const next = items.map((item: any) => {
+          if (typeof item === 'object') {
+            const optionValue = String(item[field.asyncValueKey || 'value'] ?? item.name ?? item.id ?? '')
+            const optionLabel = String(item[field.asyncLabelKey || 'label'] ?? item.name ?? optionValue)
+            return { value: optionValue, label: optionLabel }
+          }
+          return { value: String(item), label: String(item) }
+        }).filter((item: { value: string }) => item.value)
+        if (!cancelled) setAsyncOptions(next)
+      })
+      .catch(() => { if (!cancelled) setAsyncOptions([]) })
+      .finally(() => { if (!cancelled) setAsyncLoading(false) })
+    return () => { cancelled = true }
+  }, [field.asyncUrl, field.asyncLabelKey, field.asyncValueKey, type])
+
   return (
     <div className="grid grid-cols-3 gap-4 items-center py-3 border-b border-white/5 last:border-0">
       <label className="text-sm text-[var(--text-secondary)] font-medium">{label}</label>
       <div className="col-span-2 relative">
-        {type === 'select' && options?.length ? (
+        {type === 'async-select' ? (
+          asyncLoading ? (
+            <div className="control-surface text-sm text-[var(--text-muted)]">加载域名中...</div>
+          ) : (
+            <SearchableSelect
+              value={value || ''}
+              onChange={onChange}
+              disabled={disabled}
+              options={asyncOptions}
+              ariaLabel={label}
+              placeholder={placeholder || '请选择域名...'}
+            />
+          )
+        ) : type === 'select' && options?.length ? (
           <select
             value={value || options[0]?.value || ''}
             onChange={e => onChange(e.target.value)}

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from sqlmodel import Session, select
 
-from core.db import ProviderSettingModel, engine
+from core.db import ProviderDefinitionModel, ProviderSettingModel, engine
 from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
 
 
@@ -15,6 +15,24 @@ def _utcnow() -> datetime:
 class ProviderSettingsRepository:
     def __init__(self, definitions: ProviderDefinitionsRepository | None = None):
         self.definitions = definitions or ProviderDefinitionsRepository()
+
+    @staticmethod
+    def with_field_defaults(
+        definition: ProviderDefinitionModel | None,
+        values: dict,
+        *,
+        category: str | None = None,
+    ) -> dict:
+        resolved = dict(values or {})
+        for field in definition.get_fields() if definition else []:
+            field_key = str(field.get("key") or "").strip()
+            field_category = "auth" if field.get("category") == "auth" else "config"
+            if not field_key or (category is not None and category != field_category):
+                continue
+            default_value = field.get("default_value")
+            if resolved.get(field_key) in (None, "") and default_value not in (None, ""):
+                resolved[field_key] = default_value
+        return resolved
 
     def list_by_type(self, provider_type: str) -> list[ProviderSettingModel]:
         with Session(engine) as session:
@@ -40,19 +58,11 @@ class ProviderSettingsRepository:
         definition = self.definitions.get_by_key(provider_type, provider_key)
         item = self.get_by_key(provider_type, provider_key)
         payload: dict = {}
-        if definition:
-            for field in definition.get_fields():
-                field_key = str(field.get("key") or "").strip()
-                if not field_key:
-                    continue
-                default_value = field.get("default_value")
-                if default_value not in (None, ""):
-                    payload[field_key] = default_value
         if item:
             payload.update(item.get_config())
             payload.update(item.get_auth())
         payload.update(dict(overrides or {}))
-        return payload
+        return self.with_field_defaults(definition, payload)
 
     def list_enabled(self, provider_type: str) -> list[ProviderSettingModel]:
         with Session(engine) as session:
@@ -155,8 +165,8 @@ class ProviderSettingsRepository:
             item.auth_mode = auth_mode or definition.default_auth_mode or ""
             item.enabled = bool(enabled)
             item.is_default = bool(is_default)
-            item.set_config(config or {})
-            item.set_auth(auth or {})
+            item.set_config(self.with_field_defaults(definition, config, category="config"))
+            item.set_auth(self.with_field_defaults(definition, auth, category="auth"))
             item.set_metadata(metadata or {})
             item.updated_at = _utcnow()
             session.add(item)

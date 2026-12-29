@@ -53,7 +53,8 @@ class ProviderSettingsService:
 
     def _serialize(self, item) -> dict:
         definition = self.definitions.get_by_key(item.provider_type, item.provider_key)
-        auth = item.get_auth()
+        config = self.repository.with_field_defaults(definition, item.get_config(), category="config")
+        auth = self.repository.with_field_defaults(definition, item.get_auth(), category="auth")
         auth_modes = definition.get_auth_modes() if definition else []
         fields = definition.get_fields() if definition else []
         return {
@@ -71,7 +72,7 @@ class ProviderSettingsService:
             "is_builtin": bool(getattr(definition, "is_builtin", False)) if definition else False,
             "category": str(getattr(definition, "category", "") or "") if definition else "",
             "fields": fields,
-            "config": item.get_config(),
+            "config": config,
             "auth": auth,
             "auth_preview": {key: self._preview_secret(value) for key, value in auth.items()},
             "metadata": item.get_metadata(),

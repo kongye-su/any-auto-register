@@ -81,6 +81,21 @@ _BUILTIN_DEFINITIONS: list[dict] = [
     },
     {
         "provider_type": "mailbox",
+        "provider_key": "instant_mail",
+        "label": "Instant Mail",
+        "description": "Instant Mail 临时邮箱，支持 temp-mail、temp-mail.io、HD 和 HD Gmail 四种后端",
+        "driver_type": "instant_mail_api",
+        "default_auth_mode": "",
+        "enabled": True,
+        "category": "free",
+        "auth_modes": [],
+        "fields": [
+            {"key": "instant_mail_app_key", "label": "HD App Key（HD 域名必填）", "secret": True, "default_value": "b9db03078622", "category": "auth"},
+            {"key": "instant_mail_domain", "label": "邮箱域名", "type": "async-select", "asyncUrl": "/provider-settings/instant-mail-domains", "placeholder": "请选择邮箱域名", "category": "identity"},
+        ],
+    },
+    {
+        "provider_type": "mailbox",
         "provider_key": "duckmail_api",
         "label": "DuckMail（自动生成）",
         "description": "自部署邮箱服务，通过 API 自动生成临时邮箱",
