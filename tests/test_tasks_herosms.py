@@ -1,17 +1,18 @@
 from __future__ import annotations
 
 from application.tasks import _resolve_sms_provider_for_task
+from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
 from infrastructure.provider_settings_repository import ProviderSettingsRepository
 
 
 def test_resolve_sms_provider_for_task_uses_saved_herosms_default():
+    definitions = ProviderDefinitionsRepository()
+    definitions.ensure_seeded()
+    definition = definitions.get_by_key("sms", "herosms")
     repo = ProviderSettingsRepository()
     repo.save(
-        setting_id=None,
-        provider_type="sms",
-        provider_key="herosms",
+        definition_id=definition.id,
         display_name="HeroSMS",
-        auth_mode="api_key",
         enabled=True,
         is_default=True,
         config={
@@ -20,7 +21,6 @@ def test_resolve_sms_provider_for_task_uses_saved_herosms_default():
             "register_phone_extra_max": "3",
         },
         auth={"herosms_api_key": "hero123"},
-        metadata={},
     )
 
     provider_key, settings = _resolve_sms_provider_for_task({})

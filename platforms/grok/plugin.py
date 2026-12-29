@@ -117,6 +117,7 @@ class GrokPlatform(BasePlatform):
             self._last_check_overview = {
                 "check_source": "grok_web",
                 "check_error_code": web.error_code,
+                "check_error": web.error_code,
             }
             return False
 
@@ -132,10 +133,13 @@ class GrokPlatform(BasePlatform):
 
         self._last_check_overview = {
             "plan": plan,
-            "lifecycle_status": lifecycle_status,
             "check_source": "grok_web",
             "check_error_code": web.error_code,
         }
+        if plan == "basic":
+            self._last_check_overview["subscription_status"] = "trial"
+        elif plan in {"super", "heavy"}:
+            self._last_check_overview["subscription_status"] = "subscribed"
         return True
 
     def get_last_check_overview(self) -> dict:

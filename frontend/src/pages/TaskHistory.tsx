@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import { getPlatforms } from '@/lib/app-data'
+import { getPlatforms, type PlatformInfo } from '@/lib/app-data'
 import { ACCOUNT_PAGE_SIZE_OPTIONS, clampAccountPage, getAccountPageCount, getIdsInIndexRange, readAccountPageSize, toggleIdInSelection, toggleIdsInSelection, writeAccountPageSize } from '@/lib/account-list'
 import { apiFetch } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { formatTaskProgressLabel, getTaskStatusText, isActiveTaskStatus, TASK_STATUS_VARIANTS } from '@/lib/tasks'
+import { formatTaskProgressLabel, getTaskStatusText, isActiveTaskStatus, TASK_STATUS_VARIANTS, type TaskSnapshot } from '@/lib/tasks'
 import { TaskLogPanel } from '@/components/tasks/TaskLogPanel'
 import { RefreshCw, Activity, ChevronLeft, ChevronRight, Square, Trash2, X } from 'lucide-react'
+
+type TaskPage = { items: TaskSnapshot[]; total: number }
 
 function formatError(error: string | null | undefined): string {
   if (!error) return ''
@@ -32,7 +34,7 @@ function TaskDetailModal({
   onClose,
   onDone,
 }: {
-  task: any
+  task: TaskSnapshot
   onClose: () => void
   onDone?: (status: string) => void
 }) {
@@ -86,20 +88,20 @@ function TaskDetailModal({
 }
 
 export default function TaskHistory() {
-  const [tasks, setTasks] = useState<any[]>([])
+  const [tasks, setTasks] = useState<TaskSnapshot[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(() => readAccountPageSize())
   const [pageInput, setPageInput] = useState('1')
   const [platform, setPlatform] = useState('')
   const [status, setStatus] = useState('')
-  const [platforms, setPlatforms] = useState<any[]>([])
+  const [platforms, setPlatforms] = useState<PlatformInfo[]>([])
   const [loading, setLoading] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [dragSelect, setDragSelect] = useState<{ startIndex: number; endIndex: number } | null>(null)
   const dragSelectRef = useRef<{ startIndex: number; endIndex: number } | null>(null)
   const suppressClickRef = useRef(false)
-  const [activeTask, setActiveTask] = useState<any | null>(null)
+  const [activeTask, setActiveTask] = useState<TaskSnapshot | null>(null)
   const [cancelling, setCancelling] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
@@ -117,7 +119,7 @@ export default function TaskHistory() {
       })
       if (selectedPlatform) params.set('platform', selectedPlatform)
       if (selectedStatus) params.set('status', selectedStatus)
-      const data = await apiFetch(`/tasks?${params}`)
+      const data: TaskPage = await apiFetch(`/tasks?${params}`)
       const nextItems = Array.isArray(data.items) ? data.items : []
       const nextTotal = Number(data.total || 0)
       setTasks(nextItems)
@@ -252,8 +254,8 @@ export default function TaskHistory() {
       }
       await load()
       return true
-    } catch (error: any) {
-      window.alert(error?.message || '删除任务失败')
+    } catch (error) {
+      window.alert(error instanceof Error && error.message ? error.message : '删除任务失败')
       return false
     } finally {
       setDeleting(false)
@@ -316,7 +318,7 @@ export default function TaskHistory() {
           status: activeStatus,
         })
         if (platform) params.set('platform', platform)
-        const data = await apiFetch(`/tasks?${params}`)
+        const data: TaskPage = await apiFetch(`/tasks?${params}`)
         const items = Array.isArray(data?.items) ? data.items : []
         for (const task of items) {
           if (isActiveTaskStatus(task?.status)) collected.add(String(task.task_id))
@@ -348,7 +350,7 @@ export default function TaskHistory() {
   }
 
   const platformLabel = platform
-    ? (platforms.find((item: any) => item.name === platform)?.display_name || platform)
+    ? (platforms.find(item => item.name === platform)?.display_name || platform)
     : '全部平台'
 
   return (
@@ -416,7 +418,7 @@ export default function TaskHistory() {
               className="min-w-[120px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
             >
               <option value="">全部平台</option>
-              {platforms.map((item: any) => (
+              {platforms.map(item => (
                 <option key={item.name} value={item.name}>{item.display_name}</option>
               ))}
             </select>

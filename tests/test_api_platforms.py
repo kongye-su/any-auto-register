@@ -16,13 +16,19 @@ def test_list_platforms(client):
 def test_platform_has_required_fields(client):
     resp = client.get("/api/platforms")
     data = resp.json()
+    from core.registry import get
+
     for platform in data:
         assert "name" in platform
         assert "display_name" in platform
         assert "version" in platform
         assert "supported_executors" in platform
         assert isinstance(platform["supported_executors"], list)
-        assert platform["allowed_plans"] == ["unknown"]
+        plugin = get(platform["name"])
+        assert platform["allowed_plans"] == list(plugin.allowed_plans)
+        assert platform["supported_executors"] == list(plugin.supported_executors)
+        assert platform["supported_identity_modes"] == list(plugin.supported_identity_modes)
+        assert platform["supported_oauth_providers"] == list(plugin.supported_oauth_providers)
 
 
 def test_platform_plan_normalizer_rejects_undeclared_values():

@@ -171,7 +171,6 @@ def extract_blink_account_context(account: Any) -> dict[str, str]:
         "id_token": _as_text(extra.get("id_token")),
         "firebase_refresh_token": _as_text(
             extra.get("firebase_refresh_token")
-            or extra.get("legacy_token")
             or getattr(account, "token", "")
         ),
         "session_token": _as_text(

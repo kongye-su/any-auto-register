@@ -12,6 +12,10 @@ class TraePlatform(BasePlatform):
     display_name = "Trae.ai"
     version = "1.0.0"
     allowed_plans = ("unknown",)
+    supported_executors = ["protocol", "headless", "headed"]
+    supported_identity_modes = ["mailbox", "oauth_browser"]
+    supported_oauth_providers = ["google", "microsoft"]
+    capabilities = ["switch_account", "get_user_info", "get_cashier_url"]
 
     def __init__(self, config: RegisterConfig = None, mailbox: BaseMailbox = None):
         super().__init__(config)

@@ -30,9 +30,9 @@ def instant_mail_definition(monkeypatch):
     return repository.get_by_key("mailbox", "instant_mail")
 
 
-def persist_legacy_setting(auth):
+def persist_setting(definition_id, auth):
     item = ProviderSettingModel(
-        provider_type="mailbox", provider_key="instant_mail", enabled=True,
+        definition_id=definition_id, enabled=True,
     )
     item.set_config({"instant_mail_domain": "HD::gmail10p.com"})
     item.set_auth(auth)
@@ -43,7 +43,7 @@ def persist_legacy_setting(auth):
 
 @pytest.mark.parametrize("auth", [{}, {APP_KEY_FIELD: ""}])
 def test_existing_empty_settings_return_defaults_without_requiring_save(instant_mail_definition, auth):
-    persist_legacy_setting(auth)
+    persist_setting(instant_mail_definition.id, auth)
 
     items = ProviderSettingsService().list_settings("mailbox")
     assert items[0]["auth"][APP_KEY_FIELD] == DEFAULT_APP_KEY
@@ -56,7 +56,7 @@ def test_existing_empty_settings_return_defaults_without_requiring_save(instant_
 @pytest.mark.parametrize("auth", [{}, {APP_KEY_FIELD: ""}])
 def test_save_persists_auth_defaults_instead_of_empty_values(instant_mail_definition, auth):
     result = ProviderSettingsService().save_setting({
-        "provider_type": "mailbox", "provider_key": "instant_mail", "auth": auth,
+        "definition_id": instant_mail_definition.id, "auth": auth,
     })
 
     persisted = ProviderSettingsRepository().get_by_key("mailbox", "instant_mail")
@@ -66,7 +66,7 @@ def test_save_persists_auth_defaults_instead_of_empty_values(instant_mail_defini
 
 
 def test_runtime_empty_values_do_not_override_defaults(instant_mail_definition):
-    persist_legacy_setting({APP_KEY_FIELD: ""})
+    persist_setting(instant_mail_definition.id, {APP_KEY_FIELD: ""})
     repository = ProviderSettingsRepository()
 
     resolved = repository.resolve_runtime_settings("mailbox", "instant_mail")
@@ -79,7 +79,7 @@ def test_runtime_empty_values_do_not_override_defaults(instant_mail_definition):
 def test_custom_key_is_preserved_in_settings_and_runtime(instant_mail_definition):
     custom_key = "fixture-custom-key"
     ProviderSettingsService().save_setting({
-        "provider_type": "mailbox", "provider_key": "instant_mail",
+        "definition_id": instant_mail_definition.id,
         "auth": {APP_KEY_FIELD: custom_key},
     })
 
@@ -92,17 +92,48 @@ def test_custom_key_is_preserved_in_settings_and_runtime(instant_mail_definition
     assert resolved[APP_KEY_FIELD] == "fixture-override-key"
 
 
+@pytest.mark.parametrize(("provider_type", "provider_key", "keys"), [
+    ("captcha", "yescaptcha_api", ["yescaptcha_key"]),
+    ("captcha", "twocaptcha_api", ["twocaptcha_key"]),
+    ("sms", "sms_activate_api", ["sms_activate_api_key"]),
+    ("proxy", "api_extract", ["proxy_username", "proxy_password"]),
+])
+def test_save_routes_marked_fields_to_auth(provider_type, provider_key, keys):
+    definitions = ProviderDefinitionsRepository()
+    definitions.ensure_seeded()
+    definition = definitions.get_by_key(provider_type, provider_key)
+    values = dict.fromkeys(keys, "fixture-value")
+    app = FastAPI()
+    app.include_router(router, prefix="/api")
+
+    with TestClient(app) as client:
+        response = client.put("/api/provider-settings", json={
+            "definition_id": definition.id,
+            "config": values,
+        })
+        assert response.status_code == 200
+        item = response.json()["item"]
+        assert item["definition_id"] == definition.id
+        assert item["provider_type"] == provider_type
+        assert item["provider_key"] == provider_key
+        persisted = ProviderSettingsRepository().get_by_key(provider_type, provider_key)
+        assert persisted.get_auth() == values
+        assert not set(keys).intersection(persisted.get_config())
+        assert client.delete(f"/api/provider-settings/{definition.id}").status_code == 200
+
+
 @pytest.mark.parametrize("app_key", ["", "fixture-custom-key"])
 def test_startup_refreshes_old_definition_and_exposes_default_for_existing_setting(
     instant_mail_definition, app_key,
 ):
+    definition_id = instant_mail_definition.id
     fields = instant_mail_definition.get_fields()
     next(field for field in fields if field["key"] == APP_KEY_FIELD).pop("default_value")
     instant_mail_definition.set_fields(fields)
     with Session(engine) as session:
         session.add(instant_mail_definition)
         session.commit()
-    persist_legacy_setting({APP_KEY_FIELD: app_key})
+    persist_setting(definition_id, {APP_KEY_FIELD: app_key})
 
     init_db()
 

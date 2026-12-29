@@ -6,7 +6,7 @@ from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter
 from sqlmodel import Session, select, func, text
 
-from core.db import TaskLog, ProxyModel, AccountModel, AccountOverviewModel, engine
+from core.db import TaskLog, ProxyModel, AccountModel, AccountStateModel, engine
 
 router = APIRouter(prefix="/stats", tags=["stats"])
 
@@ -31,9 +31,9 @@ def stats_overview():
         # Account status distribution
         statuses = session.exec(
             select(
-                AccountOverviewModel.lifecycle_status,
+                AccountStateModel.account_status,
                 func.count(),
-            ).group_by(AccountOverviewModel.lifecycle_status)
+            ).group_by(AccountStateModel.account_status)
         ).all()
         account_distribution = {row[0]: row[1] for row in statuses}
 
@@ -119,7 +119,6 @@ def stats_by_proxy():
         {
             "id": p.id,
             "url": p.url,
-            "region": p.region,
             "success": p.success_count,
             "fail": p.fail_count,
             "total": p.success_count + p.fail_count,

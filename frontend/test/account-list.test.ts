@@ -37,18 +37,24 @@ test('buildAccountListParams includes the requested page and selected page size'
     page: 3,
     pageSize: 50,
     email: 'needle@example.com',
-    lifecycleStatus: 'trial',
-    validityStatus: 'valid',
-    plan: 'supergrok',
+    accountType: 'with_credentials',
+    accountStatus: 'unchecked',
+    subscriptionStatus: 'trial',
+    subscriptionPlan: 'supergrok',
+    credentialStatus: 'valid',
+    oauthStatus: 'expired',
   })
 
   assert.equal(params.get('platform'), 'grok')
   assert.equal(params.get('page'), '3')
   assert.equal(params.get('page_size'), '50')
   assert.equal(params.get('email'), 'needle@example.com')
-  assert.equal(params.get('lifecycle_status'), 'trial')
-  assert.equal(params.get('validity_status'), 'valid')
-  assert.equal(params.get('plan'), 'supergrok')
+  assert.equal(params.get('account_type'), 'with_credentials')
+  assert.equal(params.get('account_status'), 'unchecked')
+  assert.equal(params.get('subscription_status'), 'trial')
+  assert.equal(params.get('subscription_plan'), 'supergrok')
+  assert.equal(params.get('credential_status'), 'valid')
+  assert.equal(params.get('oauth_status'), 'expired')
   assert.equal(params.get('sort_by'), 'created_at')
   assert.equal(params.get('sort_order'), 'desc')
 })

@@ -4,9 +4,8 @@ import pytest
 from sqlmodel import Session, select
 
 from application.tasks import _execute_account_check_task, _run_single_account_check
-from core.account_graph import patch_account_graph
 from core.base_platform import Account, BasePlatform
-from core.db import AccountModel, AccountOverviewModel, engine
+from core.db import AccountModel, AccountStateModel, AccountSubscriptionModel, engine
 
 
 class _CaptureLogger:
@@ -76,13 +75,7 @@ def test_task_persists_overview_plan_and_lifecycle(monkeypatch):
         session.commit()
         session.refresh(model)
         account_id = int(model.id or 0)
-        patch_account_graph(
-            session,
-            model,
-            lifecycle_status="registered",
-            validity_status="unknown",
-            summary_updates={"existing": "kept"},
-        )
+        session.add(AccountStateModel(account_id=account_id, account_status="valid"))
         session.commit()
 
     class OverviewPlatform(BasePlatform):
@@ -114,18 +107,13 @@ def test_task_persists_overview_plan_and_lifecycle(monkeypatch):
     assert result["valid"] is True
     assert logger.messages == ["overview@example.com: 有效"]
     with Session(engine) as session:
-        overview = session.exec(
-            select(AccountOverviewModel).where(AccountOverviewModel.account_id == account_id)
-        ).one()
-        summary = overview.get_summary()
+        state = session.get(AccountStateModel, account_id)
+        subscription = session.get(AccountSubscriptionModel, account_id)
 
-    assert overview.validity_status == "valid"
-    assert overview.lifecycle_status == "subscribed"
-    assert overview.plan == "super"
-    assert summary["existing"] == "kept"
-    assert summary["check_source"] == "structured"
-    assert summary["checked_at"]
-    assert summary["valid"] is True
+    assert state.account_status == "valid"
+    assert state.checked_at
+    assert subscription.subscription_status == "subscribed"
+    assert subscription.subscription_plan == "super"
 
 
 def test_check_counts_valid_invalid_and_error(monkeypatch):

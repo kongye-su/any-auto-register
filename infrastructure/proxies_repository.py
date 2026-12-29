@@ -10,7 +10,6 @@ def _to_record(model: ProxyModel) -> ProxyRecord:
     return ProxyRecord(
         id=int(model.id or 0),
         url=model.url,
-        region=model.region,
         success_count=model.success_count,
         fail_count=model.fail_count,
         is_active=bool(model.is_active),
@@ -29,13 +28,13 @@ class ProxiesRepository:
             existing = session.exec(select(ProxyModel).where(ProxyModel.url == command.url)).first()
             if existing:
                 return None
-            model = ProxyModel(url=command.url, region=command.region)
+            model = ProxyModel(url=command.url)
             session.add(model)
             session.commit()
             session.refresh(model)
             return _to_record(model)
 
-    def bulk_create(self, urls: list[str], region: str = "") -> int:
+    def bulk_create(self, urls: list[str]) -> int:
         added = 0
         with Session(engine) as session:
             for raw in urls:
@@ -45,7 +44,7 @@ class ProxiesRepository:
                 existing = session.exec(select(ProxyModel).where(ProxyModel.url == url)).first()
                 if existing:
                     continue
-                session.add(ProxyModel(url=url, region=region))
+                session.add(ProxyModel(url=url))
                 added += 1
             session.commit()
         return added

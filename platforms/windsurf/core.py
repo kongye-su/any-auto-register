@@ -388,7 +388,6 @@ def extract_windsurf_account_context(account: Any) -> dict[str, str]:
         "session_token": _as_text(
             extra.get("session_token")
             or extra.get("sessionToken")
-            or extra.get("legacy_token")
             or legacy_extra.get("session_token")
             or getattr(account, "token", "")
         ),

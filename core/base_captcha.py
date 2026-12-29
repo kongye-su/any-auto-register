@@ -54,7 +54,7 @@ def has_captcha_configured(provider_key: str, extra: dict | None = None) -> bool
         return True
 
     definition = ProviderDefinitionsRepository().get_by_key("captcha", key)
-    if not definition or not definition.enabled:
+    if definition is None:
         return False
 
     merged = ProviderSettingsRepository().resolve_runtime_settings("captcha", key, extra or {})
@@ -77,10 +77,10 @@ def create_captcha_solver(provider_key: str, extra: dict | None = None) -> BaseC
         return ManualCaptcha()
 
     definition = ProviderDefinitionsRepository().get_by_key("captcha", key)
-    if not definition or not definition.enabled:
-        raise RuntimeError(f"验证码 provider 不存在或未启用: {key}")
+    if definition is None:
+        raise RuntimeError(f"验证码 provider 不存在: {key}")
     merged = ProviderSettingsRepository().resolve_runtime_settings("captcha", key, extra or {})
-    driver_type = (definition.driver_type if definition else key).lower()
+    driver_type = definition.driver_type.lower()
 
     if driver_type == "local_solver":
         return LocalSolverCaptcha(str(merged.get("solver_url", "") or ""))

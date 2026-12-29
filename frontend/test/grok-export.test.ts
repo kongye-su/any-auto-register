@@ -7,9 +7,12 @@ import {
 } from '../src/lib/grok-export.ts'
 
 const filters = {
-  lifecycleStatus: 'trial',
-  validityStatus: 'valid',
-  plan: 'supergrok',
+  accountType: 'with_credentials',
+  accountStatus: 'unchecked',
+  subscriptionStatus: 'trial',
+  subscriptionPlan: 'supergrok',
+  credentialStatus: 'valid',
+  oauthStatus: 'expired',
   search: 'selected@example.com',
 }
 
@@ -27,9 +30,8 @@ test('explicit account selection ignores list filters', () => {
     platform: 'grok',
     ids: [8, 3],
     select_all: false,
-    lifecycle_status_filter: null,
-    validity_status_filter: null,
-    plan_filter: null,
+    account_type: null, account_status: null, subscription_status: null,
+    subscription_plan: null, credential_status: null, oauth_status: null,
     search_filter: null,
   })
 })
@@ -39,26 +41,23 @@ test('empty selection exports the current filtered Grok result', () => {
     platform: 'grok',
     ids: [],
     select_all: true,
-    lifecycle_status_filter: 'trial',
-    validity_status_filter: 'valid',
-    plan_filter: 'supergrok',
+    account_type: 'with_credentials', account_status: 'unchecked', subscription_status: 'trial',
+    subscription_plan: 'supergrok', credential_status: 'valid', oauth_status: 'expired',
     search_filter: 'selected@example.com',
   })
 })
 
 test('blank filters serialize as null for select-all export', () => {
   assert.deepEqual(buildGrokExportRequest([], {
-    lifecycleStatus: '',
-    validityStatus: '',
-    plan: '',
+    accountType: '', accountStatus: '', subscriptionStatus: '', subscriptionPlan: '',
+    credentialStatus: '', oauthStatus: '',
     search: '',
   }), {
     platform: 'grok',
     ids: [],
     select_all: true,
-    lifecycle_status_filter: null,
-    validity_status_filter: null,
-    plan_filter: null,
+    account_type: null, account_status: null, subscription_status: null,
+    subscription_plan: null, credential_status: null, oauth_status: null,
     search_filter: null,
   })
 })

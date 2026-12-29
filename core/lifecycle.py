@@ -9,9 +9,8 @@ from typing import Any
 
 from sqlmodel import Session, select
 
-from core.account_graph import load_account_graphs, patch_account_graph
 from core.base_platform import AccountStatus, RegisterConfig
-from core.db import AccountModel, AccountOverviewModel, engine
+from core.db import AccountModel, AccountStateModel, AccountSubscriptionModel, AccountOAuthCredentialModel, AccountCredentialModel, engine
 from core.platform_accounts import build_platform_account
 from core.registry import get
 
@@ -49,13 +48,12 @@ def check_accounts_validity(
             q = q.where(AccountModel.platform == platform)
         q = q.order_by(AccountModel.created_at.desc(), AccountModel.id.desc())
         accounts = session.exec(q.limit(limit)).all()
-        graphs = load_account_graphs(session, [int(a.id) for a in accounts if a.id])
 
     # Only check accounts that are in an active lifecycle state
     active_statuses = {"registered", "trial", "subscribed"}
     targets = [
         a for a in accounts
-        if graphs.get(int(a.id or 0), {}).get("lifecycle_status") in active_statuses
+        if session.get(AccountSubscriptionModel, int(a.id or 0)) is None or session.get(AccountSubscriptionModel, int(a.id or 0)).subscription_status in {"free", "trial", "subscribed"}
     ]
 
     results = {"valid": 0, "invalid": 0, "error": 0, "skipped": len(accounts) - len(targets)}
@@ -73,15 +71,24 @@ def check_accounts_validity(
             with Session(engine) as session:
                 model = session.get(AccountModel, acc.id)
                 if model:
-                    model.updated_at = _utcnow()
-                    summary_updates = {"checked_at": _utcnow_iso(), "valid": valid}
+                    state = session.get(AccountStateModel, model.id) or AccountStateModel(account_id=model.id, account_status="valid")
+                    state.account_status = "valid" if valid else "invalid"
+                    state.checked_at = _utcnow()
+                    state.check_error = ""
                     if hasattr(plugin, "get_last_check_overview"):
-                        summary_updates.update(plugin.get_last_check_overview() or {})
-                    patch_account_graph(
-                        session, model,
-                        summary_updates=summary_updates,
-                    )
-                    session.add(model)
+                        overview = plugin.get_last_check_overview() or {}
+                        actual_email = overview.get("actual_email") or overview.get("remote_email")
+                        state.actual_email = str(actual_email) if actual_email and actual_email != model.email else ""
+                        sub_status = str(overview.get("subscription_status") or overview.get("plan_state") or "").lower()
+                        if sub_status not in {"free", "trial", "subscribed", "expired"}:
+                            sub_status = {"basic": "trial", "super": "subscribed", "heavy": "subscribed"}.get(str(overview.get("lifecycle_status") or "").lower(), "")
+                        if sub_status in {"free", "trial", "subscribed", "expired"}:
+                            sub = session.get(AccountSubscriptionModel, model.id) or AccountSubscriptionModel(account_id=model.id, subscription_status=sub_status)
+                            sub.subscription_status = sub_status
+                            if overview.get("plan"):
+                                sub.subscription_plan = str(overview["plan"])
+                            session.add(sub)
+                    session.add(state)
                     session.commit()
             if valid:
                 results["valid"] += 1
@@ -117,12 +124,13 @@ def refresh_expiring_tokens(
         if platform:
             q = q.where(AccountModel.platform == platform)
         accounts = session.exec(q.limit(limit)).all()
-        graphs = load_account_graphs(session, [int(a.id) for a in accounts if a.id])
 
-    active_statuses = {"registered", "trial", "subscribed"}
     for acc in accounts:
-        graph = graphs.get(int(acc.id or 0), {})
-        if graph.get("lifecycle_status") not in active_statuses:
+        with Session(engine) as session:
+            state = session.get(AccountStateModel, acc.id)
+            oauth = session.get(AccountOAuthCredentialModel, acc.id)
+            credentials_row = session.get(AccountCredentialModel, acc.id)
+        if state and state.account_status in {"invalid", "banned", "locked"}:
             results["skipped"] += 1
             continue
 
@@ -131,11 +139,9 @@ def refresh_expiring_tokens(
             results["skipped"] += 1
             continue
 
-        credentials = {
-            c["key"]: c["value"]
-            for c in (graph.get("credentials") or [])
-            if c.get("scope") == "platform"
-        }
+        credentials = {**acc.get_extra(), **(credentials_row.get_data() if credentials_row else {}), **(oauth.get_extra() if oauth else {})}
+        if oauth:
+            credentials.update(access_token=oauth.access_token, refresh_token=oauth.refresh_token)
         refresh_token = credentials.get("refresh_token", "")
         session_token = credentials.get("session_token", "")
         if not refresh_token and not session_token:
@@ -168,16 +174,12 @@ def refresh_expiring_tokens(
                 with Session(engine) as session:
                     model = session.get(AccountModel, acc.id)
                     if model and credential_updates:
-                        model.updated_at = _utcnow()
-                        patch_account_graph(
-                            session, model,
-                            credential_updates=credential_updates,
-                            summary_updates={
-                                "last_refresh_at": _utcnow_iso(),
-                                "refresh_success": True,
-                            },
-                        )
-                        session.add(model)
+                        oauth = session.get(AccountOAuthCredentialModel, model.id) or AccountOAuthCredentialModel(account_id=model.id)
+                        oauth.access_token = credential_updates.get("access_token", oauth.access_token)
+                        oauth.refresh_token = credential_updates.get("refresh_token", oauth.refresh_token)
+                        oauth.last_refresh_at = _utcnow()
+                        model.account_type = "with_credentials"
+                        session.add_all([model, oauth])
                         session.commit()
                 results["refreshed"] += 1
                 log(f"  ✓ {acc.email}: token 刷新成功")
@@ -209,51 +211,23 @@ def flag_expiring_trials(
     results = {"warned": 0, "expired": 0, "skipped": 0}
 
     with Session(engine) as session:
-        overviews = session.exec(
-            select(AccountOverviewModel)
-            .where(AccountOverviewModel.lifecycle_status == "trial")
+        subscriptions = session.exec(
+            select(AccountSubscriptionModel).where(AccountSubscriptionModel.subscription_status == "trial")
         ).all()
-
-    for overview in overviews:
-        summary = overview.get_summary()
-        trial_end = int(summary.get("trial_end_time") or 0)
-        if not trial_end:
-            results["skipped"] += 1
-            continue
-
-        if trial_end < now_ts:
-            # Already expired
-            with Session(engine) as session:
-                model = session.get(AccountModel, overview.account_id)
-                if model:
-                    model.updated_at = _utcnow()
-                    patch_account_graph(
-                        session, model,
-                        lifecycle_status=AccountStatus.EXPIRED.value,
-                        summary_updates={"expiry_warning": "expired"},
-                    )
-                    session.add(model)
-                    session.commit()
-            results["expired"] += 1
-        elif trial_end < warning_ts:
-            # Expiring soon
-            hours_left = max(0, (trial_end - now_ts) // 3600)
-            with Session(engine) as session:
-                model = session.get(AccountModel, overview.account_id)
-                if model:
-                    model.updated_at = _utcnow()
-                    patch_account_graph(
-                        session, model,
-                        summary_updates={
-                            "expiry_warning": f"expiring_in_{hours_left}h",
-                            "expiry_warning_hours": hours_left,
-                        },
-                    )
-                    session.add(model)
-                    session.commit()
-            results["warned"] += 1
-        else:
-            results["skipped"] += 1
+        for subscription in subscriptions:
+            expiry = subscription.expires_at
+            if expiry and expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=timezone.utc)
+            expires_at = expiry.timestamp() if expiry else None
+            if expires_at is not None and expires_at < now_ts:
+                subscription.subscription_status = "expired"
+                subscription.updated_at = _utcnow()
+                results["expired"] += 1
+            elif expires_at is not None and expires_at < warning_ts:
+                results["warned"] += 1
+            else:
+                results["skipped"] += 1
+        session.commit()
 
     log(f"过期预警: 已过期 {results['expired']}, 即将过期 {results['warned']}, "
         f"跳过 {results['skipped']}")
@@ -310,21 +284,19 @@ def refresh_and_sync_cpa(
         q = select(AccountModel).where(AccountModel.platform == platform)
         q = q.order_by(AccountModel.created_at.desc()).limit(limit)
         accounts = session.exec(q).all()
-        graphs = load_account_graphs(session, [int(a.id) for a in accounts if a.id])
-
-    active_statuses = {"registered", "trial", "subscribed"}
 
     for acc in accounts:
-        graph = graphs.get(int(acc.id or 0), {})
-        if graph.get("lifecycle_status") not in active_statuses:
+        with Session(engine) as session:
+            state = session.get(AccountStateModel, acc.id)
+            oauth = session.get(AccountOAuthCredentialModel, acc.id)
+            credentials_row = session.get(AccountCredentialModel, acc.id)
+        if state and state.account_status in {"invalid", "banned", "locked"}:
             results["skipped"] += 1
             continue
 
-        credentials = {
-            c["key"]: c["value"]
-            for c in (graph.get("credentials") or [])
-            if c.get("scope") == "platform"
-        }
+        credentials = {**acc.get_extra(), **(credentials_row.get_data() if credentials_row else {}), **(oauth.get_extra() if oauth else {})}
+        if oauth:
+            credentials.update(access_token=oauth.access_token, refresh_token=oauth.refresh_token)
         session_token = credentials.get("session_token", "")
         if not session_token:
             results["skipped"] += 1
@@ -364,13 +336,12 @@ def refresh_and_sync_cpa(
             with Session(engine) as sess:
                 model = sess.get(AccountModel, acc.id)
                 if model:
-                    model.updated_at = _utcnow()
-                    patch_account_graph(
-                        sess, model,
-                        credential_updates=credential_updates,
-                        summary_updates={"last_refresh_at": _utcnow_iso(), "refresh_success": True},
-                    )
-                    sess.add(model)
+                    oauth = sess.get(AccountOAuthCredentialModel, model.id) or AccountOAuthCredentialModel(account_id=model.id)
+                    oauth.access_token = credential_updates["access_token"]
+                    oauth.refresh_token = credential_updates.get("refresh_token", oauth.refresh_token)
+                    oauth.last_refresh_at = _utcnow()
+                    model.account_type = "with_credentials"
+                    sess.add_all([model, oauth])
                     sess.commit()
 
             # 2. 检查存活
@@ -391,12 +362,11 @@ def refresh_and_sync_cpa(
                 with Session(engine) as sess:
                     model = sess.get(AccountModel, acc.id)
                     if model:
-                        patch_account_graph(
-                            sess, model,
-                            lifecycle_status=AccountStatus.INVALID.value,
-                            summary_updates={"deactivated_at": _utcnow_iso(), "deactivated_reason": err_detail},
-                        )
-                        sess.add(model)
+                        state = sess.get(AccountStateModel, model.id) or AccountStateModel(account_id=model.id, account_status="invalid")
+                        state.account_status = "invalid"
+                        state.checked_at = _utcnow()
+                        state.check_error = err_detail
+                        sess.add(state)
                         sess.commit()
                 continue
 

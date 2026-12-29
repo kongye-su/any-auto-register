@@ -1,43 +1,8 @@
 from __future__ import annotations
 
-import ast
-import csv
-import json
-import re
-
 from core.datetime_utils import serialize_datetime
-from domain.accounts import (
-    AccountCreateCommand,
-    AccountDeleteCommand,
-    AccountImportLine,
-    AccountQuery,
-    AccountRecord,
-    AccountStats,
-    AccountUpdateCommand,
-)
+from domain.accounts import AccountCreateCommand, AccountDeleteCommand, AccountImportLine, AccountQuery, AccountRecord, AccountStats, AccountUpdateCommand
 from infrastructure.accounts_repository import AccountsRepository
-
-
-IMPORT_LINE_RE = re.compile(
-    r'^\s*(?P<email>"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|\S+)'
-    r'\s+(?P<password>"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|\S+)'
-    r'(?:\s+(?P<extra>.*))?\s*$'
-)
-
-
-def _decode_import_token(value: str) -> str:
-    text = str(value or "").strip()
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in {"'", '"'}:
-        try:
-            decoded = ast.literal_eval(text)
-            return decoded if isinstance(decoded, str) else str(decoded)
-        except Exception:
-            return text[1:-1]
-    return text
-
-
-def _parse_csv_row(raw: str) -> list[str]:
-    return next(csv.reader([raw]))
 
 
 class AccountsService:
@@ -46,96 +11,32 @@ class AccountsService:
 
     def list_accounts(self, query: AccountQuery) -> dict:
         total, items = self.repository.list(query)
-        return {
-            "total": total,
-            "page": query.page,
-            "items": [self._serialize_summary(item) for item in items],
-        }
+        return {"total": total, "page": query.page, "items": [self._summary(item) for item in items]}
 
     def get_account(self, account_id: int) -> dict | None:
         item = self.repository.get(account_id)
-        return self._serialize_detail(item) if item else None
+        return self._detail(item) if item else None
 
     def create_account(self, command: AccountCreateCommand) -> dict:
-        return self._serialize_detail(self.repository.create(command))
+        return self._detail(self.repository.create(command))
 
     def update_account(self, account_id: int, command: AccountUpdateCommand) -> dict | None:
         item = self.repository.update(account_id, command)
-        return self._serialize_detail(item) if item else None
+        return self._detail(item) if item else None
 
     def delete_accounts(self, command: AccountDeleteCommand) -> dict:
-        platform = str(command.platform or "").strip()
-        if not platform:
+        if not command.platform.strip():
             raise ValueError("platform is required")
-        requested_ids = []
-        seen: set[int] = set()
-        for value in command.ids or []:
-            try:
-                account_id = int(value)
-            except (TypeError, ValueError):
-                continue
-            if account_id <= 0 or account_id in seen:
-                continue
-            seen.add(account_id)
-            requested_ids.append(account_id)
-        deleted = self.repository.delete(platform, requested_ids)
-        return {
-            "ok": True,
-            "deleted": deleted,
-            "requested": len(requested_ids) if requested_ids else deleted,
-        }
+        ids = list(dict.fromkeys(int(value) for value in command.ids if int(value) > 0))
+        deleted = self.repository.delete(command.platform, ids)
+        return {"ok": True, "deleted": deleted, "requested": len(ids) if ids else deleted}
 
     def import_accounts(self, platform: str, lines: list[str]) -> dict:
-        parsed: list[AccountImportLine] = []
-        csv_header: list[str] | None = None
+        parsed = []
         for line in lines:
-            raw = line.strip()
-            if not raw:
-                continue
-            if csv_header is None and "," in raw:
-                try:
-                    header_candidate = [item.strip().lower() for item in _parse_csv_row(raw)]
-                except Exception:
-                    header_candidate = []
-                if "email" in header_candidate and "password" in header_candidate:
-                    csv_header = header_candidate
-                    continue
-            if csv_header is not None:
-                try:
-                    values = _parse_csv_row(raw)
-                except Exception:
-                    values = []
-                if values:
-                    row = {
-                        csv_header[index]: values[index]
-                        for index in range(min(len(csv_header), len(values)))
-                    }
-                    email = str(row.get("email", "") or "").strip()
-                    password = str(row.get("password", "") or "")
-                    if email and password and "@" in email and " " not in email:
-                        extra = {}
-                        cashier_url = str(row.get("cashier_url", "") or "").strip()
-                        if cashier_url:
-                            extra["cashier_url"] = cashier_url
-                        parsed.append(AccountImportLine(email=email, password=password, extra=extra))
-                        continue
-            match = IMPORT_LINE_RE.match(raw)
-            if not match:
-                continue
-            email = _decode_import_token(match.group("email"))
-            password = _decode_import_token(match.group("password"))
-            extra = {}
-            payload = (match.group("extra") or "").strip()
-            if payload:
-                try:
-                    decoded = json.loads(payload)
-                    if isinstance(decoded, dict):
-                        extra = decoded
-                    elif decoded not in (None, ""):
-                        extra = {"cashier_url": str(decoded)}
-                except Exception:
-                    extra = {"cashier_url": _decode_import_token(payload)}
-            parsed.append(AccountImportLine(email=email, password=password, extra=extra))
+            parts = line.strip().split(maxsplit=1)
+            if len(parts) == 2:
+                parsed.append(AccountImportLine(parts[0], parts[1]))
         return {"created": self.repository.import_lines(platform, parsed)}
 
     def export_csv(self, query: AccountQuery) -> str:
@@ -143,46 +44,23 @@ class AccountsService:
 
     def get_stats(self) -> dict:
         stats: AccountStats = self.repository.stats()
-        return {
-            "total": stats.total,
-            "by_platform": stats.by_platform,
-            "by_lifecycle_status": stats.by_lifecycle_status,
-            "by_validity_status": stats.by_validity_status,
-            "by_plan": stats.by_plan,
-        }
+        return {"total": stats.total, "by_platform": stats.by_platform, "by_account_type": stats.by_account_type,
+                "by_account_status": stats.by_account_status, "by_subscription_status": stats.by_subscription_status,
+                "by_subscription_plan": stats.by_subscription_plan, "by_credential_status": stats.by_credential_status,
+                "by_oauth_status": stats.by_oauth_status}
 
     @staticmethod
-    def _serialize_summary(item: AccountRecord) -> dict:
-        return {
-            "id": item.id,
-            "platform": item.platform,
-            "email": item.email,
-            "password": item.password,
-            "lifecycle_status": item.lifecycle_status,
-            "validity_status": item.validity_status,
-            "plan": item.plan,
-            "created_at": serialize_datetime(item.created_at),
-        }
+    def _summary(item: AccountRecord) -> dict:
+        return {"id": item.id, "platform": item.platform, "email": item.email, "password": item.password,
+                "account_type": item.account_type, "extra": item.extra, "state": item.state, "subscription": item.subscription,
+                "credentials": item.credentials, "oauth": item.oauth, "provider_resources": item.provider_resources,
+                "display_summary": item.display_summary,
+                "created_at": serialize_datetime(item.created_at)}
 
     @staticmethod
-    def _serialize_detail(item: AccountRecord) -> dict:
-        return {
-            "id": item.id,
-            "platform": item.platform,
-            "email": item.email,
-            "password": item.password,
-            "user_id": item.user_id,
-            "primary_token": item.primary_token,
-            "trial_end_time": item.trial_end_time,
-            "cashier_url": item.cashier_url,
-            "lifecycle_status": item.lifecycle_status,
-            "validity_status": item.validity_status,
-            "plan": item.plan,
-            "overview": item.overview,
-            "display_summary": item.display_summary,
-            "credentials": item.credentials,
-            "provider_accounts": item.provider_accounts,
-            "provider_resources": item.provider_resources,
-            "created_at": serialize_datetime(item.created_at),
-            "updated_at": serialize_datetime(item.updated_at),
-        }
+    def _detail(item: AccountRecord) -> dict:
+        return {"id": item.id, "platform": item.platform, "email": item.email, "password": item.password,
+                "account_type": item.account_type, "extra": item.extra, "state": item.state,
+                "subscription": item.subscription, "credentials": item.credentials, "oauth": item.oauth,
+                "provider_resources": item.provider_resources, "display_summary": item.display_summary,
+                "created_at": serialize_datetime(item.created_at)}

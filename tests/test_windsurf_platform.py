@@ -188,9 +188,9 @@ def test_protocol_captcha_candidates_include_local_solver_default(monkeypatch):
         ProviderSettingsRepository,
         "list_enabled",
         lambda self, provider_type: [
-            SimpleNamespace(provider_key="local_solver"),
-            SimpleNamespace(provider_key="yescaptcha"),
-            SimpleNamespace(provider_key="2captcha"),
+            (SimpleNamespace(), SimpleNamespace(provider_key="local_solver")),
+            (SimpleNamespace(), SimpleNamespace(provider_key="yescaptcha")),
+            (SimpleNamespace(), SimpleNamespace(provider_key="2captcha")),
         ],
     )
     monkeypatch.setattr(

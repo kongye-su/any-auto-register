@@ -10,7 +10,7 @@ from api import account_checks as account_checks_api
 from application import account_checks as account_checks_app
 from application import tasks
 from application.account_checks import AccountChecksService
-from core.db import AccountOverviewModel, engine
+from core.db import AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, engine
 from domain.accounts import AccountCreateCommand
 from infrastructure.accounts_repository import AccountsRepository
 from sqlmodel import Session
@@ -265,68 +265,46 @@ def test_single_check_uses_check_valid_and_overview(monkeypatch):
     assert valid is True
     assert result["valid"] is True
     with Session(engine) as session:
-        overview = session.get(AccountOverviewModel, account_id)
-        summary = overview.get_summary()
-    assert overview.validity_status == "valid"
-    assert overview.lifecycle_status == "subscribed"
-    assert overview.plan == "super"
-    assert summary["check_source"] == "test"
+        state = session.get(AccountStateModel, account_id)
+        subscription = session.get(AccountSubscriptionModel, account_id)
+    assert state.account_status == "valid"
+    assert subscription.subscription_status == "subscribed"
+    assert subscription.subscription_plan == "super"
 
 
 @pytest.mark.parametrize(
-    ("web_status", "expected_valid", "expected_lifecycle", "expected_plan", "error_code"),
+    ("web_status", "expected_valid", "expected_plan", "error_code"),
     [
-        ("valid", True, "registered", "unknown", ""),
-        ("invalid", False, "invalid", "heavy", "credential_rejected"),
+        ("valid", True, "heavy", ""),
+        ("invalid", False, "heavy", "credential_rejected"),
     ],
 )
 def test_real_grok_web_check_persists_normalized_state_without_changing_oauth(
     monkeypatch,
     web_status,
     expected_valid,
-    expected_lifecycle,
     expected_plan,
     error_code,
 ):
     from platforms.grok import account_status as grok_account_status
     from platforms.grok import plugin as grok_plugin
 
-    oauth_summary = {
-        "oauth_access_token": "access-token",
-        "oauth_refresh_token": "refresh-token",
-        "oauth_expires_at": "2099-01-01T00:00:00+00:00",
-    }
     old_checked_at = datetime(2020, 1, 1, tzinfo=timezone.utc)
-    old_checked_at_text = old_checked_at.isoformat()
 
     account = AccountsRepository().create(
         AccountCreateCommand(
             platform="grok",
             email=f"grok-{web_status}@example.com",
             password="secret",
-            credentials={"sso": "sso-token", "sso_rw": "rw-token"},
-            lifecycle_status="subscribed",
-            validity_status="valid",
-            plan="heavy",
+            credentials={"data": {"sso": "sso-token", "sso_rw": "rw-token"}},
+            oauth={"access_token": "access-token", "refresh_token": "refresh-token"},
+            state={"account_status": "valid"},
+            subscription={"subscription_status": "subscribed", "subscription_plan": "heavy"},
         )
     )
     with Session(engine) as session:
-        overview = session.get(AccountOverviewModel, account.id)
-        summary = overview.get_summary()
-        summary.update(
-            {
-                **oauth_summary,
-                "checked_at": old_checked_at_text,
-                "check_source": "old_sso_check",
-                "check_error_code": "old_sso_error",
-            }
-        )
-        overview.lifecycle_status = "subscribed"
-        overview.validity_status = "valid"
-        overview.plan = "heavy"
-        overview.checked_at = old_checked_at
-        overview.set_summary(summary)
-        session.add(overview)
+        state = session.get(AccountStateModel, account.id)
+        state.checked_at = old_checked_at
         session.commit()
 
     class FakeGrokWebStatusClient:
@@ -334,11 +312,7 @@ def test_real_grok_web_check_persists_normalized_state_without_changing_oauth(
             assert kwargs == {}
 
         def check(self, _sso):
-            return grok_account_status.WebCheck(
-                status=web_status,
-                plan="unknown",
-                error_code=error_code,
-            )
+            return grok_account_status.WebCheck(status=web_status, plan="unknown", error_code=error_code)
 
     monkeypatch.setattr(grok_plugin, "GrokWebStatusClient", FakeGrokWebStatusClient)
     assert tasks.get("grok") is grok_plugin.GrokPlatform
@@ -346,19 +320,18 @@ def test_real_grok_web_check_persists_normalized_state_without_changing_oauth(
     valid, result = tasks._run_single_account_check(account.id)
 
     with Session(engine) as session:
-        overview = session.get(AccountOverviewModel, account.id)
-        summary = overview.get_summary()
+        state = session.get(AccountStateModel, account.id)
+        subscription = session.get(AccountSubscriptionModel, account.id)
+        oauth = session.get(AccountOAuthCredentialModel, account.id)
 
     assert result["valid"] is expected_valid
     assert valid is expected_valid
-    assert overview.validity_status == ("valid" if expected_valid else "invalid")
-    assert overview.lifecycle_status == expected_lifecycle
-    assert overview.plan == expected_plan
-    assert overview.checked_at != old_checked_at
-    assert summary["checked_at"] != old_checked_at_text
-    assert summary["check_source"] == "grok_web"
-    assert summary["check_error_code"] == error_code
-    assert {key: summary[key] for key in oauth_summary} == oauth_summary
+    assert state.account_status == ("valid" if expected_valid else "invalid")
+    assert state.checked_at != old_checked_at
+    assert subscription.subscription_status == "subscribed"
+    assert subscription.subscription_plan == expected_plan
+    assert oauth.access_token == "access-token"
+    assert oauth.refresh_token == "refresh-token"
 
 
 def test_check_executor_runs_only_payload_ids_in_order_and_counts_statuses(monkeypatch):

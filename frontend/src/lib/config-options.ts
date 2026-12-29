@@ -19,14 +19,13 @@ export type ProviderField = {
 }
 
 export type ProviderOption = {
+  id: number
   provider_type?: string
   provider_key?: string
   value: string
   label: string
   description?: string
   driver_type?: string
-  default_auth_mode?: string
-  auth_modes?: Array<{ value: string; label: string }>
   fields: ProviderField[]
   is_builtin?: boolean
   category?: string
@@ -37,8 +36,6 @@ export type ProviderDriver = {
   driver_type: string
   label: string
   description?: string
-  default_auth_mode?: string
-  auth_modes?: Array<{ value: string; label: string }>
   fields: ProviderField[]
 }
 
@@ -53,14 +50,17 @@ export type ConfigOptionsResponse = {
   captcha_providers: ProviderOption[]
   sms_providers?: ProviderOption[]
   vision_providers?: ProviderOption[]
+  proxy_providers?: ProviderOption[]
   mailbox_drivers?: ProviderDriver[]
   captcha_drivers?: ProviderDriver[]
   sms_drivers?: ProviderDriver[]
   vision_drivers?: ProviderDriver[]
+  proxy_drivers?: ProviderDriver[]
   mailbox_settings?: ProviderSetting[]
   captcha_settings?: ProviderSetting[]
   sms_settings?: ProviderSetting[]
   vision_settings?: ProviderSetting[]
+  proxy_settings?: ProviderSetting[]
   captcha_policy?: CaptchaPolicy
   executor_options?: ChoiceOption[]
   identity_mode_options?: ChoiceOption[]
@@ -68,22 +68,19 @@ export type ConfigOptionsResponse = {
 }
 
 export type ProviderSetting = {
-  id: number
+  definition_id: number
   provider_type: string
   provider_key: string
   display_name: string
   catalog_label: string
   description?: string
   driver_type?: string
-  auth_mode: string
-  auth_modes: Array<{ value: string; label: string }>
   enabled: boolean
   is_default: boolean
   fields: ProviderField[]
   config: Record<string, string>
   auth: Record<string, string>
   auth_preview?: Record<string, string>
-  metadata?: Record<string, unknown>
 }
 
 export function getProviderSelectOptions(providers: ProviderOption[]): Array<[string, string]> {

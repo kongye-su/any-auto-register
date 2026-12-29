@@ -55,16 +55,12 @@ def get_instant_mail_domains():
 
 
 class ProviderSettingUpsertRequest(BaseModel):
-    id: int | None = None
-    provider_type: str
-    provider_key: str
+    definition_id: int
     display_name: str = ""
-    auth_mode: str = ""
     enabled: bool = True
     is_default: bool = False
     config: dict[str, str] = Field(default_factory=dict)
     auth: dict[str, str] = Field(default_factory=dict)
-    metadata: dict = Field(default_factory=dict)
 
 
 @router.get("")
@@ -88,9 +84,9 @@ def create_provider_setting(body: ProviderSettingUpsertRequest):
         raise HTTPException(400, str(exc))
 
 
-@router.delete("/{setting_id}")
-def delete_provider_setting(setting_id: int):
-    result = service.delete_setting(setting_id)
+@router.delete("/{definition_id}")
+def delete_provider_setting(definition_id: int):
+    result = service.delete_setting(definition_id)
     if not result["ok"]:
         raise HTTPException(404, "provider setting 不存在")
     return result
@@ -124,6 +120,17 @@ def test_provider(body: ProviderTestRequest):
         return {"ok": True, "message": "视觉服务已配置；实际图像投票会在 GitHub 注册任务中验证"}
     elif body.provider_type == "sms":
         return {"ok": True, "message": "接码服务暂不支持在线测试，请在注册任务中验证"}
+    elif body.provider_type == "proxy":
+        try:
+            from providers.registry import load_all, create_provider
+            load_all()
+            provider = create_provider("proxy", definition.driver_type or body.provider_key, extra)
+            proxy_url = provider.get_proxy()
+            if not proxy_url:
+                return {"ok": False, "error": "代理配置有效，但未返回可用代理"}
+            return {"ok": True, "message": "代理配置测试成功", "proxy": proxy_url}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
     else:
         return {"ok": False, "error": f"不支持测试的 provider 类型: {body.provider_type}"}
 

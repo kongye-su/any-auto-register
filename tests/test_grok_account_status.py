@@ -592,10 +592,14 @@ def test_grok_plugin_check_valid_maps_web_check(
     assert overview["check_error_code"] == error_code
     if expected_valid:
         assert overview["plan"] == plan
-        assert overview["lifecycle_status"] == lifecycle
+        expected_subscription_status = {"basic": "trial", "super": "subscribed", "heavy": "subscribed"}.get(web_plan)
+        if expected_subscription_status:
+            assert overview["subscription_status"] == expected_subscription_status
+        else:
+            assert "subscription_status" not in overview
     else:
         assert "plan" not in overview
-        assert "lifecycle_status" not in overview
+        assert "subscription_status" not in overview
 
 
 def test_grok_plugin_check_valid_reads_sso_from_account_extra(monkeypatch):
@@ -620,7 +624,7 @@ def test_grok_plugin_check_valid_reads_sso_from_account_extra(monkeypatch):
     assert valid is True
     assert overview == {
         "plan": "basic",
-        "lifecycle_status": "trial",
+        "subscription_status": "trial",
         "check_source": "grok_web",
         "check_error_code": "",
     }

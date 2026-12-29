@@ -42,6 +42,9 @@ class WindsurfPlatform(BasePlatform):
     supported_identity_modes = ["mailbox"]
     protocol_captcha_order = ("2captcha", "capsolver", "auto")
     capabilities = [
+        "generate_trial_link",
+        "payment_link",
+        "payment_link_browser",
         "query_state",              # 查询账号状态/额度
         "check_trial",              # 检查 Pro Trial 资格
         "generate_link",            # 生成 Pro Trial Stripe 链接（自动打码）
@@ -318,7 +321,6 @@ class WindsurfPlatform(BasePlatform):
                 context["session_token"],
                 account_id=context["account_id"],
                 org_id=context["org_id"],
-                auth1_token=context.get("auth_token", ""),
                 turnstile_token=turnstile_token,
             )
         except RuntimeError as exc:
@@ -347,7 +349,6 @@ class WindsurfPlatform(BasePlatform):
                 refreshed_auth["session_token"],
                 account_id=refreshed_auth.get("account_id", "") or context["account_id"],
                 org_id=refreshed_auth.get("org_id", "") or context["org_id"],
-                auth1_token=refreshed_auth.get("auth_token", "") or context.get("auth_token", ""),
                 turnstile_token=turnstile_token,
             )
         checkout_url = str(checkout.get("checkout_url") or "").strip()

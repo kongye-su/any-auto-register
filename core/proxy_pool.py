@@ -1,8 +1,8 @@
-"""代理池 - 从数据库读取代理，支持轮询和按区域选取"""
+"""代理池 - 从数据库读取代理并轮询。"""
 from typing import Optional
 from sqlmodel import Session, select
 from .db import ProxyModel, engine
-import time, threading, random
+import threading
 from datetime import datetime, timezone
 
 
@@ -11,7 +11,7 @@ class ProxyPool:
         self._index = 0
         self._lock = threading.Lock()
 
-    def get_next(self, region: str = "") -> Optional[str]:
+    def get_next(self) -> Optional[str]:
         """获取下一个可用代理。
 
         优先级:
@@ -29,10 +29,7 @@ class ProxyPool:
 
         # 2. 回退到静态代理池
         with Session(engine) as s:
-            q = select(ProxyModel).where(ProxyModel.is_active == True)
-            if region:
-                q = q.where(ProxyModel.region == region)
-            proxies = s.exec(q).all()
+            proxies = s.exec(select(ProxyModel).where(ProxyModel.is_active.is_(True))).all()
             if not proxies:
                 return None
             proxies.sort(

@@ -58,17 +58,8 @@ class BasePlatform(ABC):
     capability_overrides: dict[str, dict] = {}
 
     def __init__(self, config: RegisterConfig = None):
-        from core.registry import get_platform_capabilities
-
         self.config = config or RegisterConfig()
         self._log_fn = print
-        capabilities = get_platform_capabilities(self.name) if self.name else {}
-        self.supported_executors = list(capabilities.get("supported_executors", [])) or list(self.supported_executors)
-        self.supported_identity_modes = list(capabilities.get("supported_identity_modes", [])) or list(self.supported_identity_modes)
-        self.supported_oauth_providers = list(capabilities.get("supported_oauth_providers", [])) or list(self.supported_oauth_providers)
-        db_caps = list(capabilities.get("capabilities", []))
-        if db_caps:
-            self.capabilities = db_caps
         self.config.executor_type = self._resolve_executor_type(self.config.executor_type)
             
 
@@ -232,6 +223,10 @@ class BasePlatform(ABC):
                 return self._handle_check_trial(account, params)
             elif capability_id == "generate_link_browser":
                 return self._handle_generate_link_browser(account, params)
+            elif capability_id in {"generate_trial_link", "payment_link"}:
+                return self._handle_generate_link(account, params)
+            elif capability_id == "payment_link_browser":
+                return self._handle_generate_link_browser(account, params)
             elif capability_id == "create_api_key":
                 return self._handle_create_api_key(account, params)
             else:
@@ -298,11 +293,7 @@ class BasePlatform(ABC):
     
     @classmethod
     def get_platform_capabilities(cls) -> list:
-        """Return the platform's declared capabilities from registry/DB."""
-        from core.registry import get_platform_capabilities
-
-        caps = get_platform_capabilities(cls.name) or {}
-        return list(caps.get("capabilities") or [])
+        return list(cls.capabilities)
 
     @classmethod
     def get_capability_actions(cls) -> list:
@@ -400,8 +391,8 @@ class BasePlatform(ABC):
             from infrastructure.provider_settings_repository import ProviderSettingsRepository
 
             repo = ProviderSettingsRepository()
-            for item in repo.list_enabled("captcha"):
-                _append_candidate(getattr(item, "provider_key", ""))
+            for _, definition in repo.list_enabled("captcha"):
+                _append_candidate(definition.provider_key)
         except Exception:
             for solver_name in self.protocol_captcha_order:
                 _append_candidate(solver_name)
@@ -489,7 +480,7 @@ class BasePlatform(ABC):
         if mailbox_account:
             mailbox_extra = dict(getattr(mailbox_account, "extra", {}) or {})
             snapshot["mailbox"] = {
-                "provider": (self.config.extra or {}).get("mail_provider", ""),
+                "provider": mailbox_extra.get("mailbox_provider_key") or (self.config.extra or {}).get("mail_provider", ""),
                 "email": getattr(mailbox_account, "email", "") or "",
                 "account_id": str(getattr(mailbox_account, "account_id", "") or ""),
             }
@@ -508,14 +499,16 @@ class BasePlatform(ABC):
         extra["identity"] = identity_snapshot
         if identity_snapshot.get("mailbox"):
             extra["verification_mailbox"] = identity_snapshot["mailbox"]
-        provider_accounts = list(extra.get("provider_accounts", []) or [])
-        if isinstance(identity_snapshot.get("provider_account"), dict):
-            provider_accounts.append(identity_snapshot["provider_account"])
-        if provider_accounts:
-            extra["provider_accounts"] = provider_accounts
         provider_resources = list(extra.get("provider_resources", []) or [])
         if isinstance(identity_snapshot.get("provider_resource"), dict):
-            provider_resources.append(identity_snapshot["provider_resource"])
+            resource = identity_snapshot["provider_resource"]
+            provider_resources.append({
+                "provider_type": resource.get("provider_type") or resource.get("resource_type") or "mailbox",
+                "provider_key": resource.get("provider_key") or resource.get("provider_name") or "",
+                "resource_id": resource.get("resource_id") or resource.get("resource_identifier") or "",
+                "resource_value": resource.get("resource_value") or resource.get("handle") or "",
+                "credentials": dict(resource.get("credentials") or {}),
+            })
         if provider_resources:
             extra["provider_resources"] = provider_resources
         account.extra = extra

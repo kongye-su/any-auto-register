@@ -11,7 +11,7 @@ const CATEGORY_GROUPS = [
   { key: 'free', label: '免费 / 开箱即用', desc: '无需自建服务，直接使用' },
   { key: 'selfhost', label: '需要自建服务', desc: '需要自行部署后端服务' },
   { key: 'thirdparty', label: '第三方服务', desc: '需要注册第三方平台获取凭据' },
-  { key: 'custom', label: '自定义', desc: '通过通用 HTTP 驱动对接任意 API' },
+  { key: 'custom', label: '自定义', desc: '选择驱动并填写服务配置' },
 ]
 
 /* ------------------------------------------------------------------ */
@@ -43,7 +43,7 @@ function EditModal({
   provider: ProviderOption; setting: ProviderSetting | null; providerType: string
   onClose: () => void; onSaved: () => void
 }) {
-  const fields = provider.fields || []
+  const fields = provider.fields
   const [form, setForm] = useState<Record<string, string>>(() => {
     const data: Record<string, string> = {}
     for (const field of fields) {
@@ -62,23 +62,24 @@ function EditModal({
   // 加载 async-select 字段的选项
   useEffect(() => {
     for (const field of fields) {
-      if (field.type === 'async-select' && field.asyncUrl && (field.key === 'instant_mail_domain' || !asyncOptions[field.key])) {
+      if (field.type === 'async-select' && field.asyncUrl) {
         setAsyncLoading(prev => ({ ...prev, [field.key]: true }))
         apiFetch(field.asyncUrl)
-          .then((data: any) => {
+          .then((data: unknown[] | { countries?: unknown; services?: unknown; data?: unknown } | null) => {
             const valueKey = field.asyncValueKey || 'value'
             const labelKey = field.asyncLabelKey || 'label'
             // 支持多种响应格式
-            let items: any[] = []
+            let items: unknown[] = []
             if (Array.isArray(data)) items = data
-            else if (data?.countries) items = data.countries
-            else if (data?.services) items = data.services
-            else if (data?.data) items = Array.isArray(data.data) ? data.data : []
+            else if (Array.isArray(data?.countries)) items = data.countries
+            else if (Array.isArray(data?.services)) items = data.services
+            else if (Array.isArray(data?.data)) items = data.data
 
-            const options = items.map((item: any) => {
+            const options = items.filter(item => item != null).map(item => {
               if (typeof item === 'object') {
-                const v = String(item[valueKey] ?? item.id ?? item.country ?? '')
-                const l = String(item[labelKey] ?? item.name ?? item.title ?? item.eng ?? v)
+                const option = item as Record<string, unknown>
+                const v = String(option[valueKey] ?? option.id ?? option.country ?? '')
+                const l = String(option[labelKey] ?? option.name ?? option.title ?? option.eng ?? v)
                 return { value: v, label: field.key === 'instant_mail_domain' ? (l || v) : l ? `${l} (${v})` : v }
               }
               return { value: String(item), label: String(item) }
@@ -89,7 +90,7 @@ function EditModal({
           .finally(() => setAsyncLoading(prev => ({ ...prev, [field.key]: false })))
       }
     }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fields])
 
   const handleSave = async () => {
     const config: Record<string, string> = {}
@@ -100,26 +101,14 @@ function EditModal({
     }
     setSaving(true)
     try {
-      if (setting) {
-        await apiFetch('/provider-settings', {
-          method: 'PUT',
-          body: JSON.stringify({
-            id: setting.id, provider_type: providerType, provider_key: provider.value,
-            display_name: setting.display_name || provider.label,
-            auth_mode: setting.auth_mode || provider.default_auth_mode || '',
-            enabled: true, is_default: setting.is_default, config, auth, metadata: {},
-          }),
-        })
-      } else {
-        await apiFetch('/provider-settings', {
-          method: 'POST',
-          body: JSON.stringify({
-            provider_type: providerType, provider_key: provider.value,
-            display_name: provider.label, auth_mode: provider.default_auth_mode || '',
-            enabled: true, is_default: false, config, auth, metadata: {},
-          }),
-        })
-      }
+      await apiFetch('/provider-settings', {
+        method: setting ? 'PUT' : 'POST',
+        body: JSON.stringify({
+          definition_id: setting?.definition_id ?? provider.id,
+          display_name: setting?.display_name || provider.label,
+          enabled: true, is_default: setting?.is_default ?? false, config, auth,
+        }),
+      })
       invalidateConfigOptionsCache()
       setSaved(true)
       setTimeout(() => { onSaved(); onClose() }, 500)
@@ -145,8 +134,8 @@ function EditModal({
         }),
       })
       setTestResult(result)
-    } catch (e: any) {
-      setTestResult({ ok: false, error: e.message || '测试请求失败' })
+    } catch (e) {
+      setTestResult({ ok: false, error: e instanceof Error && e.message ? e.message : '测试请求失败' })
     } finally {
       setTesting(false)
     }
@@ -272,9 +261,8 @@ export default function ProviderCards({ providerType, catalog, settings, onReloa
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; message?: string; error?: string }>>({})
   const [testingKeys, setTestingKeys] = useState<Record<string, boolean>>({})
 
-  const settingsMap: Record<string, ProviderSetting> = {}
-  for (const s of settings) settingsMap[s.provider_key] = s
-  const defaultKey = settings.find(s => s.is_default)?.provider_key || ''
+  const settingsById = new Map(settings.map(setting => [setting.definition_id, setting]))
+  const defaultId = settings.find(setting => setting.is_default && setting.enabled)?.definition_id
 
   const grouped: Record<string, ProviderOption[]> = {}
   for (const p of catalog) {
@@ -289,32 +277,31 @@ export default function ProviderCards({ providerType, catalog, settings, onReloa
   }
 
   const handleToggle = (provider: ProviderOption, enable: boolean) => withLoading(provider.value, async () => {
-    const setting = settingsMap[provider.value]
-    if (enable && !setting) {
+    const setting = settingsById.get(provider.id)
+    if (enable) {
       await apiFetch('/provider-settings', {
-        method: 'POST',
+        method: setting ? 'PUT' : 'POST',
         body: JSON.stringify({
-          provider_type: providerType, provider_key: provider.value,
-          display_name: provider.label, auth_mode: provider.default_auth_mode || '',
-          enabled: true, is_default: settings.length === 0, config: {}, auth: {}, metadata: {},
+          definition_id: provider.id, display_name: setting?.display_name || provider.label,
+          enabled: true, is_default: setting?.is_default || !settings.some(item => item.enabled),
+          config: setting?.config ?? {}, auth: setting?.auth ?? {},
         }),
       })
-    } else if (!enable && setting) {
-      await apiFetch(`/provider-settings/${setting.id}`, { method: 'DELETE' })
+    } else if (setting) {
+      await apiFetch(`/provider-settings/${setting.definition_id}`, { method: 'DELETE' })
     }
     invalidateConfigOptionsCache()
     await onReload()
   })
 
   const handleSetDefault = (provider: ProviderOption) => withLoading(provider.value, async () => {
-    const setting = settingsMap[provider.value]
+    const setting = settingsById.get(provider.id)
     if (!setting) return
     await apiFetch('/provider-settings', {
       method: 'PUT',
       body: JSON.stringify({
-        id: setting.id, provider_type: providerType, provider_key: provider.value,
-        display_name: setting.display_name, auth_mode: setting.auth_mode,
-        enabled: true, is_default: true, config: setting.config, auth: setting.auth, metadata: {},
+        definition_id: setting.definition_id, display_name: setting.display_name,
+        enabled: true, is_default: true, config: setting.config, auth: setting.auth,
       }),
     })
     invalidateConfigOptionsCache()
@@ -322,7 +309,7 @@ export default function ProviderCards({ providerType, catalog, settings, onReloa
   })
 
   const handleTestInline = async (provider: ProviderOption) => {
-    const setting = settingsMap[provider.value]
+    const setting = settingsById.get(provider.id)
     if (!setting) return
     const key = provider.value
     setTestingKeys(p => ({ ...p, [key]: true }))
@@ -338,23 +325,22 @@ export default function ProviderCards({ providerType, catalog, settings, onReloa
         }),
       })
       setTestResults(p => ({ ...p, [key]: result }))
-    } catch (e: any) {
-      setTestResults(p => ({ ...p, [key]: { ok: false, error: e.message || '测试失败' } }))
+    } catch (e) {
+      setTestResults(p => ({ ...p, [key]: { ok: false, error: e instanceof Error && e.message ? e.message : '测试失败' } }))
     } finally {
       setTestingKeys(p => ({ ...p, [key]: false }))
     }
   }
 
   const handleDelete = (provider: ProviderOption) => withLoading(provider.value, async () => {
-    const setting = settingsMap[provider.value]
+    const setting = settingsById.get(provider.id)
     if (!setting) return
     // Delete the setting
-    await apiFetch(`/provider-settings/${setting.id}`, { method: 'DELETE' })
+    await apiFetch(`/provider-settings/${setting.definition_id}`, { method: 'DELETE' })
     // Delete the definition (only works for non-builtin)
-    const def = catalog.find(p => p.value === provider.value)
-    if (def && !def.is_builtin && (def as any).id) {
+    if (!provider.is_builtin) {
       try {
-        await apiFetch(`/provider-definitions/${(def as any).id}`, { method: 'DELETE' })
+        await apiFetch(`/provider-definitions/${provider.id}`, { method: 'DELETE' })
       } catch {
         // definition delete may fail if it's builtin, ignore
       }
@@ -365,9 +351,9 @@ export default function ProviderCards({ providerType, catalog, settings, onReloa
 
   const renderCard = (provider: ProviderOption, allowDelete = false) => {
     const key = provider.value
-    const setting = settingsMap[key]
-    const isEnabled = !!setting
-    const isDefault = key === defaultKey
+    const setting = settingsById.get(provider.id)
+    const isEnabled = Boolean(setting?.enabled)
+    const isDefault = provider.id === defaultId
     const hasFields = (provider.fields || []).length > 0
 
     return (
@@ -387,7 +373,7 @@ export default function ProviderCards({ providerType, catalog, settings, onReloa
           {/* Right: actions */}
           <div className="flex items-center gap-2 shrink-0">
             <button
-              onClick={() => hasFields && isEnabled ? setEditTarget({ provider, setting }) : undefined}
+              onClick={() => hasFields && setting?.enabled ? setEditTarget({ provider, setting }) : undefined}
               disabled={!hasFields || !isEnabled}
               className={`table-action-btn ${(!hasFields || !isEnabled) ? 'opacity-30 cursor-not-allowed' : ''}`}
             >
@@ -445,8 +431,8 @@ export default function ProviderCards({ providerType, catalog, settings, onReloa
     <>
       <div className="space-y-6">
         {CATEGORY_GROUPS.map(({ key: cat, label, desc }) => {
-          const providers = grouped[cat]
-          if (!providers || providers.length === 0) return null
+          const providers = grouped[cat] || []
+          if (providers.length === 0 && !(cat === 'custom' && onCreateCustom)) return null
 
           // Hide "通用 HTTP 邮箱" from the list — it's the engine behind custom providers
           const visible = cat === 'custom'
@@ -461,13 +447,13 @@ export default function ProviderCards({ providerType, catalog, settings, onReloa
               </div>
               <div className="space-y-1.5">
                 {visible.map(p => renderCard(p, cat === 'custom'))}
-                {cat === 'custom' && (
+                {cat === 'custom' && onCreateCustom && (
                   <button
                     className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--border)] px-4 py-3 text-sm text-[var(--text-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
-                    onClick={() => onCreateCustom?.()}
+                    onClick={onCreateCustom}
                   >
                     <Plus className="h-4 w-4" />
-                    添加自定义{providerType === 'mailbox' ? '邮箱' : providerType === 'captcha' ? '验证' : providerType === 'sms' ? '接码' : providerType === 'vision' ? '视觉' : ''}服务
+                    添加自定义服务
                   </button>
                 )}
               </div>

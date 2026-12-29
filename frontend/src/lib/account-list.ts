@@ -13,9 +13,12 @@ export type AccountListParamsInput = {
   platform: string
   page: number
   email?: string
-  lifecycleStatus?: string
-  validityStatus?: string
-  plan?: string
+  accountType?: string
+  accountStatus?: string
+  subscriptionStatus?: string
+  subscriptionPlan?: string
+  credentialStatus?: string
+  oauthStatus?: string
   pageSize?: number
   sortBy?: AccountSortField
   sortOrder?: AccountSortOrder
@@ -222,9 +225,12 @@ export function buildAccountListParams(input: AccountListParamsInput) {
     sort_order: sortOrder,
   })
   if (input.email) params.set('email', input.email)
-  if (input.lifecycleStatus) params.set('lifecycle_status', input.lifecycleStatus)
-  if (input.validityStatus) params.set('validity_status', input.validityStatus)
-  if (input.plan) params.set('plan', input.plan)
+  if (input.accountType) params.set('account_type', input.accountType)
+  if (input.accountStatus) params.set('account_status', input.accountStatus)
+  if (input.subscriptionStatus) params.set('subscription_status', input.subscriptionStatus)
+  if (input.subscriptionPlan) params.set('subscription_plan', input.subscriptionPlan)
+  if (input.credentialStatus) params.set('credential_status', input.credentialStatus)
+  if (input.oauthStatus) params.set('oauth_status', input.oauthStatus)
   if (input.createdAfter) params.set('created_after', input.createdAfter)
   if (input.createdBefore) params.set('created_before', input.createdBefore)
   return params

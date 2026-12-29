@@ -17,12 +17,7 @@ class HeroSmsQueryRequest(BaseModel):
 
 
 def _saved_herosms_config() -> dict:
-    repo = ProviderSettingsRepository()
-    # 兼容旧版 provider_key "herosms" 和新版 "herosms_api"
-    config = repo.resolve_runtime_settings("sms", "herosms_api", {})
-    if not config.get("herosms_api_key"):
-        config = repo.resolve_runtime_settings("sms", "herosms", {})
-    return config
+    return ProviderSettingsRepository().resolve_runtime_settings("sms", "herosms_api")
 
 
 def _safe_float(value, default: float) -> float:

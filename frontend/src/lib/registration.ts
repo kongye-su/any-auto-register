@@ -1,7 +1,5 @@
-type ChoiceOption = {
-  value: string
-  label: string
-}
+import type { PlatformInfo } from '@/lib/app-data'
+import type { ChoiceOption } from '@/lib/config-options'
 
 export function hasReusableOAuthBrowser(config: {
   chrome_user_data_dir?: string
@@ -34,7 +32,7 @@ export function pickOAuthExecutor(
   return supportedExecutors[0] || ''
 }
 
-export function buildRegistrationOptions(platformMeta: any) {
+export function buildRegistrationOptions(platformMeta?: Partial<PlatformInfo> | null) {
   const supportedModes: string[] = platformMeta?.supported_identity_modes || []
   const supportedOAuth: string[] = platformMeta?.supported_oauth_providers || []
   const identityModeOptions: ChoiceOption[] = platformMeta?.supported_identity_mode_options || []

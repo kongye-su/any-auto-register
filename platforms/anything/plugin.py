@@ -27,6 +27,10 @@ class AnythingPlatform(BasePlatform):
     display_name = "Anything"
     version = "1.0.0"
     allowed_plans = ("unknown",)
+    supported_executors = ["protocol"]
+    supported_identity_modes = ["mailbox"]
+    supported_oauth_providers = []
+    capabilities = ["get_account_state", "generate_checkout_link"]
 
     def __init__(self, config: RegisterConfig = None, mailbox: BaseMailbox = None):
         super().__init__(config)

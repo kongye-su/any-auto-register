@@ -5,7 +5,6 @@ from datetime import datetime, timezone
 from sqlmodel import Session, select
 
 from core.db import ProviderDefinitionModel, ProviderSettingModel, engine
-from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
 
 
 def _utcnow() -> datetime:
@@ -13,9 +12,6 @@ def _utcnow() -> datetime:
 
 
 class ProviderSettingsRepository:
-    def __init__(self, definitions: ProviderDefinitionsRepository | None = None):
-        self.definitions = definitions or ProviderDefinitionsRepository()
-
     @staticmethod
     def with_field_defaults(
         definition: ProviderDefinitionModel | None,
@@ -34,143 +30,117 @@ class ProviderSettingsRepository:
                 resolved[field_key] = default_value
         return resolved
 
-    def list_by_type(self, provider_type: str) -> list[ProviderSettingModel]:
-        with Session(engine) as session:
-            return session.exec(
-                select(ProviderSettingModel)
-                .where(ProviderSettingModel.provider_type == provider_type)
-                .order_by(ProviderSettingModel.id)
-            ).all()
+    @staticmethod
+    def _select_by_type(provider_type: str):
+        return (
+            select(ProviderSettingModel, ProviderDefinitionModel)
+            .join(ProviderDefinitionModel, ProviderDefinitionModel.id == ProviderSettingModel.definition_id)
+            .where(ProviderDefinitionModel.provider_type == provider_type)
+        )
 
-    def get(self, setting_id: int) -> ProviderSettingModel | None:
+    def list_by_type(self, provider_type: str):
         with Session(engine) as session:
-            return session.get(ProviderSettingModel, setting_id)
+            return session.exec(self._select_by_type(provider_type).order_by(ProviderSettingModel.definition_id)).all()
 
     def get_by_key(self, provider_type: str, provider_key: str) -> ProviderSettingModel | None:
         with Session(engine) as session:
-            return session.exec(
-                select(ProviderSettingModel)
-                .where(ProviderSettingModel.provider_type == provider_type)
-                .where(ProviderSettingModel.provider_key == provider_key)
+            row = session.exec(
+                self._select_by_type(provider_type).where(ProviderDefinitionModel.provider_key == provider_key)
             ).first()
+            return row[0] if row else None
 
     def resolve_runtime_settings(self, provider_type: str, provider_key: str, overrides: dict | None = None) -> dict:
-        definition = self.definitions.get_by_key(provider_type, provider_key)
-        item = self.get_by_key(provider_type, provider_key)
-        payload: dict = {}
-        if item:
-            payload.update(item.get_config())
-            payload.update(item.get_auth())
-        payload.update(dict(overrides or {}))
-        return self.with_field_defaults(definition, payload)
-
-    def list_enabled(self, provider_type: str) -> list[ProviderSettingModel]:
         with Session(engine) as session:
-            items = session.exec(
-                select(ProviderSettingModel)
-                .where(ProviderSettingModel.provider_type == provider_type)
-                .where(ProviderSettingModel.enabled == True)  # noqa: E712
-                .order_by(ProviderSettingModel.id)
+            row = session.exec(
+                select(ProviderDefinitionModel, ProviderSettingModel)
+                .outerjoin(ProviderSettingModel, ProviderSettingModel.definition_id == ProviderDefinitionModel.id)
+                .where(ProviderDefinitionModel.provider_type == provider_type, ProviderDefinitionModel.provider_key == provider_key)
+            ).first()
+            if row is None:
+                return dict(overrides or {})
+            definition, item = row
+            payload = {**item.get_config(), **item.get_auth()} if item else {}
+            payload.update(overrides or {})
+            return self.with_field_defaults(definition, payload)
+
+    def list_enabled(self, provider_type: str):
+        with Session(engine) as session:
+            return session.exec(
+                self._select_by_type(provider_type)
+                .where(ProviderSettingModel.enabled.is_(True))
+                .order_by(ProviderSettingModel.is_default.desc(), ProviderSettingModel.definition_id)
             ).all()
-        return sorted(items, key=lambda item: (not bool(item.is_default), int(item.id or 0)))
 
     def get_enabled_captcha_order(self) -> list[str]:
-        configured = [
-            item.provider_key
-            for item in self.list_enabled("captcha")
-            if item.provider_key not in {"", "manual", "local_solver"}
+        return [
+            definition.provider_key
+            for _, definition in self.list_enabled("captcha")
+            if definition.provider_key not in {"", "manual", "local_solver"}
         ]
-        merged: list[str] = []
-        for key in configured:
-            normalized = str(key or "").strip()
-            if not normalized or normalized in {"manual", "local_solver"} or normalized in merged:
-                continue
-            merged.append(normalized)
-        return merged
 
-    def get_default_provider_key(self, provider_type: str, *, enabled_only: bool = True) -> str:
-        items = self.list_enabled(provider_type) if enabled_only else self.list_by_type(provider_type)
-        return str(items[0].provider_key or "") if items else ""
+    def get_default_provider_key(self, provider_type: str) -> str:
+        items = self.list_enabled(provider_type)
+        return items[0][1].provider_key if items else ""
 
-    def delete(self, setting_id: int) -> bool:
+    def delete(self, definition_id: int) -> bool:
         with Session(engine) as session:
-            item = session.get(ProviderSettingModel, setting_id)
-            if not item:
+            item = session.get(ProviderSettingModel, definition_id)
+            if item is None:
                 return False
-            provider_type = item.provider_type
-            is_default = bool(item.is_default)
+            if item.is_default:
+                definition = session.get(ProviderDefinitionModel, definition_id)
+                row = session.exec(
+                    self._select_by_type(definition.provider_type)
+                    .where(ProviderSettingModel.definition_id != definition_id, ProviderSettingModel.enabled.is_(True))
+                    .order_by(ProviderSettingModel.definition_id)
+                ).first()
+                if row:
+                    replacement, _ = row
+                    replacement.is_default = True
+                    replacement.updated_at = _utcnow()
             session.delete(item)
             session.commit()
-
-            remaining = session.exec(
-                select(ProviderSettingModel)
-                .where(ProviderSettingModel.provider_type == provider_type)
-                .order_by(ProviderSettingModel.id)
-            ).all()
-            if is_default and remaining:
-                fallback = remaining[0]
-                fallback.is_default = True
-                fallback.updated_at = _utcnow()
-                session.add(fallback)
-                session.commit()
-                self._sync_legacy_config(provider_type, fallback)
             return True
 
     def save(
         self,
         *,
-        setting_id: int | None,
-        provider_type: str,
-        provider_key: str,
+        definition_id: int,
         display_name: str,
-        auth_mode: str,
         enabled: bool,
         is_default: bool,
         config: dict,
         auth: dict,
-        metadata: dict,
-    ) -> ProviderSettingModel:
-        definition = self.definitions.get_by_key(provider_type, provider_key)
-        if not definition:
-            raise ValueError(f"未知 provider: {provider_type}/{provider_key}")
-
-        with Session(engine) as session:
-            if setting_id:
-                item = session.get(ProviderSettingModel, setting_id)
-                if not item:
-                    raise ValueError("provider setting 不存在")
-            else:
-                item = session.exec(
-                    select(ProviderSettingModel)
-                    .where(ProviderSettingModel.provider_type == provider_type)
-                    .where(ProviderSettingModel.provider_key == provider_key)
-                ).first()
-                if not item:
-                    item = ProviderSettingModel(
-                        provider_type=provider_type,
-                        provider_key=provider_key,
-                    )
-                    item.created_at = _utcnow()
+    ) -> tuple[ProviderSettingModel, ProviderDefinitionModel]:
+        with Session(engine, expire_on_commit=False) as session:
+            definition = session.get(ProviderDefinitionModel, definition_id)
+            if definition is None:
+                raise ValueError("provider definition 不存在")
+            item = session.get(ProviderSettingModel, definition_id)
+            if item is None:
+                item = ProviderSettingModel(definition_id=definition_id)
 
             if is_default:
-                for other in session.exec(
-                    select(ProviderSettingModel).where(ProviderSettingModel.provider_type == provider_type)
+                for other, _ in session.exec(
+                    self._select_by_type(definition.provider_type)
+                    .where(ProviderSettingModel.definition_id != definition_id, ProviderSettingModel.is_default.is_(True))
                 ).all():
-                    if other.id != item.id and other.is_default:
-                        other.is_default = False
-                        other.updated_at = _utcnow()
-                        session.add(other)
+                    other.is_default = False
+                    other.updated_at = _utcnow()
 
-            item.display_name = display_name or definition.label or provider_key
-            item.auth_mode = auth_mode or definition.default_auth_mode or ""
-            item.enabled = bool(enabled)
-            item.is_default = bool(is_default)
+            config = dict(config)
+            auth = dict(auth)
+            for field in definition.get_fields():
+                key = field.get("key")
+                if field.get("category") == "auth" and key in config:
+                    auth.setdefault(key, config.pop(key))
+
+            item.display_name = display_name or definition.label or definition.provider_key
+            item.enabled = enabled
+            item.is_default = is_default
             item.set_config(self.with_field_defaults(definition, config, category="config"))
             item.set_auth(self.with_field_defaults(definition, auth, category="auth"))
-            item.set_metadata(metadata or {})
             item.updated_at = _utcnow()
             session.add(item)
             session.commit()
-            session.refresh(item)
-
-        return item
+            return item, definition

@@ -3,9 +3,8 @@ from datetime import datetime, timezone
 
 from sqlmodel import Session, select
 
-from .account_graph import load_account_graphs, patch_account_graph
-from .base_platform import AccountStatus, RegisterConfig
-from .db import engine, AccountModel
+from .base_platform import RegisterConfig
+from .db import engine, AccountModel, AccountStateModel, AccountSubscriptionModel
 from .platform_accounts import build_platform_account
 from .registry import get, load_all
 import threading
@@ -46,17 +45,14 @@ class Scheduler:
         now = int(datetime.now(timezone.utc).timestamp())
         with Session(engine) as s:
             accounts = s.exec(select(AccountModel)).all()
-            graphs = load_account_graphs(s, [int(acc.id or 0) for acc in accounts if acc.id])
             updated = 0
             for acc in accounts:
-                graph = graphs.get(int(acc.id or 0), {})
-                if graph.get("lifecycle_status") != "trial":
+                subscription = s.get(AccountSubscriptionModel, acc.id)
+                if not subscription or subscription.subscription_status != "trial":
                     continue
-                trial_end_time = int((graph.get("overview") or {}).get("trial_end_time") or 0)
-                if trial_end_time and trial_end_time < now:
-                    acc.updated_at = datetime.now(timezone.utc)
-                    patch_account_graph(s, acc, lifecycle_status=AccountStatus.EXPIRED.value)
-                    s.add(acc)
+                if subscription.expires_at and int(subscription.expires_at.timestamp()) < now:
+                    subscription.subscription_status = "expired"
+                    s.add(subscription)
                     updated += 1
             s.commit()
             if updated:
@@ -71,10 +67,9 @@ class Scheduler:
                 q = q.where(AccountModel.platform == platform)
             q = q.order_by(AccountModel.created_at.desc(), AccountModel.id.desc())
             accounts = s.exec(q.limit(limit)).all()
-            graphs = load_account_graphs(s, [int(acc.id or 0) for acc in accounts if acc.id])
             accounts = [
                 acc for acc in accounts
-                if graphs.get(int(acc.id or 0), {}).get("lifecycle_status") in {"registered", "trial", "subscribed"}
+                if (s.get(AccountStateModel, acc.id) is None or s.get(AccountStateModel, acc.id).account_status == "valid")
             ]
 
         results = {"valid": 0, "invalid": 0, "error": 0}
@@ -91,16 +86,15 @@ class Scheduler:
                 with Session(engine) as s:
                     a = s.get(AccountModel, acc.id)
                     if a:
-                        a.updated_at = datetime.now(timezone.utc)
-                        summary_updates = {"checked_at": _utcnow_iso(), "valid": valid}
+                        state = s.get(AccountStateModel, a.id) or AccountStateModel(account_id=a.id, account_status="valid")
+                        state.account_status = "valid" if valid else "invalid"
+                        state.checked_at = datetime.now(timezone.utc)
+                        state.check_error = ""
                         if hasattr(plugin, "get_last_check_overview"):
-                            summary_updates.update(plugin.get_last_check_overview() or {})
-                        patch_account_graph(
-                            s,
-                            a,
-                            summary_updates=summary_updates,
-                        )
-                        s.add(a)
+                            overview = plugin.get_last_check_overview() or {}
+                            actual_email = overview.get("actual_email") or overview.get("remote_email")
+                            state.actual_email = str(actual_email) if actual_email and actual_email != a.email else ""
+                        s.add(state)
                         s.commit()
                 if valid:
                     results["valid"] += 1

@@ -649,7 +649,7 @@ class HeroSmsProvider(BaseSmsProvider):
         # 这样能确保拿到物理号码（而不是被分配虚拟号码）
         effective_max_price = self.max_price if self.max_price > 0 else 1
         try:
-            prices = self.get_prices(service=service, country=country)
+            prices = self.get_prices(service=service, country=country) if self.max_price > 0 else {}
             # getPrices 返回格式: {country_id: {service_code: {cost, count}}}
             country_prices = prices.get(str(country)) or prices.get(country) or {}
             service_prices = country_prices.get(service) or {}

@@ -9,7 +9,7 @@ import {
   mergeTaskLogEvents,
   shouldLoadOlderLogs,
 } from '@/lib/task-log-events'
-import { formatTaskProgressLabel, getTaskStatusText, isTerminalTaskStatus } from '@/lib/tasks'
+import { formatTaskProgressLabel, getTaskStatusText, isTerminalTaskStatus, type TaskSnapshot } from '@/lib/tasks'
 import { Check, ChevronDown } from 'lucide-react'
 
 export type TaskLogLevel = 'debug' | 'info' | 'warning' | 'error'
@@ -35,6 +35,17 @@ type TaskLogEntry = {
   level: string
   message?: string
 }
+
+type TaskLogPayload = {
+  id?: number | string
+  line?: string
+  level?: string
+  message?: string
+  done?: boolean
+  status?: string
+}
+
+type TaskLogPage = { items: TaskLogPayload[]; has_more: boolean }
 
 function normalizeLevel(level?: string | null): string {
   const value = String(level || 'info').trim().toLowerCase()
@@ -65,7 +76,7 @@ function lineTone(level: string) {
   return 'border-[var(--border)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
 }
 
-function toEntry(payload: any, fallbackId: number): TaskLogEntry | null {
+function toEntry(payload: TaskLogPayload | null, fallbackId: number): TaskLogEntry | null {
   const eventId = Number(payload?.id || 0)
   const line = String(payload?.line || payload?.message || '').trim()
   if (!line) return null
@@ -87,7 +98,7 @@ export function TaskLogPanel({
   defaultLevel?: TaskLogLevel
 }) {
   const [entries, setEntries] = useState<TaskLogEntry[]>([])
-  const [task, setTask] = useState<any | null>(null)
+  const [task, setTask] = useState<TaskSnapshot | null>(null)
   const [doneStatus, setDoneStatus] = useState<string | null>(null)
   const [levelFilter, setLevelFilter] = useState<TaskLogLevel>(defaultLevel)
   const [loadingOlder, setLoadingOlder] = useState(false)
@@ -173,7 +184,7 @@ export function TaskLogPanel({
       onDoneRef.current?.(status)
     }
 
-    const pushLiveEvent = (payload: any) => {
+    const pushLiveEvent = (payload: TaskLogPayload | null) => {
       if (cancelled) return
 
       const eventId = Number(payload?.id || 0)
@@ -200,7 +211,7 @@ export function TaskLogPanel({
 
     const loadInitialPage = async () => {
       // Latest page first (before=0 means no upper bound, newest-first then reverse to asc).
-      const data = await apiFetch(
+      const data: TaskLogPage = await apiFetch(
         buildTaskEventsPath({
           taskId,
           before: 0,
@@ -245,7 +256,7 @@ export function TaskLogPanel({
 
     const bootstrap = async () => {
       try {
-        const latest = await apiFetch(`/tasks/${taskId}`)
+        const latest: TaskSnapshot = await apiFetch(`/tasks/${taskId}`)
         if (cancelled) return
         setTask(latest)
         await loadInitialPage()
@@ -266,7 +277,7 @@ export function TaskLogPanel({
         pollTimer = window.setInterval(async () => {
           if (cancelled || doneRef.current || sseHealthyRef.current) return
           try {
-            const data = await apiFetch(
+            const data: TaskLogPage = await apiFetch(
               buildTaskEventsPath({
                 taskId,
                 since: newestIdRef.current,
@@ -274,7 +285,7 @@ export function TaskLogPanel({
               }),
             )
             for (const item of data.items || []) pushLiveEvent(item)
-            const latestTask = await apiFetch(`/tasks/${taskId}`)
+            const latestTask: TaskSnapshot = await apiFetch(`/tasks/${taskId}`)
             if (cancelled) return
             setTask(latestTask)
             if (isTerminalTaskStatus(latestTask.status)) markDone(latestTask.status)
@@ -315,7 +326,7 @@ export function TaskLogPanel({
     const previousTop = scroller?.scrollTop || 0
 
     try {
-      const data = await apiFetch(
+      const data: TaskLogPage = await apiFetch(
         buildTaskEventsPath({
           taskId,
           before,

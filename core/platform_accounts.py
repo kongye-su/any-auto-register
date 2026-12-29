@@ -2,41 +2,43 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlmodel import Session
+from sqlmodel import Session, select
 
-from core.account_graph import load_account_graphs, sync_account_graph
 from core.base_platform import Account as PlatformAccount
 from core.base_platform import AccountStatus
-from core.db import AccountModel
+from core.db import AccountModel, AccountCredentialModel, AccountOAuthCredentialModel, AccountProviderResourceModel, AccountStateModel, AccountSubscriptionModel
 
 
 PLATFORM_TOKEN_KEY_PRIORITY: dict[str, list[str]] = {
-    "cursor": ["session_token", "sessionToken", "legacy_token"],
-    "chatgpt": ["access_token", "accessToken", "legacy_token", "session_token", "sessionToken"],
-    "kiro": ["accessToken", "access_token", "legacy_token", "sessionToken", "session_token"],
-    "trae": ["legacy_token", "access_token", "accessToken"],
-    "blink": ["firebase_refresh_token", "legacy_token", "refresh_token", "access_token", "session_token"],
-    "windsurf": ["session_token", "sessionToken", "legacy_token", "auth_token", "authToken"],
+    "cursor": ["session_token"],
+    "chatgpt": ["access_token", "session_token"],
+    "kiro": ["access_token", "session_token"],
+    "trae": ["token", "access_token"],
+    "blink": ["firebase_refresh_token", "refresh_token", "access_token", "session_token"],
+    "windsurf": ["session_token", "auth_token"],
 }
 
 
 def _load_graph(session: Session, model: AccountModel) -> dict[str, Any]:
     account_id = int(model.id or 0)
-    graphs = load_account_graphs(session, [account_id]) if account_id else {}
-    graph = graphs.get(account_id)
-    if graph is None and account_id:
-        sync_account_graph(session, model)
-        session.commit()
-        graph = load_account_graphs(session, [account_id]).get(account_id, {})
-    return graph or {}
+    state = session.get(AccountStateModel, account_id)
+    sub = session.get(AccountSubscriptionModel, account_id)
+    credentials = session.get(AccountCredentialModel, account_id)
+    oauth = session.get(AccountOAuthCredentialModel, account_id)
+    resources = session.exec(select(AccountProviderResourceModel).where(AccountProviderResourceModel.account_id == account_id)).all()
+    data = credentials.get_data() if credentials else {}
+    if oauth:
+        data.update(oauth.get_extra())
+        data.update({key: value for key, value in {"access_token": oauth.access_token, "refresh_token": oauth.refresh_token}.items() if value})
+    extra = model.get_extra()
+    overview = sub.get_usage() if sub else {}
+    if sub:
+        overview.update(plan=sub.subscription_plan, expires_at=sub.expires_at)
+    return {"state": state, "subscription": sub, "credential_data": data, "provider_resources": resources, "overview": overview, "account_status": state.account_status if state else ""}
 
 
 def _platform_credentials(graph: dict[str, Any]) -> list[dict[str, Any]]:
-    return [
-        item
-        for item in list(graph.get("credentials") or [])
-        if isinstance(item, dict) and item.get("scope") == "platform"
-    ]
+    return [{"key": key, "value": value, "credential_type": "token" if key.endswith("token") else "secret"} for key, value in dict(graph.get("credential_data") or {}).items()]
 
 
 def _credential_value(graph: dict[str, Any], *keys: str) -> str:
@@ -52,7 +54,7 @@ def resolve_primary_token(model: AccountModel, graph: dict[str, Any] | None = No
     graph = graph or {}
     priority = PLATFORM_TOKEN_KEY_PRIORITY.get(
         model.platform,
-        ["access_token", "accessToken", "session_token", "sessionToken", "legacy_token"],
+        ["access_token", "session_token", "token"],
     )
     token = _credential_value(graph, *priority)
     if token:
@@ -72,17 +74,17 @@ def _overview_value(graph: dict[str, Any], key: str, default: Any = "") -> Any:
 
 def build_platform_extra(model: AccountModel, graph: dict[str, Any] | None = None) -> dict[str, Any]:
     graph = graph or {}
-    extra: dict[str, Any] = {}
+    extra = model.get_extra()
     overview = graph.get("overview")
     if isinstance(overview, dict) and overview:
         extra["account_overview"] = overview
-        for key in ("cashier_url", "region", "trial_end_time"):
-            if overview.get(key) not in (None, ""):
-                extra[key] = overview.get(key)
-    provider_accounts = list(graph.get("provider_accounts") or [])
-    if provider_accounts:
-        extra["provider_accounts"] = provider_accounts
-    provider_resources = list(graph.get("provider_resources") or [])
+        subscription = graph.get("subscription")
+        if subscription and subscription.expires_at:
+            extra["expires_at"] = subscription.expires_at.isoformat()
+    provider_resources = [
+        {"provider_type": row.provider_type, "provider_key": row.provider_key, "resource_id": row.resource_id, "resource_value": row.resource_value, "credentials": row.get_credentials()}
+        for row in graph.get("provider_resources", [])
+    ]
     if provider_resources:
         extra["provider_resources"] = provider_resources
     for item in _platform_credentials(graph):
@@ -90,23 +92,30 @@ def build_platform_extra(model: AccountModel, graph: dict[str, Any] | None = Non
         value = item.get("value")
         if key and value not in (None, ""):
             extra[key] = value
+    if model.platform == "kiro":
+        for key in ("access_token", "refresh_token", "client_id", "client_secret"):
+            if key in extra:
+                first, second = key.split("_")
+                extra[first + second.title()] = extra[key]
     return extra
 
 
 def build_platform_account(session: Session, model: AccountModel) -> PlatformAccount:
     graph = _load_graph(session, model)
     try:
-        status = AccountStatus(_overview_value(graph, "lifecycle_status", AccountStatus.REGISTERED.value) or AccountStatus.REGISTERED.value)
+        status = AccountStatus.TRIAL if graph.get("subscription") and graph["subscription"].subscription_status == "trial" else AccountStatus.SUBSCRIBED if graph.get("subscription") and graph["subscription"].subscription_status == "subscribed" else AccountStatus.REGISTERED
     except ValueError:
         status = AccountStatus.REGISTERED
-    return PlatformAccount(
+    account = PlatformAccount(
         platform=model.platform,
         email=model.email,
         password=model.password,
-        user_id=model.user_id,
-        region=str(_overview_value(graph, "region", "") or ""),
+        user_id=str(model.get_extra().get("user_id") or ""),
+        region=str(model.get_extra().get("region") or ""),
         token=resolve_primary_token(model, graph),
         status=status,
-        trial_end_time=int(_overview_value(graph, "trial_end_time", 0) or 0),
+        trial_end_time=int(graph["subscription"].expires_at.timestamp()) if graph.get("subscription") and graph["subscription"].expires_at else 0,
         extra=build_platform_extra(model, graph),
     )
+    account.token = resolve_primary_token(model, graph)
+    return account

@@ -31,11 +31,12 @@ class GrokOAuthService:
 
     @staticmethod
     def _credential_values(account: AccountRecord) -> dict[str, str]:
-        return {
-            str(item.get("key") or "").strip(): str(item.get("value") or "").strip()
-            for item in account.credentials or []
-            if isinstance(item, dict) and str(item.get("key") or "").strip()
-        }
+        credential_data = account.credentials or {}
+        if isinstance(credential_data, list):
+            credential_data = {item.get("key"): item.get("value") for item in credential_data if isinstance(item, dict)}
+        values = {str(key): str(value or "").strip() for key, value in dict(credential_data.get("data") or credential_data).items()}
+        values.update({str(key): str(value or "").strip() for key, value in account.extra.items() if key in {"sso", "sso_rw"}})
+        return values
 
     @staticmethod
     def _token_datetime(value: object, field_name: str) -> datetime:
@@ -51,7 +52,6 @@ class GrokOAuthService:
             last_refresh_at = ensure_utc_datetime(self.now_fn())
         self.repository.save(
             account_id=account.id,
-            platform="grok",
             access_token=str(token_data.get("access_token") or "").strip(),
             refresh_token=str(token_data.get("refresh_token") or "").strip(),
             expires_at=expires_at,
@@ -88,7 +88,7 @@ class GrokOAuthService:
         if mode not in {"authorize", "refresh"}:
             raise ValueError(f"Unsupported Grok OAuth mode: {mode}")
 
-        stored = self.repository.get(account.id, "grok")
+        stored = self.repository.get(account.id)
         has_tokens = bool(
             stored
             and str(stored.access_token or "").strip()

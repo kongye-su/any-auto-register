@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { getConfig, getConfigOptions, getPlatforms, invalidateConfigCache, invalidateConfigOptionsCache, invalidatePlatformsCache } from '@/lib/app-data'
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { getConfig, getConfigOptions, invalidateConfigCache, invalidateConfigOptionsCache } from '@/lib/app-data'
 import type { ChoiceOption, ConfigOptionsResponse, ProviderDriver, ProviderField as ProviderFieldDef, ProviderOption, ProviderSetting } from '@/lib/config-options'
 import { getCaptchaStrategyLabel } from '@/lib/config-options'
 import { apiFetch } from '@/lib/utils'
@@ -7,17 +7,17 @@ import { Button } from '@/components/ui/button'
 import { SearchableSelect } from '@/components/ui/searchable-select'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
-import { Save, Eye, EyeOff, Mail, Shield, Cpu, Sliders, Plus, X, Orbit, Package2, MessageSquare } from 'lucide-react'
+import { Save, Eye, EyeOff, Mail, Shield, Cpu, Plus, X, Orbit, Package2, MessageSquare, Network, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import ProviderCards from '@/components/settings/ProviderCards'
 
-const PROVIDER_TYPES = ['mailbox', 'captcha', 'sms', 'vision'] as const
+const PROVIDER_TYPES = ['mailbox', 'captcha', 'sms', 'vision', 'proxy'] as const
 
 type ProviderType = typeof PROVIDER_TYPES[number]
 
 const PROVIDER_META: Record<ProviderType, {
   tabLabel: string
-  icon: any
+  icon: LucideIcon
   detailTitle: string
   addTitle: string
   createTitle: string
@@ -96,7 +96,22 @@ const PROVIDER_META: Record<ProviderType, {
     emptyText: '当前没有视觉 provider 配置，请先新增一个 provider。',
     metricLabel: '视觉服务',
   },
-
+  proxy: {
+    tabLabel: '代理服务',
+    icon: Network,
+    detailTitle: '代理 Provider 详情',
+    addTitle: '新增代理 Provider',
+    createTitle: '新建代理 Provider',
+    addDialogHint: '从代理服务目录中选择',
+    usageHint: '在此配置动态代理服务及其默认项。',
+    usageHintClassName: 'rounded-lg border border-[var(--accent-edge)] bg-[var(--accent-soft)] px-4 py-3 text-sm text-[var(--text-secondary)]',
+    listTitle: '代理 Provider 列表',
+    listDescription: count => `${count} 个配置`,
+    noAvailableText: '当前没有可新增的代理 provider',
+    availableText: count => `还有 ${count} 个代理 provider 可新增`,
+    emptyText: '当前没有代理 provider 配置。',
+    metricLabel: '代理服务',
+  },
 }
 
 function SettingsMetric({
@@ -106,7 +121,7 @@ function SettingsMetric({
 }: {
   label: string
   value: string | number
-  icon: any
+  icon: LucideIcon
 }) {
   return (
     <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-pane)]/58 px-3 py-2.5">
@@ -123,138 +138,7 @@ function SettingsMetric({
   )
 }
 
-function PlatformCapsTab() {
-  const [platforms, setPlatforms] = useState<any[]>([])
-  const [drafts, setDrafts] = useState<Record<string, any>>({})
-  const [saving, setSaving] = useState<Record<string, boolean>>({})
-  const [saved, setSaved] = useState<Record<string, boolean>>({})
-
-  useEffect(() => {
-    getPlatforms().then((list: any[]) => {
-      setPlatforms(list)
-      const init: Record<string, any> = {}
-      list.forEach(p => {
-        init[p.name] = {
-          supported_executors: [...p.supported_executors],
-          supported_identity_modes: [...p.supported_identity_modes],
-          supported_oauth_providers: [...p.supported_oauth_providers],
-        }
-      })
-      setDrafts(init)
-    })
-  }, [])
-
-  const toggle = (name: string, field: string, value: string) => {
-    setDrafts(d => {
-      const arr: string[] = [...(d[name]?.[field] || [])]
-      const idx = arr.indexOf(value)
-      if (idx >= 0) arr.splice(idx, 1); else arr.push(value)
-      return { ...d, [name]: { ...d[name], [field]: arr } }
-    })
-  }
-
-  const save = async (name: string) => {
-    setSaving(s => ({ ...s, [name]: true }))
-    try {
-      await apiFetch(`/platforms/${name}/capabilities`, { method: 'PUT', body: JSON.stringify(drafts[name]) })
-      invalidatePlatformsCache()
-      setSaved(s => ({ ...s, [name]: true }))
-      setTimeout(() => setSaved(s => ({ ...s, [name]: false })), 2000)
-    } finally { setSaving(s => ({ ...s, [name]: false })) }
-  }
-
-  const reset = async (name: string) => {
-    await apiFetch(`/platforms/${name}/capabilities`, { method: 'DELETE' })
-    invalidatePlatformsCache()
-    const list = await getPlatforms({ force: true })
-    const p = list.find((x: any) => x.name === name)
-    if (p) setDrafts(d => ({
-      ...d,
-      [name]: {
-        supported_executors: [...p.supported_executors],
-        supported_identity_modes: [...p.supported_identity_modes],
-        supported_oauth_providers: [...p.supported_oauth_providers],
-      },
-    }))
-  }
-
-  return (
-    <div className="space-y-4">
-      {platforms.map(p => {
-        const draft = drafts[p.name] || {}
-        const executors: string[] = draft.supported_executors || []
-        const modes: string[] = draft.supported_identity_modes || []
-        const oauths: string[] = draft.supported_oauth_providers || []
-        const executorOptions: ChoiceOption[] = p.supported_executor_options || []
-        const identityOptions: ChoiceOption[] = p.supported_identity_mode_options || []
-        const oauthOptions: ChoiceOption[] = p.supported_oauth_provider_options || []
-        return (
-          <div key={p.name} className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-5">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="text-sm font-semibold text-[var(--text-primary)]">{p.display_name}</h3>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5">{p.name} v{p.version}</p>
-              </div>
-              <button onClick={() => reset(p.name)}
-                className="table-action-btn">
-                恢复默认
-              </button>
-            </div>
-            <div className="space-y-3">
-              <div>
-                <p className="text-xs text-[var(--text-muted)] mb-2">执行方式</p>
-                <div className="flex flex-wrap gap-4">
-                  {executorOptions.map(option => (
-                    <label key={option.value} className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer">
-                      <input type="checkbox" checked={executors.includes(option.value)}
-                        onChange={() => toggle(p.name, 'supported_executors', option.value)}
-                        className="checkbox-accent" />
-                      {option.label}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <p className="text-xs text-[var(--text-muted)] mb-2">注册身份</p>
-                <div className="flex gap-4">
-                  {identityOptions.map(option => (
-                    <label key={option.value} className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer">
-                      <input type="checkbox" checked={modes.includes(option.value)}
-                        onChange={() => toggle(p.name, 'supported_identity_modes', option.value)}
-                        className="checkbox-accent" />
-                      {option.label}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <p className="text-xs text-[var(--text-muted)] mb-2">第三方入口</p>
-                <div className="flex flex-wrap gap-4">
-                  {oauthOptions.map(option => (
-                    <label key={option.value} className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer">
-                      <input type="checkbox" checked={oauths.includes(option.value)}
-                        onChange={() => toggle(p.name, 'supported_oauth_providers', option.value)}
-                        className="checkbox-accent" />
-                      {option.label}
-                    </label>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div className="mt-4">
-              <Button size="sm" onClick={() => save(p.name)} disabled={saving[p.name]}>
-                <Save className="h-3.5 w-3.5 mr-1" />
-                {saved[p.name] ? '已保存 ✓' : saving[p.name] ? '保存中...' : '保存'}
-              </Button>
-            </div>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-const TABS: { id: string; label: string; icon: any; sections?: any[] }[] = [
+const TABS: { id: string; label: string; icon: LucideIcon; sections?: { section: string; desc?: string; items: ProviderFieldDef[] }[] }[] = [
   {
     id: 'register', label: '注册策略', icon: Cpu,
     sections: [{
@@ -292,7 +176,7 @@ const TABS: { id: string; label: string; icon: any; sections?: any[] }[] = [
     sections: [],
   },
   {
-    id: 'platform_caps', label: '高级：平台能力', icon: Sliders,
+    id: 'proxy', label: PROVIDER_META.proxy.tabLabel, icon: PROVIDER_META.proxy.icon,
     sections: [],
   },
   {
@@ -322,7 +206,17 @@ const TABS: { id: string; label: string; icon: any; sections?: any[] }[] = [
   },
 ]
 
-function Field({ field, form, setForm, showSecret, setShowSecret, selectOptions }: any) {
+type SecretControls = {
+  showSecret: Record<string, boolean>
+  setShowSecret: Dispatch<SetStateAction<Record<string, boolean>>>
+}
+
+function Field({ field, form, setForm, showSecret, setShowSecret, selectOptions }: SecretControls & {
+  field: ProviderFieldDef
+  form: Record<string, string>
+  setForm: Dispatch<SetStateAction<Record<string, string>>>
+  selectOptions?: ChoiceOption[]
+}) {
   const { key, label, placeholder, secret } = field
   const options = (field.options && field.options.length > 0)
     ? field.options
@@ -334,23 +228,23 @@ function Field({ field, form, setForm, showSecret, setShowSecret, selectOptions 
         {options ? (
           <select
             value={form[key] || options[0].value}
-            onChange={e => setForm((f: any) => ({ ...f, [key]: e.target.value }))}
+            onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))}
             className="control-surface appearance-none"
           >
-            {options.map((o: any) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         ) : (
           <>
             <input
               type={secret && !showSecret[key] ? 'password' : 'text'}
               value={form[key] || ''}
-              onChange={e => setForm((f: any) => ({ ...f, [key]: e.target.value }))}
+              onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))}
               placeholder={placeholder}
               className="control-surface pr-10"
             />
             {secret && (
               <button
-                onClick={() => setShowSecret((s: any) => ({ ...s, [key]: !s[key] }))}
+                onClick={() => setShowSecret(s => ({ ...s, [key]: !s[key] }))}
                 className="absolute right-3 top-2.5 text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
               >
                 {showSecret[key] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -363,38 +257,45 @@ function Field({ field, form, setForm, showSecret, setShowSecret, selectOptions 
   )
 }
 
-function ProviderField({ field, value, onChange, showSecret, setShowSecret, secretKey, disabled = false }: any) {
-  const { label, placeholder, secret, type, options } = field
-  const [asyncOptions, setAsyncOptions] = useState<Array<{ value: string; label: string }>>([])
-  const [asyncLoading, setAsyncLoading] = useState(false)
+function ProviderField({ field, value, onChange, showSecret, setShowSecret, secretKey, disabled = false }: SecretControls & {
+  field: ProviderFieldDef
+  value?: string
+  onChange: (value: string) => void
+  secretKey: string
+  disabled?: boolean
+}) {
+  const { label, placeholder, secret, type, options, asyncUrl, asyncValueKey = 'value', asyncLabelKey = 'label' } = field
+  const requestKey = asyncUrl && JSON.stringify([asyncUrl, asyncValueKey, asyncLabelKey])
+  const [asyncResult, setAsyncResult] = useState<{ key: string; options: ChoiceOption[] } | null>(null)
+  const asyncOptions = asyncResult?.key === requestKey ? asyncResult?.options : undefined
+  const asyncLoading = Boolean(requestKey && !asyncOptions)
 
   useEffect(() => {
-    if (type !== 'async-select' || !field.asyncUrl) return
+    if (type !== 'async-select' || !asyncUrl || !requestKey) return
     let cancelled = false
-    setAsyncLoading(true)
-    apiFetch(field.asyncUrl)
-      .then((data: any) => {
-        const items = Array.isArray(data)
+    apiFetch(asyncUrl)
+      .then((data: unknown[] | { domains?: unknown; data?: unknown } | null) => {
+        const items: unknown[] = Array.isArray(data)
           ? data
           : Array.isArray(data?.domains)
             ? data.domains
             : Array.isArray(data?.data)
               ? data.data
               : []
-        const next = items.map((item: any) => {
+        const next = items.filter(item => item != null).map(item => {
           if (typeof item === 'object') {
-            const optionValue = String(item[field.asyncValueKey || 'value'] ?? item.name ?? item.id ?? '')
-            const optionLabel = String(item[field.asyncLabelKey || 'label'] ?? item.name ?? optionValue)
+            const option = item as Record<string, unknown>
+            const optionValue = String(option[asyncValueKey] ?? option.name ?? option.id ?? '')
+            const optionLabel = String(option[asyncLabelKey] ?? option.name ?? optionValue)
             return { value: optionValue, label: optionLabel }
           }
           return { value: String(item), label: String(item) }
         }).filter((item: { value: string }) => item.value)
-        if (!cancelled) setAsyncOptions(next)
+        if (!cancelled) setAsyncResult({ key: requestKey, options: next })
       })
-      .catch(() => { if (!cancelled) setAsyncOptions([]) })
-      .finally(() => { if (!cancelled) setAsyncLoading(false) })
+      .catch(() => { if (!cancelled) setAsyncResult({ key: requestKey, options: [] }) })
     return () => { cancelled = true }
-  }, [field.asyncUrl, field.asyncLabelKey, field.asyncValueKey, type])
+  }, [asyncUrl, asyncLabelKey, asyncValueKey, requestKey, type])
 
   return (
     <div className="grid grid-cols-3 gap-4 items-center py-3 border-b border-white/5 last:border-0">
@@ -408,7 +309,7 @@ function ProviderField({ field, value, onChange, showSecret, setShowSecret, secr
               value={value || ''}
               onChange={onChange}
               disabled={disabled}
-              options={asyncOptions}
+              options={asyncOptions ?? []}
               ariaLabel={label}
               placeholder={placeholder || '请选择域名...'}
             />
@@ -420,7 +321,7 @@ function ProviderField({ field, value, onChange, showSecret, setShowSecret, secr
             disabled={disabled}
             className="control-surface appearance-none disabled:opacity-70"
           >
-            {options.map((o: any) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         ) : type === 'textarea' ? (
           <textarea
@@ -446,7 +347,7 @@ function ProviderField({ field, value, onChange, showSecret, setShowSecret, secr
             />
             {secret && (
               <button
-                onClick={() => setShowSecret((s: any) => ({ ...s, [secretKey]: !s[secretKey] }))}
+                onClick={() => setShowSecret(s => ({ ...s, [secretKey]: !s[secretKey] }))}
                 disabled={disabled}
                 className="absolute right-3 top-2.5 text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
               >
@@ -479,8 +380,8 @@ function HeroSmsTools({ item }: { item: ProviderSetting }) {
         body: JSON.stringify(payload()),
       })
       setMessage(`余额: $${Number(data.balance ?? 0).toFixed(3)}`)
-    } catch (e: any) {
-      setMessage(e.message || '余额查询失败')
+    } catch (e) {
+      setMessage(e instanceof Error && e.message ? e.message : '余额查询失败')
     } finally {
       setLoading('')
     }
@@ -503,8 +404,8 @@ function HeroSmsTools({ item }: { item: ProviderSetting }) {
       } else {
         setMessage('未找到当前服务/国家的价格信息')
       }
-    } catch (e: any) {
-      setMessage(e.message || '价格查询失败')
+    } catch (e) {
+      setMessage(e instanceof Error && e.message ? e.message : '价格查询失败')
     } finally {
       setLoading('')
     }
@@ -542,10 +443,22 @@ function ProviderDetailModal({
   onClose,
   onEdit,
   onChangeName,
-  onChangeAuthMode,
   onChangeField,
   onSave,
-}: any) {
+}: {
+  title: string
+  item: ProviderSetting
+  readOnly: boolean
+  saving: boolean
+  saved: boolean
+  showSecret: Record<string, boolean>
+  setShowSecret: Dispatch<SetStateAction<Record<string, boolean>>>
+  onClose: () => void
+  onEdit: () => void
+  onChangeName: (value: string) => void
+  onChangeField: (field: ProviderFieldDef, value: string) => void
+  onSave: () => void
+}) {
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <div className="dialog-panel dialog-panel-md flex flex-col" onClick={e => e.stopPropagation()}>
@@ -557,14 +470,7 @@ function ProviderDetailModal({
           <button onClick={onClose} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"><X className="h-4 w-4" /></button>
         </div>
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-[var(--border)] bg-[var(--bg-hover)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
-              {item.auth_modes.find((mode: any) => mode.value === item.auth_mode)?.label || item.auth_mode || '未设置认证方式'}
-            </span>
-            {item.is_default ? (
-              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">默认 Provider</span>
-            ) : null}
-          </div>
+          {item.is_default && <Badge variant="success">默认 Provider</Badge>}
           {item.description ? (
             <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-hover)] px-3 py-2 text-xs text-[var(--text-secondary)]">
               {item.description}
@@ -586,21 +492,6 @@ function ProviderDetailModal({
               />
             </div>
           </div>
-          {item.auth_modes?.length > 0 && (
-            <div className="grid grid-cols-3 gap-4 items-center py-3 border-b border-white/5">
-              <label className="text-sm text-[var(--text-secondary)] font-medium">认证方式</label>
-              <div className="col-span-2">
-                <select
-                  value={item.auth_mode}
-                  onChange={e => onChangeAuthMode(e.target.value)}
-                  disabled={readOnly}
-                  className="control-surface appearance-none disabled:opacity-70"
-                >
-                  {item.auth_modes.map((mode: any) => <option key={mode.value} value={mode.value}>{mode.label}</option>)}
-                </select>
-              </div>
-            </div>
-          )}
           {item.fields.length === 0 ? (
             <div className="text-sm text-[var(--text-muted)] py-3">这个 provider 当前无需额外配置。</div>
           ) : (
@@ -645,7 +536,16 @@ function AddProviderModal({
   onSelect,
   onClose,
   onCreate,
-}: any) {
+}: {
+  title: string
+  subtitle: string
+  providers: ProviderOption[]
+  selectedKey: string
+  creating: boolean
+  onSelect: (value: string) => void
+  onClose: () => void
+  onCreate: (providerKey: string) => void
+}) {
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <div className="dialog-panel dialog-panel-sm" onClick={e => e.stopPropagation()}>
@@ -759,6 +659,17 @@ function GroupedProviderFields({
   )
 }
 
+type ProviderDefinitionForm = Pick<ProviderSetting, 'config' | 'auth'> & {
+  provider_key: string
+  label: string
+  description: string
+  driver_type: string
+}
+
+const EMPTY_PROVIDER_DEFINITION: ProviderDefinitionForm = {
+  provider_key: '', label: '', description: '', driver_type: '', config: {}, auth: {},
+}
+
 function CreateProviderDefinitionModal({
   title,
   providerType,
@@ -770,9 +681,19 @@ function CreateProviderDefinitionModal({
   onChange,
   onClose,
   onCreate,
-}: any) {
-  const currentDriver = drivers.find((item: ProviderDriver) => item.driver_type === form.driver_type) || null
-  const currentAuthModes = currentDriver?.auth_modes || []
+}: {
+  title: string
+  providerType: ProviderType
+  drivers: ProviderDriver[]
+  form: ProviderDefinitionForm
+  creating: boolean
+  showSecret: Record<string, boolean>
+  setShowSecret: Dispatch<SetStateAction<Record<string, boolean>>>
+  onChange: <Key extends keyof ProviderDefinitionForm>(key: Key, value: ProviderDefinitionForm[Key]) => void
+  onClose: () => void
+  onCreate: () => void
+}) {
+  const currentDriver = drivers.find(item => item.driver_type === form.driver_type)
   const currentFields = currentDriver?.fields || []
 
   return (
@@ -815,18 +736,6 @@ function CreateProviderDefinitionModal({
               {currentDriver?.description ? <p className="mt-2 text-xs text-[var(--text-muted)]">{currentDriver.description}</p> : null}
             </div>
           </div>
-          {currentAuthModes.length > 0 && (
-            <div className="grid grid-cols-3 gap-4 items-center py-3 border-b border-white/5">
-              <label className="text-sm text-[var(--text-secondary)] font-medium">认证方式</label>
-              <div className="col-span-2">
-                <select value={form.auth_mode} onChange={e => onChange('auth_mode', e.target.value)} className="control-surface appearance-none">
-                  {currentAuthModes.map((mode: any) => (
-                    <option key={mode.value} value={mode.value}>{mode.label}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          )}
           {currentFields.length === 0 ? (
             <div className="text-sm text-[var(--text-muted)] py-3">这个驱动族当前无需额外配置字段。</div>
           ) : (
@@ -859,47 +768,51 @@ function CreateProviderDefinitionModal({
 }
 
 export default function Settings({ embedded, defaultTab }: { embedded?: boolean; defaultTab?: string }) {
-  const [activeTab, setActiveTab] = useState(defaultTab || 'register')
+  const [selectedTab, setSelectedTab] = useState(defaultTab || 'register')
+  const activeTab = embedded && defaultTab ? defaultTab : selectedTab
   const [form, setForm] = useState<Record<string, string>>({})
   const [configOptions, setConfigOptions] = useState<ConfigOptionsResponse>({
     mailbox_providers: [],
     captcha_providers: [],
     sms_providers: [],
     vision_providers: [],
+    proxy_providers: [],
     mailbox_drivers: [],
     captcha_drivers: [],
     sms_drivers: [],
     vision_drivers: [],
+    proxy_drivers: [],
     mailbox_settings: [],
     captcha_settings: [],
     sms_settings: [],
     vision_settings: [],
+    proxy_settings: [],
     captcha_policy: {},
     executor_options: [],
     identity_mode_options: [],
     oauth_provider_options: [],
   })
-  const [providerSettings, setProviderSettings] = useState<Record<ProviderType, ProviderSetting[]>>({ mailbox: [], captcha: [], sms: [], vision: [] })
-  const [newProviderKey, setNewProviderKey] = useState<Record<ProviderType, string>>({ mailbox: '', captcha: '', sms: '', vision: '' })
+  const [providerSettings, setProviderSettings] = useState<Record<ProviderType, ProviderSetting[]>>({ mailbox: [], captcha: [], sms: [], vision: [], proxy: [] })
+  const [newProviderKey, setNewProviderKey] = useState<Record<ProviderType, string>>({ mailbox: '', captcha: '', sms: '', vision: '', proxy: '' })
   const [providerDialog, setProviderDialog] = useState<{ providerType: ProviderType | null; providerKey: string; readOnly: boolean }>({ providerType: null, providerKey: '', readOnly: false })
   const [providerAddDialog, setProviderAddDialog] = useState<ProviderType | null>(null)
   const [providerCreateDialog, setProviderCreateDialog] = useState<ProviderType | null>(null)
   const [providerDefinitionCreating, setProviderDefinitionCreating] = useState<Record<string, boolean>>({})
-  const [providerDefinitionForm, setProviderDefinitionForm] = useState<Record<ProviderType, any>>({
-    mailbox: { provider_key: '', label: '', description: '', driver_type: '', auth_mode: '', config: {}, auth: {} },
-    captcha: { provider_key: '', label: '', description: '', driver_type: '', auth_mode: '', config: {}, auth: {} },
-    sms: { provider_key: '', label: '', description: '', driver_type: '', auth_mode: '', config: {}, auth: {} },
-    vision: { provider_key: '', label: '', description: '', driver_type: '', auth_mode: '', config: {}, auth: {} },
+  const [providerDefinitionForm, setProviderDefinitionForm] = useState<Record<ProviderType, ProviderDefinitionForm>>({
+    mailbox: EMPTY_PROVIDER_DEFINITION,
+    captcha: EMPTY_PROVIDER_DEFINITION,
+    sms: EMPTY_PROVIDER_DEFINITION,
+    vision: EMPTY_PROVIDER_DEFINITION,
+    proxy: EMPTY_PROVIDER_DEFINITION,
   })
   const [optionsError, setOptionsError] = useState('')
-  const [providerNotice, setProviderNotice] = useState<Record<ProviderType, string>>({ mailbox: '', captcha: '', sms: '', vision: '' })
-  const [providerError, setProviderError] = useState<Record<ProviderType, string>>({ mailbox: '', captcha: '', sms: '', vision: '' })
+  const [providerNotice, setProviderNotice] = useState<Record<ProviderType, string>>({ mailbox: '', captcha: '', sms: '', vision: '', proxy: '' })
+  const [providerError, setProviderError] = useState<Record<ProviderType, string>>({ mailbox: '', captcha: '', sms: '', vision: '', proxy: '' })
   const [showSecret, setShowSecret] = useState<Record<string, boolean>>({})
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [providerSaving, setProviderSaving] = useState<Record<string, boolean>>({})
   const [providerSaved, setProviderSaved] = useState<Record<string, boolean>>({})
-  const [_providerDeleting, _setProviderDeleting] = useState<Record<string, boolean>>({})
   const [providerCreating, setProviderCreating] = useState<Record<string, boolean>>({})
   const [solverRunning] = useState<boolean | null>(null)
 
@@ -920,6 +833,7 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
         captcha: nextCaptcha,
         sms: nextSms,
         vision: nextVision,
+        proxy: options.proxy_settings || [],
       })
       setOptionsError('')
     } else {
@@ -928,20 +842,23 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
         captcha_providers: [],
         sms_providers: [],
         vision_providers: [],
+        proxy_providers: [],
         mailbox_drivers: [],
         captcha_drivers: [],
         sms_drivers: [],
         vision_drivers: [],
+        proxy_drivers: [],
         mailbox_settings: [],
         captcha_settings: [],
         sms_settings: [],
         vision_settings: [],
+        proxy_settings: [],
         captcha_policy: {},
         executor_options: [],
         identity_mode_options: [],
         oauth_provider_options: [],
       })
-      setProviderSettings({ mailbox: [], captcha: [], sms: [], vision: [] })
+      setProviderSettings({ mailbox: [], captcha: [], sms: [], vision: [], proxy: [] })
       setOptionsError('未加载到 provider 元数据。请重启后端后刷新页面。')
     }
   }
@@ -949,13 +866,6 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
   useEffect(() => {
     loadConfigData()
   }, [])
-
-  // Sync activeTab when defaultTab prop changes (sidebar navigation)
-  useEffect(() => {
-    if (defaultTab && defaultTab !== activeTab) {
-      setActiveTab(defaultTab)
-    }
-  }, [defaultTab])
 
   const save = async () => {
     setSaving(true)
@@ -983,72 +893,39 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
   const captchaCatalog = configOptions.captcha_providers || []
   const smsCatalog = configOptions.sms_providers || []
   const visionCatalog = configOptions.vision_providers || []
+  const proxyCatalog = configOptions.proxy_providers || []
   const mailboxDrivers = configOptions.mailbox_drivers || []
   const captchaDrivers = configOptions.captcha_drivers || []
   const smsDrivers = configOptions.sms_drivers || []
   const visionDrivers = configOptions.vision_drivers || []
+  const proxyDrivers = configOptions.proxy_drivers || []
   const providerCatalogs: Record<ProviderType, ProviderOption[]> = {
     mailbox: mailboxCatalog,
     captcha: captchaCatalog,
     sms: smsCatalog,
     vision: visionCatalog,
+    proxy: proxyCatalog,
   }
   const providerDrivers: Record<ProviderType, ProviderDriver[]> = {
     mailbox: mailboxDrivers,
     captcha: captchaDrivers,
     sms: smsDrivers,
     vision: visionDrivers,
+    proxy: proxyDrivers,
   }
   const unusedProviders: Record<ProviderType, ProviderOption[]> = {
     mailbox: mailboxCatalog.filter(item => !providerSettings.mailbox.some(setting => setting.provider_key === item.value)),
     captcha: captchaCatalog.filter(item => !providerSettings.captcha.some(setting => setting.provider_key === item.value)),
     sms: smsCatalog.filter(item => !providerSettings.sms.some(setting => setting.provider_key === item.value)),
     vision: visionCatalog.filter(item => !providerSettings.vision.some(setting => setting.provider_key === item.value)),
+    proxy: proxyCatalog.filter(item => !providerSettings.proxy.some(setting => setting.definition_id === item.id)),
   }
 
-  useEffect(() => {
-    setNewProviderKey(current => {
-      const next = { ...current }
-      let changed = false
-      PROVIDER_TYPES.forEach(providerType => {
-        const candidates = unusedProviders[providerType]
-        const nextValue = candidates.some(item => item.value === current[providerType]) ? current[providerType] : (candidates[0]?.value || '')
-        if (next[providerType] !== nextValue) {
-          next[providerType] = nextValue
-          changed = true
-        }
-      })
-      if (!changed) {
-        return current
-      }
-      return next
-    })
-  }, [mailboxCatalog, captchaCatalog, smsCatalog, visionCatalog, providerSettings.mailbox, providerSettings.captcha, providerSettings.sms, providerSettings.vision])
-
-  useEffect(() => {
-    setProviderDefinitionForm(current => {
-      const next = { ...current }
-      let changed = false
-      PROVIDER_TYPES.forEach(providerType => {
-        const drivers = providerDrivers[providerType]
-        const currentForm = current[providerType]
-        const driver = drivers.find(item => item.driver_type === currentForm.driver_type) || drivers[0] || null
-        const nextDriverType = driver?.driver_type || ''
-        const nextAuthMode = driver?.auth_modes?.some(mode => mode.value === currentForm.auth_mode)
-          ? currentForm.auth_mode
-          : (driver?.default_auth_mode || driver?.auth_modes?.[0]?.value || '')
-        if (currentForm.driver_type !== nextDriverType || currentForm.auth_mode !== nextAuthMode) {
-          next[providerType] = {
-            ...currentForm,
-            driver_type: nextDriverType,
-            auth_mode: nextAuthMode,
-          }
-          changed = true
-        }
-      })
-      return changed ? next : current
-    })
-  }, [mailboxDrivers, captchaDrivers, smsDrivers])
+  const addCandidates = providerAddDialog ? unusedProviders[providerAddDialog] : []
+  const requestedProviderKey = providerAddDialog ? newProviderKey[providerAddDialog] : ''
+  const selectedProviderKey = addCandidates.some(item => item.value === requestedProviderKey)
+    ? requestedProviderKey
+    : addCandidates[0]?.value || ''
 
   const getErrorMessage = (error: unknown, fallback: string) => {
     if (error instanceof Error && error.message) {
@@ -1057,7 +934,7 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
     return fallback
   }
 
-  const updateProviderDefinitionForm = (providerType: ProviderType, key: string, value: any) => {
+  const updateProviderDefinitionForm = <Key extends keyof ProviderDefinitionForm>(providerType: ProviderType, key: Key, value: ProviderDefinitionForm[Key]) => {
     setProviderDefinitionForm(current => {
       const next = {
         ...current,
@@ -1067,9 +944,6 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
         },
       }
       if (key === 'driver_type') {
-        const drivers = providerDrivers[providerType]
-        const driver = drivers.find(item => item.driver_type === value) || null
-        next[providerType].auth_mode = driver?.default_auth_mode || driver?.auth_modes?.[0]?.value || ''
         next[providerType].config = {}
         next[providerType].auth = {}
       }
@@ -1084,7 +958,7 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
     }))
   }
 
-  const updateProviderSettingField = (providerType: ProviderType, providerKey: string, field: any, value: string) => {
+  const updateProviderSettingField = (providerType: ProviderType, providerKey: string, field: ProviderFieldDef, value: string) => {
     updateProviderSetting(providerType, providerKey, item => {
       if (field.category === 'auth') {
         return { ...item, auth: { ...item.auth, [field.key]: value } }
@@ -1101,16 +975,12 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
       await apiFetch('/provider-settings', {
         method: 'PUT',
         body: JSON.stringify({
-          id: item.id || undefined,
-          provider_type: providerType,
-          provider_key: item.provider_key,
+          definition_id: item.definition_id,
           display_name: item.display_name,
-          auth_mode: item.auth_mode,
           enabled: item.enabled,
           is_default: item.is_default,
           config: item.config,
           auth: item.auth,
-          metadata: item.metadata || {},
         }),
       })
       invalidateConfigOptionsCache()
@@ -1142,15 +1012,12 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
       await apiFetch('/provider-settings', {
         method: 'POST',
         body: JSON.stringify({
-          provider_type: providerType,
-          provider_key: providerKey,
+          definition_id: catalog.id,
           display_name: catalog.label,
-          auth_mode: catalog.default_auth_mode || catalog.auth_modes?.[0]?.value || '',
           enabled: true,
           is_default: providerSettings[providerType].length === 0,
           config: {},
           auth: {},
-          metadata: {},
         }),
       })
       invalidateConfigOptionsCache()
@@ -1176,7 +1043,7 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
     setProviderDefinitionCreating(current => ({ ...current, [definitionKey]: true }))
     setProviderError(current => ({ ...current, [providerType]: '' }))
     try {
-      await apiFetch('/provider-definitions', {
+      const definition: { item: ProviderOption } = await apiFetch('/provider-definitions', {
         method: 'POST',
         body: JSON.stringify({
           provider_type: providerType,
@@ -1184,23 +1051,17 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
           label: payload.label,
           description: payload.description || '',
           driver_type: payload.driver_type,
-          enabled: true,
-          default_auth_mode: payload.auth_mode || driver?.default_auth_mode || '',
-          metadata: {},
         }),
       })
       await apiFetch('/provider-settings', {
         method: 'POST',
         body: JSON.stringify({
-          provider_type: providerType,
-          provider_key: payload.provider_key,
+          definition_id: definition.item.id,
           display_name: payload.label,
-          auth_mode: payload.auth_mode || driver?.default_auth_mode || '',
           enabled: true,
           is_default: providerSettings[providerType].length === 0,
           config: payload.config || {},
           auth: payload.auth || {},
-          metadata: {},
         }),
       })
       invalidateConfigOptionsCache()
@@ -1210,13 +1071,8 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
       setProviderDefinitionForm(current => ({
         ...current,
         [providerType]: {
-          provider_key: '',
-          label: '',
-          description: '',
+          ...EMPTY_PROVIDER_DEFINITION,
           driver_type: driver?.driver_type || '',
-          auth_mode: driver?.default_auth_mode || driver?.auth_modes?.[0]?.value || '',
-          config: {},
-          auth: {},
         },
       }))
     } catch (error) {
@@ -1283,13 +1139,8 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
             setProviderDefinitionForm(current => ({
               ...current,
               [providerType]: {
-                provider_key: '',
-                label: '',
-                description: '',
+                ...EMPTY_PROVIDER_DEFINITION,
                 driver_type: firstDriver?.driver_type || '',
-                auth_mode: firstDriver?.default_auth_mode || firstDriver?.auth_modes?.[0]?.value || '',
-                config: {},
-                auth: {},
               },
             }))
             setProviderCreateDialog(providerType)
@@ -1298,11 +1149,6 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
       </>
     )
   }
-
-  // Filter tabs: when embedded, exclude platform_caps (moved to Advanced)
-  const visibleTabs = embedded
-    ? TABS.filter(t => t.id !== 'platform_caps')
-    : TABS
 
   return (
     <div className="space-y-4">
@@ -1331,10 +1177,10 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
       {/* Horizontal tab bar — only show when not navigated via sidebar */}
       {!(embedded && defaultTab) && (
       <div className="flex flex-wrap gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--chip-bg)] p-1">
-        {visibleTabs.map(({ id, label, icon: Icon }) => (
+        {TABS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
-            onClick={() => setActiveTab(id)}
+            onClick={() => setSelectedTab(id)}
             className={cn(
               'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-all',
               activeTab === id
@@ -1349,39 +1195,33 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
       </div>
       )}
 
-        <div className="space-y-4">
-          {activeTab === 'platform_caps' ? (
-            <PlatformCapsTab />
-          ) : (
-            <>
-              {activeTab === 'register' && (
-                <div className="rounded-lg border border-[var(--accent-edge)] bg-[var(--accent-soft)] px-4 py-3 text-sm text-[var(--text-secondary)]">
-                  普通使用者只需要理解两件事：注册身份选“系统邮箱”还是“第三方账号”，执行方式选“协议模式 / 后台浏览器自动 / 可视浏览器自动”。这里的配置只是设置默认值。
-                </div>
-              )}
-              {currentProviderTab && renderProviderPanel(currentProviderTab)}
-              {!currentProviderTab && sections.map(({ section, desc, items }) => (
-                <div key={section} className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-5">
-                  <div className="mb-4">
-                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">{section}</h3>
-                    {desc && <p className="text-xs text-[var(--text-muted)] mt-0.5">{desc}</p>}
-                  </div>
-                  {items.map((field: any) => (
-                    <Field key={field.key} field={field} form={form} setForm={setForm}
-                      showSecret={showSecret} setShowSecret={setShowSecret}
-                      selectOptions={getSelectOptions(field.key)} />
-                  ))}
-                </div>
-              ))}
-              {!currentProviderTab && (
-                <Button onClick={save} disabled={saving} className="w-full">
-                  <Save className="h-4 w-4 mr-2" />
-                  {saved ? '已保存 ✓' : saving ? '保存中...' : '保存配置'}
-                </Button>
-              )}
-            </>
-          )}
-        </div>
+      <div className="space-y-4">
+        {activeTab === 'register' && (
+          <div className="rounded-lg border border-[var(--accent-edge)] bg-[var(--accent-soft)] px-4 py-3 text-sm text-[var(--text-secondary)]">
+            普通使用者只需要理解两件事：注册身份选“系统邮箱”还是“第三方账号”，执行方式选“协议模式 / 后台浏览器自动 / 可视浏览器自动”。这里的配置只是设置默认值。
+          </div>
+        )}
+        {currentProviderTab && renderProviderPanel(currentProviderTab)}
+        {!currentProviderTab && sections.map(({ section, desc, items }) => (
+          <div key={section} className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-5">
+            <div className="mb-4">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">{section}</h3>
+              {desc && <p className="text-xs text-[var(--text-muted)] mt-0.5">{desc}</p>}
+            </div>
+            {items.map(field => (
+              <Field key={field.key} field={field} form={form} setForm={setForm}
+                showSecret={showSecret} setShowSecret={setShowSecret}
+                selectOptions={getSelectOptions(field.key)} />
+            ))}
+          </div>
+        ))}
+        {!currentProviderTab && (
+          <Button onClick={save} disabled={saving} className="w-full">
+            <Save className="h-4 w-4 mr-2" />
+            {saved ? '已保存 ✓' : saving ? '保存中...' : '保存配置'}
+          </Button>
+        )}
+      </div>
       {providerDialog.providerType && dialogItem && (
         <ProviderDetailModal
           title={PROVIDER_META[providerDialog.providerType].detailTitle}
@@ -1394,8 +1234,7 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
           onClose={() => setProviderDialog({ providerType: null, providerKey: '', readOnly: false })}
           onEdit={() => setProviderDialog(current => ({ ...current, readOnly: false }))}
           onChangeName={(value: string) => updateProviderSetting(providerDialog.providerType as ProviderType, dialogItem.provider_key, item => ({ ...item, display_name: value }))}
-          onChangeAuthMode={(value: string) => updateProviderSetting(providerDialog.providerType as ProviderType, dialogItem.provider_key, item => ({ ...item, auth_mode: value }))}
-          onChangeField={(field: any, value: string) => updateProviderSettingField(providerDialog.providerType as ProviderType, dialogItem.provider_key, field, value)}
+          onChangeField={(field, value) => updateProviderSettingField(providerDialog.providerType as ProviderType, dialogItem.provider_key, field, value)}
           onSave={() => saveProviderSetting(providerDialog.providerType as ProviderType, dialogItem)}
         />
       )}
@@ -1403,9 +1242,9 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
         <AddProviderModal
           title={PROVIDER_META[providerAddDialog].addTitle}
           subtitle={PROVIDER_META[providerAddDialog].addDialogHint}
-          providers={unusedProviders[providerAddDialog]}
-          selectedKey={newProviderKey[providerAddDialog]}
-          creating={Boolean(newProviderKey[providerAddDialog] && providerCreating[`${providerAddDialog}:${newProviderKey[providerAddDialog]}`])}
+          providers={addCandidates}
+          selectedKey={selectedProviderKey}
+          creating={Boolean(selectedProviderKey && providerCreating[`${providerAddDialog}:${selectedProviderKey}`])}
           onSelect={(value: string) => setNewProviderKey(current => ({ ...current, [providerAddDialog]: value }))}
           onClose={() => setProviderAddDialog(null)}
           onCreate={(providerKey: string) => createProviderSetting(providerAddDialog, providerKey)}
@@ -1420,7 +1259,7 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
           creating={Boolean(providerDefinitionCreating[`${providerCreateDialog}:${providerDefinitionForm[providerCreateDialog].provider_key || 'new'}`])}
           showSecret={showSecret}
           setShowSecret={setShowSecret}
-          onChange={(key: string, value: any) => updateProviderDefinitionForm(providerCreateDialog, key, value)}
+          onChange={(key, value) => updateProviderDefinitionForm(providerCreateDialog, key, value)}
           onClose={() => setProviderCreateDialog(null)}
           onCreate={() => createProviderDefinitionAndSetting(providerCreateDialog)}
         />

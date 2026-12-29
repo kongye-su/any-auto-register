@@ -7,8 +7,8 @@ class ProviderDefinitionsService:
     def __init__(self, repository: ProviderDefinitionsRepository | None = None):
         self.repository = repository or ProviderDefinitionsRepository()
 
-    def list_definitions(self, provider_type: str, *, enabled_only: bool = False) -> list[dict]:
-        return [self._serialize(item) for item in self.repository.list_by_type(provider_type, enabled_only=enabled_only)]
+    def list_definitions(self, provider_type: str) -> list[dict]:
+        return [self._serialize(item) for item in self.repository.list_by_type(provider_type)]
 
     def list_driver_templates(self, provider_type: str) -> list[dict]:
         return self.repository.list_driver_templates(provider_type)
@@ -21,8 +21,6 @@ class ProviderDefinitionsService:
             label=str(payload.get("label") or ""),
             description=str(payload.get("description") or ""),
             driver_type=str(payload.get("driver_type") or ""),
-            enabled=bool(payload.get("enabled", True)),
-            default_auth_mode=str(payload.get("default_auth_mode") or ""),
             metadata=dict(payload.get("metadata") or {}),
         )
         return {"ok": True, "item": self._serialize(item)}
@@ -43,10 +41,7 @@ class ProviderDefinitionsService:
             "label": item.label,
             "description": item.description,
             "driver_type": item.driver_type,
-            "default_auth_mode": item.default_auth_mode,
-            "auth_modes": item.get_auth_modes(),
             "fields": item.get_fields(),
-            "enabled": bool(item.enabled),
             "is_builtin": bool(getattr(item, "is_builtin", False)),
             "category": str(getattr(item, "category", "") or ""),
             "metadata": item.get_metadata(),

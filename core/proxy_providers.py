@@ -83,19 +83,17 @@ def get_dynamic_proxy(extra: dict | None = None) -> Optional[str]:
         from infrastructure.provider_settings_repository import ProviderSettingsRepository
         repo = ProviderSettingsRepository()
         settings = repo.list_enabled("proxy")
-        for setting in settings:
-            if not setting.enabled:
-                continue
+        for setting, definition in settings:
             config = setting.get_config()
             auth = setting.get_auth()
             merged = {**config, **auth, **(extra or {})}
             try:
-                provider = create_proxy_provider(setting.provider_key, merged)
+                provider = create_proxy_provider(definition.provider_key, merged)
                 proxy = provider.get_proxy()
                 if proxy:
                     return proxy
             except Exception as exc:
-                logger.debug(f"[ProxyProvider] {setting.provider_key} 获取失败: {exc}")
+                logger.debug(f"[ProxyProvider] {definition.provider_key} 获取失败: {exc}")
                 continue
     except Exception:
         pass

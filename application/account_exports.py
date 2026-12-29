@@ -52,20 +52,21 @@ def _timestamp_name(prefix: str, suffix: str) -> str:
 
 
 def _credential_value(item: AccountRecord, *keys: str) -> str:
+    values = dict(item.credentials.get("data") or {}) if item.credentials else {}
+    if item.oauth:
+        values.update(item.oauth.get("extra") or {})
+    if item.oauth:
+        values.update(access_token=item.oauth.get("access_token") or "", refresh_token=item.oauth.get("refresh_token") or "")
     for key in keys:
-        for credential in item.credentials or []:
-            if credential.get("scope") == "platform" and credential.get("key") == key and credential.get("value"):
-                return str(credential["value"])
+        if values.get(key):
+            return str(values[key])
     return ""
 
 
 def _mailbox_provider_name(item: AccountRecord) -> str:
     for resource in item.provider_resources or []:
-        if resource.get("resource_type") == "mailbox" and resource.get("provider_name"):
-            return str(resource["provider_name"])
-    for provider_account in item.provider_accounts or []:
-        if provider_account.get("provider_type") == "mailbox" and provider_account.get("provider_name"):
-            return str(provider_account["provider_name"])
+        if resource.get("provider_type") == "mailbox" and resource.get("provider_key"):
+            return str(resource["provider_key"])
     return ""
 
 
@@ -84,7 +85,7 @@ def _chatgpt_auth_info(*tokens: str) -> dict:
 
 
 def _chatgpt_export_payload(item: AccountRecord) -> dict:
-    access_token = _credential_value(item, "access_token", "accessToken", "legacy_token")
+    access_token = _credential_value(item, "access_token", "accessToken")
     refresh_token = _credential_value(item, "refresh_token", "refreshToken")
     id_token = _credential_value(item, "id_token", "idToken")
     session_token = _credential_value(item, "session_token", "sessionToken")
@@ -93,7 +94,7 @@ def _chatgpt_export_payload(item: AccountRecord) -> dict:
     auth_info = _chatgpt_auth_info(access_token, id_token)
     client_id = _credential_value(item, "client_id", "clientId") or str(payload.get("client_id", "") or DEFAULT_CHATGPT_CLIENT_ID)
     cookies = _credential_value(item, "cookies", "cookie")
-    account_id = item.user_id or _credential_value(item, "account_id", "chatgpt_account_id") or ""
+    account_id = str(item.extra.get("user_id") or _credential_value(item, "account_id", "chatgpt_account_id") or "")
     email_service = _mailbox_provider_name(item)
 
     if not account_id:
@@ -104,7 +105,7 @@ def _chatgpt_export_payload(item: AccountRecord) -> dict:
     exp_timestamp = payload.get("exp")
     if isinstance(exp_timestamp, int) and exp_timestamp > 0:
         expires_at = datetime.fromtimestamp(exp_timestamp, tz=timezone.utc)
-    last_refresh_at = item.updated_at
+    last_refresh_at = item.oauth.get("last_refresh_at") if item.oauth else None
     iat_timestamp = payload.get("iat")
     if isinstance(iat_timestamp, int) and iat_timestamp > 0:
         last_refresh_at = datetime.fromtimestamp(iat_timestamp, tz=timezone.utc)
@@ -125,9 +126,10 @@ def _chatgpt_export_payload(item: AccountRecord) -> dict:
         "registered_at": _isoformat(item.created_at),
         "last_refresh": _isoformat(last_refresh_at),
         "expires_at": _isoformat(expires_at),
-        "lifecycle_status": item.lifecycle_status,
-        "validity_status": item.validity_status,
-        "plan": item.plan,
+        "account_status": (item.state or {}).get("account_status", "unchecked"),
+        "credential_status": (item.credentials or {}).get("status"),
+        "oauth_status": (item.oauth or {}).get("status"),
+        "plan": (item.subscription or {}).get("subscription_plan", ""),
         "expires_at_unix": int(expires_at.timestamp()) if expires_at else 0,
     }
 
@@ -207,7 +209,7 @@ def _make_kiro_go_account(item: AccountRecord) -> dict:
     import uuid
     import time
 
-    access_token = _credential_value(item, "accessToken", "access_token", "legacy_token")
+    access_token = _credential_value(item, "accessToken", "access_token")
     refresh_token = _credential_value(item, "refreshToken", "refresh_token")
     client_id = _credential_value(item, "clientId", "client_id")
     client_secret = _credential_value(item, "clientSecret", "client_secret")
@@ -246,7 +248,7 @@ def _make_any2api_kiro_account(item: AccountRecord) -> dict:
     """Convert a Kiro AccountRecord to Any2API KiroAccount format."""
     import uuid
 
-    access_token = _credential_value(item, "accessToken", "access_token", "legacy_token")
+    access_token = _credential_value(item, "accessToken", "access_token")
     return {
         "id": str(uuid.uuid4()),
         "name": item.email or f"Kiro Account",
@@ -254,7 +256,7 @@ def _make_any2api_kiro_account(item: AccountRecord) -> dict:
         "machineId": str(uuid.uuid4()),
         "preferredEndpoint": "",
         "active": True,
-        "updatedAt": _isoformat(item.updated_at) or _isoformat(item.created_at) or "",
+        "updatedAt": _isoformat(item.created_at) or "",
     }
 
 
@@ -270,101 +272,47 @@ def _make_any2api_grok_token(item: AccountRecord) -> dict:
         "name": item.email or "Grok Token",
         "cookieToken": cookie_token,
         "active": True,
-        "updatedAt": _isoformat(item.updated_at) or _isoformat(item.created_at) or "",
+        "updatedAt": _isoformat(item.created_at) or "",
     }
 
 
 def _json_ready(value):
     if isinstance(value, datetime):
         return _isoformat(value)
+    if isinstance(value, dict):
+        return {key: _json_ready(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_ready(item) for item in value]
     return value
 
 
 def _grok_export_payload(item: AccountRecord, oauth_credentials: list | None = None) -> dict:
-    """Export one Grok account as a 6-table full backup object.
-
-    Shape matches the tables:
-    accounts / account_overviews / account_credentials / account_oauth_credentials /
-    provider_accounts / provider_resources
-    """
-    overview = dict(item.overview or {})
-    checked_at = overview.get("checked_at")
+    """Serialize one Grok account for a full backup download."""
+    state = dict(item.state or {})
+    subscription = dict(item.subscription or {})
+    checked_at = state.get("checked_at")
     return {
         "accounts": {
             "id": item.id,
             "platform": item.platform,
             "email": item.email,
             "password": item.password,
-            "user_id": item.user_id,
+            "account_type": item.account_type,
+            "extra": item.extra,
             "created_at": _isoformat(item.created_at),
-            "updated_at": _isoformat(item.updated_at),
         },
-        "account_overviews": {
+        "account_states": {
             "account_id": item.id,
-            "lifecycle_status": item.lifecycle_status,
-            "validity_status": item.validity_status,
-            "plan": item.plan,
-            "remote_email": str(overview.get("remote_email") or ""),
+            "account_status": state.get("account_status"),
+            "actual_email": state.get("actual_email") or "",
             "checked_at": _json_ready(checked_at),
-            "summary_json": overview,
+            "check_error": state.get("check_error") or "",
         },
-        "account_credentials": [
-            {
-                "id": credential.get("id"),
-                "account_id": item.id,
-                "scope": credential.get("scope") or "platform",
-                "provider_name": credential.get("provider_name") or item.platform,
-                "credential_type": credential.get("credential_type") or "",
-                "key": credential.get("key") or "",
-                "value": credential.get("value") or "",
-                "is_primary": bool(credential.get("is_primary")),
-                "source": credential.get("source") or "",
-                "metadata_json": dict(credential.get("metadata") or {}),
-            }
-            for credential in (item.credentials or [])
-            if str(credential.get("key") or "").strip()
-        ],
-        "account_oauth_credentials": [
-            {
-                "id": credential.id,
-                "account_id": item.id,
-                "platform": credential.platform,
-                "access_token": credential.access_token,
-                "refresh_token": credential.refresh_token,
-                "expires_at": _isoformat(credential.expires_at),
-                "last_refresh_at": _isoformat(credential.last_refresh_at),
-                "created_at": _isoformat(credential.created_at),
-                "updated_at": _isoformat(credential.updated_at),
-            }
-            for credential in (oauth_credentials or [])
-        ],
-        "provider_accounts": [
-            {
-                "id": provider_account.get("id"),
-                "account_id": item.id,
-                "provider_type": provider_account.get("provider_type") or "",
-                "provider_name": provider_account.get("provider_name") or "",
-                "login_identifier": provider_account.get("login_identifier") or "",
-                "display_name": provider_account.get("display_name") or "",
-                "credentials_json": dict(provider_account.get("credentials") or {}),
-                "metadata_json": dict(provider_account.get("metadata") or {}),
-            }
-            for provider_account in (item.provider_accounts or [])
-        ],
-        "provider_resources": [
-            {
-                "id": provider_resource.get("id"),
-                "account_id": item.id,
-                "provider_type": provider_resource.get("provider_type") or "",
-                "provider_name": provider_resource.get("provider_name") or "",
-                "resource_type": provider_resource.get("resource_type") or "",
-                "resource_identifier": provider_resource.get("resource_identifier") or "",
-                "handle": provider_resource.get("handle") or "",
-                "display_name": provider_resource.get("display_name") or "",
-                "metadata_json": dict(provider_resource.get("metadata") or {}),
-            }
-            for provider_resource in (item.provider_resources or [])
-        ],
+        "account_subscriptions": {"account_id": item.id, "subscription_status": subscription.get("subscription_status"),
+                                    "subscription_plan": subscription.get("subscription_plan"), "expires_at": _json_ready(subscription.get("expires_at")), "usage": subscription.get("usage") or {}},
+        "account_credentials": _json_ready(item.credentials),
+        "account_oauth_credentials": _json_ready(item.oauth),
+        "account_provider_resources": _json_ready(item.provider_resources),
     }
 
 
@@ -448,7 +396,7 @@ def _build_any2api_admin_config(items: list[AccountRecord]) -> dict:
             grok_tokens.append(_make_any2api_grok_token(item))
         elif item.platform == "cursor":
             # Cursor uses a single cookie-based config, take the last one
-            token = _credential_value(item, "session_token", "sessionToken", "wos_session", "legacy_token")
+            token = _credential_value(item, "session_token", "sessionToken", "wos_session")
             if token:
                 cursor_config = {"cookie": f"WorkosCursorSessionToken={token}"}
         elif item.platform == "blink":
@@ -464,7 +412,7 @@ def _build_any2api_admin_config(items: list[AccountRecord]) -> dict:
                     "workspaceSlug": slug,
                 }
         elif item.platform == "chatgpt":
-            token = _credential_value(item, "access_token", "accessToken", "legacy_token")
+            token = _credential_value(item, "access_token", "accessToken")
             if token:
                 chatgpt_config = {"token": token}
 
@@ -555,8 +503,8 @@ class AccountExportsService:
                     "registered_at": payload["registered_at"],
                     "last_refresh": payload["last_refresh"],
                     "expires_at": payload["expires_at"],
-                    "lifecycle_status": payload["lifecycle_status"],
-                    "validity_status": payload["validity_status"],
+                    "lifecycle_status": payload["account_status"],
+                    "validity_status": payload["credential_status"],
                     "plan": payload["plan"],
                 }
                 for payload in [_chatgpt_export_payload(item) for item in items]
@@ -610,8 +558,8 @@ class AccountExportsService:
                     payload["id_token"],
                     payload["session_token"],
                     payload["email_service"],
-                    payload["lifecycle_status"],
-                    payload["validity_status"],
+                    payload["account_status"],
+                    payload["credential_status"],
                     payload["plan"],
                     payload["registered_at"] or "",
                     payload["last_refresh"] or "",
@@ -741,7 +689,6 @@ class AccountExportsService:
         oauth_by_account = {
             int(credential.account_id): credential
             for credential in self.oauth_repository.list_for_account_ids([item.id for item in items])
-            if credential.platform == GROK_PLATFORM
         }
         exportable: list[tuple[AccountRecord, object]] = []
         for item in items:

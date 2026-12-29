@@ -1,4 +1,18 @@
 import { apiFetch } from '@/lib/utils'
+import type { ChoiceOption, ConfigOptionsResponse } from '@/lib/config-options'
+
+export type PlatformInfo = {
+  name: string
+  display_name: string
+  supported_executors: string[]
+  supported_identity_modes: string[]
+  supported_oauth_providers: string[]
+  supported_executor_options: ChoiceOption[]
+  supported_identity_mode_options: ChoiceOption[]
+  supported_oauth_provider_options: ChoiceOption[]
+}
+
+export type AppConfig = Record<string, string>
 
 type CacheEntry<T> = {
   value: T | null
@@ -46,9 +60,9 @@ function loadCached<T>(
   return pending
 }
 
-const platformsCache = createCacheEntry<any[]>()
-const configCache = createCacheEntry<Record<string, any>>()
-const configOptionsCache = createCacheEntry<any>()
+const platformsCache = createCacheEntry<PlatformInfo[]>()
+const configCache = createCacheEntry<AppConfig>()
+const configOptionsCache = createCacheEntry<ConfigOptionsResponse>()
 
 export function invalidatePlatformsCache() {
   platformsCache.value = null
@@ -76,7 +90,7 @@ export function invalidateAppDataCaches() {
 
 export function getPlatforms(options?: { force?: boolean }) {
   return loadCached(platformsCache, async () => {
-    const data = await apiFetch('/platforms')
+    const data: PlatformInfo[] = await apiFetch('/platforms')
     return Array.isArray(data) ? data : []
   }, { force: options?.force })
 }

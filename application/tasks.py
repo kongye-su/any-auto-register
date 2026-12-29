@@ -11,14 +11,9 @@ from typing import Any, Callable, Optional
 
 from sqlmodel import Session, select, func
 
-from core.account_graph import (
-    load_account_graphs,
-    patch_account_graph,
-    recover_lifecycle_status_for_valid_account,
-)
 from core.base_platform import AccountStatus, RegisterConfig
 from core.datetime_utils import format_local_clock, serialize_datetime
-from core.db import AccountModel, TaskEventModel, TaskLog, TaskModel, engine, save_account
+from core.db import AccountModel, AccountStateModel, AccountSubscriptionModel, AccountCredentialModel, AccountOAuthCredentialModel, TaskEventModel, TaskLog, TaskModel, engine, save_account
 from core.platform_accounts import build_platform_account
 from core.proxy_pool import proxy_pool
 from core.registry import get
@@ -715,31 +710,35 @@ def _run_single_account_check(account_id: int, logger: TaskLogger | None = None)
     with Session(engine) as session:
         model = session.get(AccountModel, account_id)
         if model:
-            model.updated_at = _utcnow()
-            current_graph = load_account_graphs(session, [account_id]).get(account_id, {})
             summary_updates = {"checked_at": _utcnow_iso(), "valid": bool(valid)}
             overview: dict[str, Any] = {}
             if hasattr(plugin, "get_last_check_overview"):
                 overview = dict(plugin.get_last_check_overview() or {})
                 summary_updates.update(overview)
 
-            plan = overview.get("plan")
-            lifecycle_status = None
-            if valid:
-                overview_lifecycle = str(overview.get("lifecycle_status") or "").strip()
-                if overview_lifecycle:
-                    lifecycle_status = overview_lifecycle
-                else:
-                    lifecycle_status = recover_lifecycle_status_for_valid_account(current_graph)
-
-            patch_account_graph(
-                session,
-                model,
-                lifecycle_status=lifecycle_status,
-                plan=plan,
-                summary_updates=summary_updates,
-            )
-            session.add(model)
+            state = session.get(AccountStateModel, account_id) or AccountStateModel(account_id=account_id, account_status="valid")
+            state.account_status = "valid" if valid else "invalid"
+            state.checked_at = datetime.now(timezone.utc)
+            state.check_error = str(overview.get("check_error") or "")
+            actual_email = overview.get("actual_email") or overview.get("remote_email")
+            state.actual_email = str(actual_email) if actual_email and actual_email != model.email else ""
+            session.add(state)
+            plan = str(overview.get("plan") or "")
+            status = str(overview.get("subscription_status") or overview.get("plan_state") or "").lower()
+            if status not in {"free", "trial", "subscribed", "expired"}:
+                status = {"basic": "trial", "super": "subscribed", "heavy": "subscribed"}.get(plan.lower(), "")
+            existing_subscription = session.get(AccountSubscriptionModel, account_id)
+            if not status and valid and existing_subscription is None:
+                status = "free"
+            if status in {"free", "trial", "subscribed", "expired"} or (plan and plan.lower() != "unknown"):
+                subscription = existing_subscription or AccountSubscriptionModel(account_id=account_id, subscription_status=status if status in {"free", "trial", "subscribed", "expired"} else "free")
+                if status in {"free", "trial", "subscribed", "expired"}:
+                    subscription.subscription_status = status
+                if plan and plan.lower() != "unknown":
+                    subscription.subscription_plan = plan
+                allowed_usage = {"chatgpt_usage", "remaining_credits", "usage_total", "plan_credits", "days_until_reset", "next_reset_at", "usage_models", "usage_breakdowns", "quota_note"}
+                subscription.set_usage({**subscription.get_usage(), **{key: overview[key] for key in allowed_usage if key in overview}})
+                session.add(subscription)
             session.commit()
 
     result = {"account_id": account_id, "valid": bool(valid), "platform": account.platform, "email": account.email}

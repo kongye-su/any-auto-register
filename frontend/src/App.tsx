@@ -19,13 +19,14 @@ import {
   Users,
   PanelLeftClose,
   PanelLeft,
+  type LucideIcon,
 } from 'lucide-react'
 
 /* ------------------------------------------------------------------ */
 /*  Sidebar                                                            */
 /* ------------------------------------------------------------------ */
 
-type NavItem = { path: string; label: string; icon: any; exact?: boolean }
+type NavItem = { path: string; label: string; icon: LucideIcon; exact?: boolean }
 
 const NAV_ITEMS: NavItem[] = [
   { path: '/', label: '总览', icon: LayoutDashboard, exact: true },
@@ -45,20 +46,20 @@ function Sidebar({
 }) {
   const location = useLocation()
   const navigate = useNavigate()
+  const isAccounts = location.pathname.startsWith('/accounts')
   const [platforms, setPlatforms] = useState<{ key: string; label: string }[]>([])
-  const [accountsOpen, setAccountsOpen] = useState(location.pathname.startsWith('/accounts'))
+  const [accountMenu, setAccountMenu] = useState({ pathname: location.pathname, open: isAccounts })
+  const accountsOpen = accountMenu.open || (isAccounts && accountMenu.pathname !== location.pathname)
+  if (accountMenu.pathname !== location.pathname) {
+    setAccountMenu({ pathname: location.pathname, open: accountsOpen })
+  }
 
   useEffect(() => {
     getPlatforms()
-      .then((data) => setPlatforms((data || []).map((p: any) => ({ key: p.name, label: p.display_name }))))
+      .then(data => setPlatforms(data.map(p => ({ key: p.name, label: p.display_name }))))
       .catch(() => setPlatforms([]))
   }, [])
 
-  useEffect(() => {
-    if (location.pathname.startsWith('/accounts')) setAccountsOpen(true)
-  }, [location.pathname])
-
-  const isAccounts = location.pathname.startsWith('/accounts')
   const isSettings = location.pathname === '/settings'
 
   const navLinkClass = (active: boolean) =>
@@ -116,7 +117,7 @@ function Sidebar({
               if (collapsed) {
                 navigate('/accounts')
               } else {
-                setAccountsOpen(!accountsOpen)
+                setAccountMenu({ pathname: location.pathname, open: !accountsOpen })
               }
             }}
             className={cn(navLinkClass(isAccounts), 'w-full')}

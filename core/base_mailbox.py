@@ -344,8 +344,8 @@ def create_mailbox(provider: str, extra: dict = None, proxy: str = None) -> 'Bas
     if not provider_key:
         raise RuntimeError("未选择邮箱 provider，请先在设置页配置并启用默认邮箱 provider")
     definition = definitions_repo.get_by_key("mailbox", provider_key)
-    if not definition or not definition.enabled:
-        raise RuntimeError(f"邮箱 provider 不存在或未启用: {provider_key}")
+    if definition is None:
+        raise RuntimeError(f"邮箱 provider 不存在: {provider_key}")
     base_extra = dict(extra or {})
 
     raw_fallbacks = base_extra.get("mail_provider_fallbacks")
@@ -355,8 +355,7 @@ def create_mailbox(provider: str, extra: dict = None, proxy: str = None) -> 'Bas
     elif isinstance(raw_fallbacks, (list, tuple, set)):
         explicit_fallbacks = [str(item or "").strip() for item in raw_fallbacks if str(item or "").strip()]
 
-    enabled_items = settings_repo.list_enabled("mailbox")
-    enabled_keys = [str(item.provider_key or "").strip() for item in enabled_items if str(item.provider_key or "").strip()]
+    enabled_keys = [definition.provider_key for _, definition in settings_repo.list_enabled("mailbox")]
     ordered_keys: list[str] = [provider_key]
     for key in explicit_fallbacks:
         if key not in ordered_keys:
@@ -369,7 +368,7 @@ def create_mailbox(provider: str, extra: dict = None, proxy: str = None) -> 'Bas
     providers: list[tuple[str, BaseMailbox]] = []
     for key in ordered_keys:
         current_definition = definitions_repo.get_by_key("mailbox", key)
-        if not current_definition or not current_definition.enabled:
+        if current_definition is None:
             continue
         resolved_extra = settings_repo.resolve_runtime_settings("mailbox", key, base_extra)
         lookup_key = current_definition.driver_type if current_definition else key

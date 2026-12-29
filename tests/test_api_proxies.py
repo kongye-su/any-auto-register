@@ -15,11 +15,11 @@ def test_list_proxies_empty(client):
 
 
 def test_add_proxy(client):
-    resp = client.post("/api/proxies", json={"url": "http://127.0.0.1:7890", "region": "US"})
+    resp = client.post("/api/proxies", json={"url": "http://127.0.0.1:7890"})
     assert resp.status_code == 200
     data = resp.json()
     assert data["url"] == "http://127.0.0.1:7890"
-    assert data["region"] == "US"
+    assert "region" not in data
 
 
 def test_add_and_list_proxy(client):
@@ -42,7 +42,6 @@ def test_delete_proxy(client):
 def test_bulk_add_proxies(client):
     resp = client.post("/api/proxies/bulk", json={
         "proxies": ["http://1.1.1.1:8080", "http://2.2.2.2:8080"],
-        "region": "SG",
     })
     assert resp.status_code == 200
     list_resp = client.get("/api/proxies")

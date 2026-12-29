@@ -9,7 +9,6 @@ from typing import Optional
 class ProxyRecord:
     id: int
     url: str
-    region: str = ""
     success_count: int = 0
     fail_count: int = 0
     is_active: bool = True
@@ -19,13 +18,11 @@ class ProxyRecord:
 @dataclass(slots=True)
 class ProxyCreateCommand:
     url: str
-    region: str = ""
 
 
 @dataclass(slots=True)
 class ProxyBulkCreateCommand:
     proxies: list[str]
-    region: str = ""
 
 
 @dataclass(slots=True)

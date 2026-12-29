@@ -24,9 +24,8 @@ class FakeRepository:
         self.stored = stored
         self.saved: list[dict] = []
 
-    def get(self, account_id: int, platform: str):
+    def get(self, account_id: int):
         assert account_id == 7
-        assert platform == "grok"
         return self.stored
 
     def save(self, **values):
@@ -100,7 +99,6 @@ def test_authorize_missing_tokens_uses_sso_credentials_and_persists_oauth():
     assert repository.saved == [
         {
             "account_id": 7,
-            "platform": "grok",
             "access_token": "new-access",
             "refresh_token": "new-refresh",
             "expires_at": datetime(2026, 7, 13, 10, 0, tzinfo=timezone.utc),

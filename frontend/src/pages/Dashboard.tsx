@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { getPlatforms } from '@/lib/app-data'
 import { apiFetch } from '@/lib/utils'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
+import { Badge, type BadgeProps } from '@/components/ui/badge'
 import { Users, CheckCircle, Clock, XCircle, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
@@ -12,38 +12,63 @@ const PLATFORM_COLORS: Record<string, string> = {
   cursor: 'text-emerald-400',
 }
 
-const STATUS_VARIANT: Record<string, any> = {
-  registered: 'default',
+type Distribution = Record<string, number>
+
+type AccountStats = {
+  total: number
+  by_platform: Distribution
+  by_account_type: Distribution
+  by_account_status: Distribution
+  by_subscription_status: Distribution
+  by_subscription_plan: Distribution
+  by_credential_status: Distribution
+  by_oauth_status: Distribution
+}
+
+type DesktopState = {
+  available?: boolean
+  app_name?: string
+  display_name?: string
+  installed?: boolean
+  configured?: boolean
+  running?: boolean
+  ready?: boolean
+  message?: string
+  ready_label?: string
+  status_label?: string
+}
+
+const DESKTOP_PLATFORMS = ['cursor', 'kiro', 'chatgpt']
+
+const STATUS_VARIANT: Record<string, BadgeProps['variant']> = {
+  with_credentials: 'default',
   trial: 'success',
   subscribed: 'success',
   expired: 'warning',
   invalid: 'danger',
-  free: 'secondary',
-  eligible: 'secondary',
-  unknown: 'secondary',
+  banned: 'danger',
+  locked: 'warning',
   valid: 'success',
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  registered: '已注册',
+  account_only: '仅账号',
+  with_credentials: '含凭证',
+  unchecked: '未检测',
   trial: '试用',
   subscribed: '订阅',
   expired: '过期',
   invalid: '失效',
-  free: '空闲',
-  eligible: '可用',
-  unknown: '未知',
+  free: '免费',
+  banned: '封禁',
+  locked: '锁定',
   valid: '有效',
-  active: '活跃',
-  inactive: '未激活',
-  pending: '待处理',
 }
 
 export default function Dashboard() {
-  const [stats, setStats] = useState<any>(null)
-  const [desktopStates, setDesktopStates] = useState<Record<string, any>>({})
+  const [stats, setStats] = useState<AccountStats | null>(null)
+  const [desktopStates, setDesktopStates] = useState<Record<string, DesktopState>>({})
   const [loading, setLoading] = useState(false)
-  const desktopPlatforms = ['cursor', 'kiro', 'chatgpt']
 
   const load = async () => {
     setLoading(true)
@@ -55,10 +80,10 @@ export default function Dashboard() {
       setStats(data)
       const desktopEntries = await Promise.all(
         (platforms || [])
-          .filter((item: any) => ['cursor', 'kiro', 'chatgpt'].includes(item.name))
-          .map(async (item: any) => {
-            const state = await apiFetch(`/platforms/${item.name}/desktop-state`).catch(() => ({ available: false }))
-            return [item.name, { ...state, platform: item.name, display_name: item.display_name }] as const
+          .filter((item: { name: string }) => DESKTOP_PLATFORMS.includes(item.name))
+          .map(async (item: { name: string; display_name: string }) => {
+            const state: DesktopState = await apiFetch(`/platforms/${item.name}/desktop-state`).catch(() => ({ available: false }))
+            return [item.name, { ...state, display_name: item.display_name }] as const
           }),
       )
       setDesktopStates(Object.fromEntries(desktopEntries))
@@ -71,23 +96,25 @@ export default function Dashboard() {
 
   const statCards = [
     { label: '总账号数', value: stats?.total ?? '-', icon: Users, color: 'text-[var(--text-accent)]' },
-    { label: '试用生命周期', value: stats?.by_lifecycle_status?.trial ?? 0, icon: Clock, color: 'text-amber-400' },
-    { label: '订阅生命周期', value: stats?.by_lifecycle_status?.subscribed ?? 0, icon: CheckCircle, color: 'text-emerald-400' },
-    { label: '有效性失效', value: stats?.by_validity_status?.invalid ?? 0, icon: XCircle, color: 'text-red-400' },
+    { label: '试用中', value: stats?.by_subscription_status.trial ?? 0, icon: Clock, color: 'text-amber-400' },
+    { label: '已订阅', value: stats?.by_subscription_status.subscribed ?? 0, icon: CheckCircle, color: 'text-emerald-400' },
+    { label: '失效账号', value: stats?.by_account_status.invalid ?? 0, icon: XCircle, color: 'text-red-400' },
   ]
   const platformEntries = Object.entries(stats?.by_platform || {})
   const totalCount = Math.max(Number(stats?.total || 0), 0)
 
-  const renderStatusGroup = (title: string, values: Record<string, number> | undefined, emptyCopy = '暂无数据') => (
+  const renderStatusGroup = (title: string, values?: Distribution, isPlan = false) => (
     <div className="space-y-2">
       <div className="px-1 text-sm font-medium text-[var(--text-primary)]">{title}</div>
       {values && Object.keys(values).length > 0 ? Object.entries(values).map(([status, count]) => (
         <div key={status} className="flex items-center justify-between rounded-lg border border-[var(--border-soft)] bg-[var(--bg-pane)]/45 px-3 py-2.5">
-          <Badge variant={STATUS_VARIANT[status] || 'secondary'}>{STATUS_LABELS[status] || status}</Badge>
+          <Badge variant={isPlan ? 'secondary' : STATUS_VARIANT[status] || 'secondary'}>
+            {isPlan ? status : STATUS_LABELS[status] || status}
+          </Badge>
           <span className="text-sm text-[var(--text-secondary)]">{count}</span>
         </div>
       )) : (
-        <div className="empty-state-panel">{emptyCopy}</div>
+        <div className="empty-state-panel">暂无数据</div>
       )}
     </div>
   )
@@ -145,10 +172,10 @@ export default function Dashboard() {
         <Card>
           <CardHeader><CardTitle>桌面应用状态</CardTitle></CardHeader>
           <CardContent className="space-y-3">
-            {desktopPlatforms.map((platform) => {
+            {DESKTOP_PLATFORMS.map((platform) => {
               const state = desktopStates[platform]
               const label = state?.app_name || state?.display_name || platform
-              const badges = state
+              const badges: { label: string; variant: BadgeProps['variant'] }[] = state
                 ? [
                     { label: state.installed ? '已安装' : '未安装', variant: state.installed ? 'success' : 'secondary' },
                     { label: state.configured ? '已配置' : '未配置', variant: state.configured ? 'success' : 'warning' },
@@ -173,7 +200,7 @@ export default function Dashboard() {
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {badges.length > 0 ? badges.map((badge) => (
-                      <Badge key={`${platform}-${badge.label}`} variant={badge.variant as any}>{badge.label}</Badge>
+                      <Badge key={badge.label} variant={badge.variant}>{badge.label}</Badge>
                     )) : (
                       <span className="text-xs text-[var(--text-muted)]">加载中...</span>
                     )}
@@ -188,9 +215,12 @@ export default function Dashboard() {
       <Card>
         <CardHeader><CardTitle>状态分布</CardTitle></CardHeader>
         <CardContent className="grid gap-4 xl:grid-cols-3">
-          {renderStatusGroup('套餐', stats?.by_plan, '暂无套餐分布数据')}
-          {renderStatusGroup('生命周期', stats?.by_lifecycle_status, '暂无生命周期分布数据')}
-          {renderStatusGroup('有效性', stats?.by_validity_status, '暂无有效性分布数据')}
+          {renderStatusGroup('账号类型', stats?.by_account_type)}
+          {renderStatusGroup('账号状态', stats?.by_account_status)}
+          {renderStatusGroup('订阅状态', stats?.by_subscription_status)}
+          {renderStatusGroup('订阅套餐', stats?.by_subscription_plan, true)}
+          {renderStatusGroup('凭证状态', stats?.by_credential_status)}
+          {renderStatusGroup('OAuth 状态', stats?.by_oauth_status)}
         </CardContent>
       </Card>
     </div>

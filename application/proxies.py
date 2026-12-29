@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 
 from core.proxy_pool import proxy_pool
-from domain.proxies import ProxyBulkCreateCommand, ProxyCheckSummary, ProxyCreateCommand, ProxyRecord
+from domain.proxies import ProxyBulkCreateCommand, ProxyCreateCommand, ProxyRecord
 from infrastructure.proxies_repository import ProxiesRepository
 
 
@@ -19,7 +19,7 @@ class ProxiesService:
         return self._serialize(item) if item else None
 
     def bulk_create_proxies(self, command: ProxyBulkCreateCommand) -> dict:
-        added = self.repository.bulk_create(command.proxies, command.region)
+        added = self.repository.bulk_create(command.proxies)
         return {"added": added}
 
     def delete_proxy(self, proxy_id: int) -> dict:
@@ -46,7 +46,6 @@ class ProxiesService:
         return {
             "id": item.id,
             "url": item.url,
-            "region": item.region,
             "success_count": item.success_count,
             "fail_count": item.fail_count,
             "is_active": item.is_active,

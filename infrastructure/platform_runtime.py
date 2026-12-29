@@ -6,8 +6,7 @@ from typing import Any
 from sqlmodel import Session
 
 from core.base_platform import RegisterConfig
-from core.account_graph import patch_account_graph
-from core.db import AccountModel, engine
+from core.db import AccountModel, AccountCredentialModel, AccountOAuthCredentialModel, AccountSubscriptionModel, engine
 from core.platform_accounts import build_platform_account
 from core.registry import get, list_platforms, load_all
 from domain.actions import (
@@ -81,13 +80,13 @@ def _build_account_overview(platform: str, data: dict[str, Any]) -> dict[str, An
         overview["valid"] = bool(data.get("valid"))
         overview["chips"].append("有效" if data.get("valid") else "失效")
 
-    remote_email = ""
+    actual_email = ""
     if isinstance(data.get("remote_user"), dict):
-        remote_email = str(data["remote_user"].get("email", "") or "")
+        actual_email = str(data["remote_user"].get("email", "") or "")
     elif isinstance(data.get("portal_user"), dict):
-        remote_email = str(data["portal_user"].get("email", "") or "")
-    if remote_email:
-        overview["remote_email"] = remote_email
+        actual_email = str(data["portal_user"].get("email", "") or "")
+    if actual_email:
+        overview["actual_email"] = actual_email
 
     if "trial_eligible" in data:
         overview["trial_eligible"] = data.get("trial_eligible")
@@ -283,28 +282,35 @@ class PlatformRuntime:
                 }
                 summary_updates: dict[str, Any] = {}
                 if command.action_id in STATEFUL_ACTION_IDS:
-                    overview = _build_account_overview(command.platform, data)
-                    if overview:
-                        summary_updates.update(overview)
+                    account_summary = _build_account_overview(command.platform, data)
+                    if account_summary:
+                        summary_updates.update(account_summary)
                         needs_save = True
                 action_url = _extract_action_url(data)
-                if action_url and command.action_id in CASHIER_URL_ACTION_IDS:
-                    summary_updates["cashier_url"] = action_url
-                    needs_save = True
                 if credential_updates:
                     needs_save = True
                 if plan_candidate not in (None, ""):
                     needs_save = True
+                if credential_updates:
+                    keys = {"access_token", "refresh_token", "id_token", "client_id", "client_secret", "firebase_refresh_token"}
+                    oauth_data = {key: credential_updates.pop(key) for key in list(credential_updates) if key in keys}
+                    if oauth_data:
+                        oauth = session.get(AccountOAuthCredentialModel, model.id) or AccountOAuthCredentialModel(account_id=model.id)
+                        oauth.access_token = str(oauth_data.pop("access_token", oauth.access_token) or "")
+                        oauth.refresh_token = str(oauth_data.pop("refresh_token", oauth.refresh_token) or "")
+                        oauth.set_extra({**oauth.get_extra(), **oauth_data})
+                        model.account_type = "with_credentials"
+                        session.add(oauth)
+                    if credential_updates:
+                        credentials = session.get(AccountCredentialModel, model.id) or AccountCredentialModel(account_id=model.id)
+                        credentials.set_data({**credentials.get_data(), **credential_updates})
+                        model.account_type = "with_credentials"
+                        session.add(credentials)
+                if plan_candidate not in (None, "") or summary_updates:
+                    subscription = session.get(AccountSubscriptionModel, model.id) or AccountSubscriptionModel(account_id=model.id, subscription_status="free")
+                    subscription.subscription_plan = str(plan_candidate or summary_updates.get("plan") or subscription.subscription_plan)
+                    session.add(subscription)
                 if needs_save:
-                    model.updated_at = datetime.now(timezone.utc)
-                    patch_account_graph(
-                        session,
-                        model,
-                        plan=str(plan_candidate) if plan_candidate not in (None, "") else None,
-                        summary_updates=summary_updates or None,
-                        cashier_url=summary_updates.get("cashier_url") if "cashier_url" in summary_updates else None,
-                        credential_updates=credential_updates or None,
-                    )
                     session.add(model)
                     session.commit()
             return ActionExecutionResult(

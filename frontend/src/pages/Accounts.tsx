@@ -1,122 +1,112 @@
-import { useEffect, useState, useRef, useCallback, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useState, useRef, useCallback, useMemo, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useParams } from 'react-router-dom'
-import { getConfig, getConfigOptions, getPlatforms } from '@/lib/app-data'
+import { getConfig, getConfigOptions, getPlatforms, type AppConfig, type PlatformInfo } from '@/lib/app-data'
 import type { ConfigOptionsResponse } from '@/lib/config-options'
 import { getCaptchaStrategyLabel } from '@/lib/config-options'
 import { apiDownload, apiFetch, triggerBrowserDownload } from '@/lib/utils'
 import { ACCOUNT_PAGE_SIZE_OPTIONS, DEFAULT_ACCOUNT_SORT_FIELD, DEFAULT_ACCOUNT_SORT_ORDER, buildAccountDetailPath, buildAccountListParams, clampAccountPage, getAccountPageCount, getIdsInIndexRange, isoToLocalDateTimeInputValue, nextAccountSortState, readAccountPageSize, resolveAccountTimeRange, toggleIdInSelection, toggleIdsInSelection, writeAccountPageSize, type AccountSortField, type AccountSortOrder, type AccountTimePreset, type AccountTimeRangeValue } from '@/lib/account-list'
 import { buildExecutorOptions, buildRegistrationOptions, hasReusableOAuthBrowser, pickOAuthExecutor } from '@/lib/registration'
 import { GrokExportModal } from '@/components/accounts/GrokExportModal'
+import type { GrokExportFilters } from '@/lib/grok-export'
 import { GrokOAuthModal } from '@/components/accounts/GrokOAuthModal'
 import { TaskLogPanel } from '@/components/tasks/TaskLogPanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { getTaskStatusText, TASK_STATUS_VARIANTS } from '@/lib/tasks'
+import { getTaskStatusText, TASK_STATUS_VARIANTS, type TaskSnapshot } from '@/lib/tasks'
 import { RefreshCw, Copy, Download, Upload, Plus, X, Mail, Trash2, Zap, ChevronDown, ChevronLeft, ChevronRight, KeyRound, ArrowUpDown, ArrowUp, ArrowDown, CalendarClock } from 'lucide-react'
 
-const STATUS_VARIANT: Record<string, any> = {
-  registered: 'default', trial: 'success', subscribed: 'success',
-  expired: 'warning', invalid: 'danger',
-  free: 'secondary', eligible: 'secondary', valid: 'success', unknown: 'secondary',
+const ACCOUNT_TYPES = { account_only: '仅账号', with_credentials: '含凭证' }
+const ACCOUNT_STATUSES = { unchecked: '未检测', valid: '有效', invalid: '失效', banned: '封禁', locked: '锁定' }
+const SUBSCRIPTION_STATUSES = { free: '免费', trial: '试用中', subscribed: '已订阅', expired: '已过期' }
+const SECRET_STATUSES = { valid: '有效', expired: '已过期', invalid: '失效' }
+
+type AccountType = keyof typeof ACCOUNT_TYPES
+type SecretStatus = keyof typeof SECRET_STATUSES
+type JsonObject = Record<string, unknown>
+type ProviderResource = {
+  id: number
+  provider_type: string
+  provider_key: string
+  resource_value: string
+  resource_id: string
+  credentials: JsonObject
 }
 
-const platformActionsCache = new Map<string, any[]>()
-const platformActionsPromiseCache = new Map<string, Promise<any[]>>()
-
-function getAccountOverview(acc: any) {
-  return acc?.overview || {}
-}
-
-function getDisplaySummary(acc: any) {
-  return acc?.display_summary && typeof acc.display_summary === 'object' ? acc.display_summary : {}
-}
-
-function getVerificationMailbox(acc: any) {
-  const providerResources = Array.isArray(acc?.provider_resources) ? acc.provider_resources : []
-  const normalized = providerResources.find((item: any) => item?.resource_type === 'mailbox')
-  if (normalized) {
-    return {
-      provider: normalized.provider_name,
-      email: normalized.handle || normalized.display_name,
-      account_id: normalized.resource_identifier,
-    }
+type DisplayMetric = { key: string; label: string; value: unknown; tone?: string; sub?: string; percent?: number }
+type DisplayWarning = { key: string; tone?: string; message: string }
+type DisplaySection = { key: string; title: string; items: { title: string; metrics: DisplayMetric[] }[] }
+type Account = {
+  id: number
+  platform: string
+  email: string
+  password: string
+  account_type: AccountType
+  extra: JsonObject
+  state: { account_status: keyof typeof ACCOUNT_STATUSES; actual_email: string } | null
+  subscription: { subscription_status: keyof typeof SUBSCRIPTION_STATUSES; subscription_plan: string } | null
+  credentials: (JsonObject & { data: JsonObject; status: SecretStatus | null }) | null
+  oauth: (JsonObject & { status: SecretStatus | null }) | null
+  provider_resources: ProviderResource[]
+  display_summary: {
+    primary_metrics: DisplayMetric[]
+    secondary_metrics: DisplayMetric[]
+    warnings: DisplayWarning[]
+    badges: { label: string }[]
+    sections: DisplaySection[]
   }
-  return null
+  created_at: string | null
 }
 
-function getLifecycleStatus(acc: any) {
-  return getDisplaySummary(acc)?.status?.lifecycle || acc?.lifecycle_status || 'registered'
+type AccountListResponse = { items: Account[]; total: number }
+
+const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'danger' | 'default'> = {
+  with_credentials: 'default', valid: 'success', trial: 'success', subscribed: 'success',
+  expired: 'warning', locked: 'warning', invalid: 'danger', banned: 'danger',
 }
 
-function getPlan(acc: any) {
-  return getDisplaySummary(acc)?.status?.plan || acc?.plan || acc?.overview?.plan || 'unknown'
+type PlatformAction = {
+  id: string
+  label: string
+  params?: { key: string; label?: string; type?: string; options?: string[] }[]
 }
 
-function getValidityStatus(acc: any) {
-  return getDisplaySummary(acc)?.status?.validity || acc?.validity_status || acc?.overview?.validity_status || 'unknown'
-}
+type ActionExecution =
+  | { sync: true; ok: boolean; error?: string; data?: unknown }
+  | { sync?: false; task_id: string }
 
-function StatusPill({ label, value }: { label: string; value: string }) {
-  const variant = String(STATUS_VARIANT[value] || 'secondary')
-  const styles = ({
+const platformActionsCache = new Map<string, PlatformAction[]>()
+const platformActionsPromiseCache = new Map<string, Promise<PlatformAction[]>>()
+
+function StatusPill({ label, value, labels }: { label: string; value?: string | null; labels?: Record<string, string> }) {
+  const variant = labels && value ? STATUS_VARIANT[value] || 'secondary' : 'secondary'
+  const styles = {
     success: 'bg-emerald-500/10 text-emerald-500 ring-emerald-500/20',
     warning: 'bg-amber-500/10 text-amber-500 ring-amber-500/20',
     danger: 'bg-red-500/10 text-red-500 ring-red-500/20',
     secondary: 'bg-[var(--text-primary)]/5 text-[var(--text-secondary)] ring-[var(--border)]',
     default: 'bg-blue-500/10 text-blue-500 ring-blue-500/20',
-  } as Record<string, string>)[variant]
+  }[variant]
   return (
     <span className={`inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${styles}`}>
       <span className="text-[10px] text-[var(--text-muted)]">{label}</span>
-      <span className="truncate">{value}</span>
+      <span className="truncate">{value ? labels?.[value] || value : '—'}</span>
     </span>
   )
 }
 
-function getPrimaryMetrics(acc: any) {
-  const metrics = getDisplaySummary(acc)?.primary_metrics
-  return Array.isArray(metrics) ? metrics : []
-}
-
-function getSecondaryMetrics(acc: any) {
-  const metrics = getDisplaySummary(acc)?.secondary_metrics
-  return Array.isArray(metrics) ? metrics : []
-}
-
-function getDisplayWarnings(acc: any) {
-  const warnings = getDisplaySummary(acc)?.warnings
-  return Array.isArray(warnings) ? warnings : []
-}
-
-function getDisplayBadges(acc: any) {
-  const badges = getDisplaySummary(acc)?.badges
-  return Array.isArray(badges) ? badges : []
-}
-
-function getDisplaySections(acc: any) {
-  const sections = getDisplaySummary(acc)?.sections
-  return Array.isArray(sections) ? sections : []
-}
-
-function getProviderAccounts(acc: any) {
-  return Array.isArray(acc?.provider_accounts) ? acc.provider_accounts : []
-}
-
-function getCredentials(acc: any) {
-  return Array.isArray(acc?.credentials) ? acc.credentials : []
-}
-
-function getCashierUrl(acc: any) {
-  const overview = getAccountOverview(acc)
-  return overview?.cashier_url || acc?.cashier_url || ''
-}
-
-function getPrimaryToken(acc: any) {
-  if (acc?.primary_token) return acc.primary_token
-  const credential = getCredentials(acc).find((item: any) => item?.scope === 'platform' && item?.credential_type === 'token' && item?.value)
-  return credential?.value || ''
+function AccountStatusBadges({ account }: { account: Account }) {
+  return (
+    <div className="flex max-w-full flex-wrap gap-1">
+      <StatusPill label="类型" value={account.account_type} labels={ACCOUNT_TYPES} />
+      <StatusPill label="账号" value={account.state?.account_status || 'unchecked'} labels={ACCOUNT_STATUSES} />
+      <StatusPill label="凭证" value={account.credentials?.status} labels={SECRET_STATUSES} />
+      <StatusPill label="OAuth" value={account.oauth?.status} labels={SECRET_STATUSES} />
+      <StatusPill label="订阅" value={account.subscription?.subscription_status} labels={SUBSCRIPTION_STATUSES} />
+      <StatusPill label="套餐" value={account.subscription?.subscription_plan} />
+    </div>
+  )
 }
 
 async function loadPlatformActions(platform: string, options?: { force?: boolean }) {
@@ -130,7 +120,7 @@ async function loadPlatformActions(platform: string, options?: { force?: boolean
     return platformActionsPromiseCache.get(key) || []
   }
   const pending = apiFetch(`/actions/${key}`)
-    .then((data) => {
+    .then((data: { actions?: PlatformAction[] }) => {
       const actions = Array.isArray(data?.actions) ? data.actions : []
       platformActionsCache.set(key, actions)
       platformActionsPromiseCache.delete(key)
@@ -144,11 +134,11 @@ async function loadPlatformActions(platform: string, options?: { force?: boolean
   return pending
 }
 
-function buildActionParamDraft(action: any, acc: any) {
+function buildActionParamDraft(action: PlatformAction, acc: Account) {
   const params = Array.isArray(action?.params) ? action.params : []
   const emailPrefix = String(acc?.email || '').split('@')[0] || 'Development'
   const draft: Record<string, string> = {}
-  params.forEach((param: any) => {
+  params.forEach(param => {
     if (action?.id === 'create_api_key' && param?.key === 'name') {
       draft[param.key] = `${emailPrefix}Development`
       return
@@ -166,11 +156,11 @@ function RegisterModal({
   onDone,
 }: {
   platform: string
-  platformMeta: any
+  platformMeta?: PlatformInfo
   onClose: () => void
   onDone: () => void
 }) {
-  const [config, setConfig] = useState<any | null>(null)
+  const [config, setConfig] = useState<AppConfig | null>(null)
   const [configOptions, setConfigOptions] = useState<ConfigOptionsResponse>({
     mailbox_providers: [],
     captcha_providers: [],
@@ -193,14 +183,15 @@ function RegisterModal({
   const [done, setDone] = useState(false)
   const [starting, setStarting] = useState(false)
 
-  const supportedExecutors: string[] = platformMeta?.supported_executors || []
-  const registrationOptions = buildRegistrationOptions(platformMeta)
+  const supportedExecutors = useMemo(() => platformMeta?.supported_executors || [], [platformMeta])
+  const executorLabels = platformMeta?.supported_executor_options
+  const registrationOptions = useMemo(() => buildRegistrationOptions(platformMeta), [platformMeta])
   const reusableBrowser = hasReusableOAuthBrowser(config || {})
   const executorOptions = buildExecutorOptions(
     selection.identityProvider,
     supportedExecutors,
     reusableBrowser,
-    platformMeta?.supported_executor_options || [],
+    executorLabels,
   )
   const selectedRegistration = registrationOptions.find(option =>
     option.identityProvider === selection.identityProvider && option.oauthProvider === selection.oauthProvider,
@@ -211,7 +202,7 @@ function RegisterModal({
     let active = true
     setConfigLoading(true)
     Promise.all([
-      getConfig().catch(() => ({})),
+      getConfig().catch((): AppConfig => ({})),
       getConfigOptions().catch(() => null),
     ])
       .then(([cfg, options]) => {
@@ -257,7 +248,7 @@ function RegisterModal({
         identityProvider,
         supportedExecutors,
         hasReusableOAuthBrowser(cfg),
-        platformMeta?.supported_executor_options || [],
+        executorLabels,
       )
         .filter(option => !option.disabled)
       const preferredExecutor = identityProvider === 'oauth_browser'
@@ -275,7 +266,7 @@ function RegisterModal({
       }
       return { identityProvider, oauthProvider, executorType }
     })
-  }, [config, configLoading, registrationOptions, supportedExecutors])
+  }, [config, configLoading, executorLabels, registrationOptions, supportedExecutors])
 
   useEffect(() => {
     if (!selection.identityProvider) return
@@ -283,7 +274,7 @@ function RegisterModal({
       selection.identityProvider,
       supportedExecutors,
       reusableBrowser,
-      platformMeta?.supported_executor_options || [],
+      executorLabels,
     )
       .filter(option => !option.disabled)
     if (!validExecutorOptions.some(option => option.value === selection.executorType)) {
@@ -298,7 +289,7 @@ function RegisterModal({
         }
       })
     }
-  }, [selection.identityProvider, selection.oauthProvider, selection.executorType, supportedExecutors, reusableBrowser])
+  }, [selection.identityProvider, selection.oauthProvider, selection.executorType, supportedExecutors, reusableBrowser, executorLabels])
 
   const defaultMailboxProvider = (configOptions.mailbox_settings || []).find(item => item.is_default) || configOptions.mailbox_settings?.[0] || null
 
@@ -306,7 +297,7 @@ function RegisterModal({
     setStarting(true)
     try {
       const cfg = config || {}
-      const extra: Record<string, any> = {
+      const extra: Record<string, string | undefined> = {
         identity_provider: selection.identityProvider,
         oauth_provider: selection.oauthProvider,
         oauth_email_hint: cfg.oauth_email_hint,
@@ -467,55 +458,14 @@ function RegisterModal({
 }
 
 // ── 新增账号弹框 ─────────────────────────────────────────
-function AddModal({ platform, onClose, onDone }: { platform: string; onClose: () => void; onDone: () => void }) {
-  const [form, setForm] = useState({ email: '', password: '', primary_token: '', cashier_url: '' })
-  const [saving, setSaving] = useState(false)
-  const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
-
-  const save = async () => {
-    setSaving(true)
-    try {
-      await apiFetch('/accounts', {
-        method: 'POST',
-        body: JSON.stringify({ ...form, platform }),
-      })
-      onDone()
-    } finally { setSaving(false) }
-  }
-
-  return (
-    <div className="dialog-backdrop" onClick={onClose}>
-      <div className="dialog-panel dialog-panel-sm"
-           onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border)]">
-          <h2 className="text-base font-semibold text-[var(--text-primary)]">手动新增账号</h2>
-          <button onClick={onClose} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"><X className="h-4 w-4" /></button>
-        </div>
-        <div className="px-6 py-4 space-y-3">
-          {[['email','邮箱','text'],['password','密码','text'],['primary_token','主凭证','text'],['cashier_url','试用链接','text']].map(([k,l,t]) => (
-            <div key={k}>
-              <label className="text-xs text-[var(--text-muted)] block mb-1">{l}</label>
-              <input type={t} value={(form as any)[k]} onChange={e => set(k, e.target.value)}
-                className="control-surface" />
-            </div>
-          ))}
-        </div>
-        <div className="flex gap-3 px-6 py-4 border-t border-[var(--border)]">
-          <Button onClick={save} disabled={saving} className="flex-1">{saving ? '保存中...' : '保存'}</Button>
-          <Button variant="outline" onClick={onClose} className="flex-1">取消</Button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function formatResultValue(value: any) {
+function formatResultValue(value: unknown) {
   if (value === null || value === undefined || value === '') return '-'
   if (typeof value === 'boolean') return value ? '是' : '否'
+  if (typeof value === 'object') return JSON.stringify(value)
   return String(value)
 }
 
-function ResultStat({ label, value }: { label: string; value: any }) {
+function ResultStat({ label, value }: { label: string; value: unknown }) {
   return (
     <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-hover)] px-3 py-2">
       <div className="text-[11px] uppercase tracking-[0.16em] text-[var(--text-muted)]">{label}</div>
@@ -538,7 +488,7 @@ function metricAccentClass(tone?: string) {
   return 'from-[var(--accent)]/80 to-[var(--accent-strong)]/45'
 }
 
-function DisplayMetricCard({ metric, compact = false }: { metric: any; compact?: boolean }) {
+function DisplayMetricCard({ metric, compact = false }: { metric: DisplayMetric; compact?: boolean }) {
   return (
     <div className={`group relative overflow-hidden rounded-lg border px-3.5 py-3 ${metricToneClass(metric?.tone)}`}>
       <div className={`pointer-events-none absolute inset-y-0 left-0 w-1 bg-gradient-to-b ${metricAccentClass(metric?.tone)}`} />
@@ -558,11 +508,11 @@ function DisplayMetricCard({ metric, compact = false }: { metric: any; compact?:
   )
 }
 
-function DisplayWarnings({ warnings }: { warnings: any[] }) {
+function DisplayWarnings({ warnings }: { warnings: DisplayWarning[] }) {
   if (!warnings.length) return null
   return (
     <div className="space-y-2">
-      {warnings.map((item: any, index: number) => (
+      {warnings.map((item, index) => (
         <div key={`${item?.key || 'warning'}-${index}`} className={`rounded-xl border px-3 py-2 text-xs ${metricToneClass(item?.tone || 'warning')}`}>
           {item?.message || '-'}
         </div>
@@ -571,19 +521,19 @@ function DisplayWarnings({ warnings }: { warnings: any[] }) {
   )
 }
 
-function DisplaySections({ sections }: { sections: any[] }) {
+function DisplaySections({ sections }: { sections: DisplaySection[] }) {
   if (!sections.length) return null
   return (
     <div className="space-y-3">
-      {sections.map((section: any) => (
+      {sections.map(section => (
         <div key={section?.key || section?.title} className="rounded-xl border border-[var(--border)] bg-[var(--bg-hover)] p-3">
           <div className="text-xs font-semibold text-[var(--text-primary)]">{section?.title || '明细'}</div>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
-            {(Array.isArray(section?.items) ? section.items : []).map((item: any, index: number) => (
+            {section.items.map((item, index) => (
               <div key={`${item?.title || 'item'}-${index}`} className="rounded-lg border border-[var(--border)] bg-black/20 p-3">
                 <div className="text-xs font-semibold text-[var(--text-primary)]">{item?.title || '-'}</div>
                 <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-[var(--text-secondary)]">
-                  {(Array.isArray(item?.metrics) ? item.metrics : []).map((metric: any) => (
+                  {item.metrics.map(metric => (
                     <div key={metric?.key || metric?.label}>
                       <span className="text-[var(--text-muted)]">{metric?.label || '-'}: </span>
                       <span>{formatResultValue(metric?.value)}</span>
@@ -599,10 +549,13 @@ function DisplaySections({ sections }: { sections: any[] }) {
   )
 }
 
-function ActionResultHighlights({ payload }: { payload: any }) {
-  if (!payload || typeof payload !== 'object') return null
+function ActionResultHighlights({ payload }: { payload: unknown }) {
+  if (!isJsonObject(payload)) return null
 
-  const stats: Array<{ label: string; value: any }> = []
+  const stats: Array<{ label: string; value: unknown }> = []
+  const usage = isJsonObject(payload.usage_summary) ? payload.usage_summary : {}
+  const portal = isJsonObject(payload.portal_session) ? payload.portal_session : {}
+  const desktop = isJsonObject(payload.desktop_app_state) ? payload.desktop_app_state : {}
   if ('valid' in payload) stats.push({ label: '账号有效', value: payload.valid })
   if (payload.membership_type) stats.push({ label: '套餐', value: payload.membership_type })
   if (payload.plan) stats.push({ label: '套餐', value: payload.plan })
@@ -613,26 +566,20 @@ function ActionResultHighlights({ payload }: { payload: any }) {
   if (payload.remaining_credits) stats.push({ label: '剩余额度', value: payload.remaining_credits })
   if (payload.usage_total) stats.push({ label: '已用额度', value: payload.usage_total })
   if (payload.plan_credits) stats.push({ label: '总额度', value: payload.plan_credits })
-  if (payload.usage_summary?.plan_title) stats.push({ label: 'Kiro 套餐', value: payload.usage_summary.plan_title })
-  if ('days_until_reset' in (payload.usage_summary || {})) stats.push({ label: '重置倒计时', value: payload.usage_summary?.days_until_reset })
-  if (payload.usage_summary?.next_reset_at) stats.push({ label: '下次重置', value: payload.usage_summary.next_reset_at })
-  if ('available' in (payload.portal_session || {})) stats.push({ label: 'Portal 可用', value: payload.portal_session?.available })
-  if (payload.desktop_app_state?.app_name) stats.push({ label: '桌面应用', value: payload.desktop_app_state?.app_name })
-  if ('running' in (payload.desktop_app_state || {})) stats.push({ label: '桌面已打开', value: payload.desktop_app_state?.running })
-  if ('ready' in (payload.desktop_app_state || {})) stats.push({ label: '桌面就绪', value: payload.desktop_app_state?.ready })
+  if (usage.plan_title) stats.push({ label: 'Kiro 套餐', value: usage.plan_title })
+  if ('days_until_reset' in usage) stats.push({ label: '重置倒计时', value: usage.days_until_reset })
+  if (usage.next_reset_at) stats.push({ label: '下次重置', value: usage.next_reset_at })
+  if ('available' in portal) stats.push({ label: 'Portal 可用', value: portal.available })
+  if (desktop.app_name) stats.push({ label: '桌面应用', value: desktop.app_name })
+  if ('running' in desktop) stats.push({ label: '桌面已打开', value: desktop.running })
+  if ('ready' in desktop) stats.push({ label: '桌面就绪', value: desktop.ready })
   if (payload.key_prefix) stats.push({ label: 'API Key 前缀', value: payload.key_prefix })
   if (payload.key_prefix && payload.name) stats.push({ label: 'Key 名称', value: payload.name })
   if (payload.key_prefix && payload.id) stats.push({ label: 'Key ID', value: payload.id })
 
-  const cursorModels = payload.usage_summary?.models && typeof payload.usage_summary.models === 'object'
-    ? Object.entries(payload.usage_summary.models)
-    : []
-  const kiroBreakdowns = Array.isArray(payload.usage_summary?.breakdowns)
-    ? payload.usage_summary.breakdowns
-    : []
-  const kiroPlans = Array.isArray(payload.usage_summary?.plans)
-    ? payload.usage_summary.plans
-    : []
+  const cursorModels = isJsonObject(usage.models) ? Object.entries(usage.models) : []
+  const kiroBreakdowns = Array.isArray(usage.breakdowns) ? usage.breakdowns.filter(isJsonObject) : []
+  const kiroPlans = Array.isArray(usage.plans) ? usage.plans.filter(isJsonObject) : []
 
   if (stats.length === 0 && cursorModels.length === 0 && kiroBreakdowns.length === 0 && kiroPlans.length === 0 && !payload.quota_note) {
     return null
@@ -650,19 +597,22 @@ function ActionResultHighlights({ payload }: { payload: any }) {
         <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-hover)] p-4">
           <div className="text-sm font-semibold text-[var(--text-primary)]">Cursor Usage</div>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
-            {cursorModels.map(([model, info]: [string, any]) => (
-              <div key={model} className="rounded-lg border border-[var(--border)] bg-black/20 p-3">
-                <div className="text-xs font-semibold text-[var(--text-primary)]">{model}</div>
-                <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-[var(--text-secondary)]">
-                  <div>请求数: {formatResultValue(info?.num_requests)}</div>
-                  <div>总请求: {formatResultValue(info?.num_requests_total)}</div>
-                  <div>Token: {formatResultValue(info?.num_tokens)}</div>
-                  <div>剩余请求: {formatResultValue(info?.remaining_requests)}</div>
-                  <div>请求上限: {formatResultValue(info?.max_request_usage)}</div>
-                  <div>Token 上限: {formatResultValue(info?.max_token_usage)}</div>
+            {cursorModels.map(([model, data]) => {
+              const info = isJsonObject(data) ? data : {}
+              return (
+                <div key={model} className="rounded-lg border border-[var(--border)] bg-black/20 p-3">
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">{model}</div>
+                  <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-[var(--text-secondary)]">
+                    <div>请求数: {formatResultValue(info.num_requests)}</div>
+                    <div>总请求: {formatResultValue(info.num_requests_total)}</div>
+                    <div>Token: {formatResultValue(info.num_tokens)}</div>
+                    <div>剩余请求: {formatResultValue(info.remaining_requests)}</div>
+                    <div>请求上限: {formatResultValue(info.max_request_usage)}</div>
+                    <div>Token 上限: {formatResultValue(info.max_token_usage)}</div>
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       )}
@@ -671,9 +621,9 @@ function ActionResultHighlights({ payload }: { payload: any }) {
         <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-hover)] p-4">
           <div className="text-sm font-semibold text-[var(--text-primary)]">Kiro Usage</div>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
-            {kiroBreakdowns.map((item: any, index: number) => (
-              <div key={`${item.resource_type || item.display_name}-${index}`} className="rounded-lg border border-[var(--border)] bg-black/20 p-3">
-                <div className="text-xs font-semibold text-[var(--text-primary)]">{item.display_name || item.resource_type}</div>
+            {kiroBreakdowns.map((item, index) => (
+              <div key={`${item.display_name}-${index}`} className="rounded-lg border border-[var(--border)] bg-black/20 p-3">
+                <div className="text-xs font-semibold text-[var(--text-primary)]">{formatResultValue(item.display_name || item.display_name_plural || '用量明细')}</div>
                 <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-[var(--text-secondary)]">
                   <div>已用: {formatResultValue(item.current_usage)}</div>
                   <div>上限: {formatResultValue(item.usage_limit)}</div>
@@ -694,13 +644,13 @@ function ActionResultHighlights({ payload }: { payload: any }) {
         <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-hover)] p-4">
           <div className="text-sm font-semibold text-[var(--text-primary)]">Kiro Plans</div>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
-            {kiroPlans.map((plan: any) => (
-              <div key={plan.name} className="rounded-lg border border-[var(--border)] bg-black/20 p-3">
+            {kiroPlans.map((plan, index) => (
+              <div key={String(plan.name ?? index)} className="rounded-lg border border-[var(--border)] bg-black/20 p-3">
                 <div className="flex items-center justify-between gap-3">
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">{plan.title || plan.name}</div>
-                  <div className="text-xs text-emerald-400">{formatResultValue(plan.amount)} {plan.currency || ''}</div>
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">{formatResultValue(plan.title || plan.name)}</div>
+                  <div className="text-xs text-emerald-400">{formatResultValue(plan.amount)} {String(plan.currency || '')}</div>
                 </div>
-                <div className="mt-1 text-[11px] text-[var(--text-muted)]">{plan.billing_interval || '-'}</div>
+                <div className="mt-1 text-[11px] text-[var(--text-muted)]">{formatResultValue(plan.billing_interval)}</div>
                 {Array.isArray(plan.features) && plan.features.length > 0 && (
                   <div className="mt-2 text-xs text-[var(--text-secondary)] break-words">
                     {plan.features.join(' · ')}
@@ -712,9 +662,9 @@ function ActionResultHighlights({ payload }: { payload: any }) {
         </div>
       )}
 
-      {payload.quota_note && (
+      {Boolean(payload.quota_note) && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-          {payload.quota_note}
+          {formatResultValue(payload.quota_note)}
         </div>
       )}
     </div>
@@ -727,10 +677,10 @@ function ActionResultModal({
   onClose,
 }: {
   title: string
-  payload: any
+  payload: unknown
   onClose: () => void
 }) {
-  const content = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2)
+  const content = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2) ?? ''
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
@@ -827,17 +777,13 @@ function ActionParamsModal({
   onClose,
   onSubmit,
 }: {
-  action: any
+  action: PlatformAction
   initialValues: Record<string, string>
   submitting: boolean
   onClose: () => void
   onSubmit: (params: Record<string, string>) => void
 }) {
   const [form, setForm] = useState<Record<string, string>>(initialValues)
-
-  useEffect(() => {
-    setForm(initialValues)
-  }, [action?.id, initialValues])
 
   const params = Array.isArray(action?.params) ? action.params : []
 
@@ -857,7 +803,7 @@ function ActionParamsModal({
           </button>
         </div>
         <div className="px-6 py-4 space-y-4">
-          {params.map((param: any) => {
+          {params.map(param => {
             const value = form[param.key] ?? ''
             if (Array.isArray(param.options) && param.options.length > 0) {
               return (
@@ -911,6 +857,13 @@ function ActionParamsModal({
     </div>
   )
 }
+const ACTION_LINK_KEYS = ['url', 'checkout_url', 'cashier_url'] as const
+
+function getActionUrl(data: unknown) {
+  if (!isJsonObject(data)) return undefined
+  return ACTION_LINK_KEYS.map(key => data[key]).find((url): url is string => typeof url === 'string' && url.length > 0)
+}
+
 // ── 行操作菜单 ─────────────────────────────────────────────
 function ActionMenu({
   acc,
@@ -919,28 +872,28 @@ function ActionMenu({
   onResult,
   onChanged,
 }: {
-  acc: any
+  acc: Account
   onDetail: () => void
   onDelete: () => void
-  onResult: (title: string, payload: any) => void
+  onResult: (title: string, payload: unknown) => void
   onChanged: () => void
 }) {
   const [open, setOpen] = useState(false)
-  const [actions, setActions] = useState<any[]>([])
+  const [actions, setActions] = useState<PlatformAction[]>([])
   const [running, setRunning] = useState<string | null>(null)
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [actionTask, setActionTask] = useState<{ taskId: string; title: string } | null>(null)
   const [actionTaskStatus, setActionTaskStatus] = useState<string | null>(null)
-  const [pendingAction, setPendingAction] = useState<{ action: any; params: Record<string, string> } | null>(null)
+  const [pendingAction, setPendingAction] = useState<{ action: PlatformAction; params: Record<string, string> } | null>(null)
   const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0, maxHeight: 320 })
   const menuRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
 
-  const runAction = (action: any, params: Record<string, any>) => {
+  const runAction = (action: PlatformAction, params: Record<string, string>) => {
     setRunning(action.id)
     setActionTaskStatus(null)
     apiFetch(`/actions/${acc.platform}/${acc.id}/${action.id}`, { method: 'POST', body: JSON.stringify({ params }) })
-      .then(resp => {
+      .then((resp: ActionExecution) => {
         if (resp?.sync) {
           setRunning(null)
           if (!resp.ok) {
@@ -948,8 +901,8 @@ function ActionMenu({
             return
           }
           onChanged()
-          if (resp.data?.url || resp.data?.checkout_url || resp.data?.cashier_url) {
-            const actionUrl = resp.data?.url || resp.data?.checkout_url || resp.data?.cashier_url
+          const actionUrl = getActionUrl(resp.data)
+          if (actionUrl) {
             window.open(actionUrl, '_blank')
             try {
               navigator.clipboard.writeText(actionUrl)
@@ -971,14 +924,14 @@ function ActionMenu({
       })
   }
 
-  const updateMenuPosition = useCallback(() => {
+  const updateMenuPosition = useCallback((actionCount: number) => {
     const trigger = triggerRef.current
     if (!trigger) return
 
     const rect = trigger.getBoundingClientRect()
     const viewportPadding = 12
     const menuWidth = 220
-    const estimatedHeight = Math.min(320, actions.length * 40 + 56)
+    const estimatedHeight = Math.min(320, actionCount * 40 + 56)
 
     let left = rect.right - menuWidth
     if (left < viewportPadding) left = viewportPadding
@@ -996,7 +949,7 @@ function ActionMenu({
       left: Math.round(left),
       maxHeight: Math.max(160, window.innerHeight - viewportPadding * 2),
     })
-  }, [actions.length])
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -1019,18 +972,19 @@ function ActionMenu({
     let active = true
     loadPlatformActions(acc.platform, { force: true })
       .then((items) => {
-        if (active) setActions(items)
+        if (!active) return
+        setActions(items)
+        updateMenuPosition(items.length)
       })
       .catch(() => {
         if (active) setActions([])
       })
-    updateMenuPosition()
     const handler = (e: MouseEvent) => {
       const target = e.target as Node
       if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return
       setOpen(false)
     }
-    const reposition = () => updateMenuPosition()
+    const reposition = () => updateMenuPosition(actions.length)
     document.addEventListener('mousedown', handler)
     window.addEventListener('resize', reposition)
     window.addEventListener('scroll', reposition, true)
@@ -1040,21 +994,21 @@ function ActionMenu({
       window.removeEventListener('resize', reposition)
       window.removeEventListener('scroll', reposition, true)
     }
-  }, [open, acc.platform, updateMenuPosition])
+  }, [open, acc.platform, actions.length, updateMenuPosition])
 
   const handleActionDone = async (status: string) => {
     if (!actionTask) return
     setActionTaskStatus(status)
     setRunning(null)
     try {
-      const task = await apiFetch(`/tasks/${actionTask.taskId}`)
+      const task: TaskSnapshot<{ data?: unknown }> = await apiFetch(`/tasks/${actionTask.taskId}`)
       const data = task?.result?.data
       if (status !== 'succeeded') {
         setToast({ type: 'error', text: task?.error || getTaskStatusText(status) })
         return
       }
       onChanged()
-      const actionUrl = data?.url || data?.checkout_url || data?.cashier_url
+      const actionUrl = getActionUrl(data)
       if (actionUrl) {
         window.open(actionUrl, '_blank')
         try {
@@ -1064,20 +1018,21 @@ function ActionMenu({
         }
       }
       if (data && typeof data === 'object') {
+        const message = isJsonObject(data) && typeof data.message === 'string' ? data.message : ''
         if (actionUrl) {
-          setToast({ type: 'success', text: data.message || '支付链接已在新标签打开，链接已复制' })
+          setToast({ type: 'success', text: message || '支付链接已在新标签打开，链接已复制' })
           return
         }
-        const detailKeys = Object.keys(data).filter(key => !['message', 'url', 'checkout_url', 'cashier_url'].includes(key))
+        const detailKeys = Object.keys(data).filter(key => !['message', ...ACTION_LINK_KEYS].includes(key))
         if (detailKeys.length > 0) {
           onResult(actionTask.title, data)
         }
-        setToast({ type: 'success', text: data.message || '操作成功' })
+        setToast({ type: 'success', text: message || '操作成功' })
         return
       }
       setToast({ type: 'success', text: typeof data === 'string' && data ? data : '操作成功' })
-    } catch (error: any) {
-      setToast({ type: 'error', text: error?.message || '读取任务结果失败' })
+    } catch (error) {
+      setToast({ type: 'error', text: error instanceof Error && error.message ? error.message : '读取任务结果失败' })
     }
   }
 
@@ -1111,6 +1066,7 @@ function ActionMenu({
       )}
       {pendingAction && (
         <ActionParamsModal
+          key={pendingAction.action.id}
           action={pendingAction.action}
           initialValues={pendingAction.params}
           submitting={running === pendingAction.action?.id}
@@ -1127,7 +1083,10 @@ function ActionMenu({
       <button onClick={onDetail} className="table-action-btn">详情</button>
       {actions.length > 0 && (
         <div className="relative">
-          <button ref={triggerRef} onClick={() => setOpen(o => !o)}
+          <button ref={triggerRef} onClick={() => {
+            if (!open) updateMenuPosition(actions.length)
+            setOpen(!open)
+          }}
             className="table-action-btn">更多 ▾</button>
           {open && typeof document !== 'undefined' && createPortal(
             <div
@@ -1183,170 +1142,178 @@ function ActionMenu({
 }
 
 // ── 账号详情弹框 ───────────────────────────────────────────
-function DetailModal({ acc, onClose, onSave }: { acc: any; onClose: () => void; onSave: () => void }) {
-  const [form, setForm] = useState({
-    primary_token: getPrimaryToken(acc),
-    cashier_url: getCashierUrl(acc),
-  })
+const ACCOUNT_JSON_FIELDS = [
+  ['extra', '扩展信息', '{}'],
+  ['credentials', '平台凭证', '{"data":{"token":""}}'],
+  ['oauth', 'OAuth 凭证', '{"access_token":"","refresh_token":""}'],
+  ['provider_resources', '服务资源', '[{"provider_type":"mailbox","provider_key":"","resource_id":"","resource_value":""}]'],
+] as const
+
+type AccountJsonField = typeof ACCOUNT_JSON_FIELDS[number][0]
+
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function parseAccountJson(key: AccountJsonField, label: string, text: string) {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    throw new Error(`${label}需要有效的 JSON`)
+  }
+  if (key === 'provider_resources') {
+    if (Array.isArray(value) && value.every((item: unknown) => (
+      isJsonObject(item) && typeof item.provider_type === 'string' && item.provider_type.trim()
+      && typeof item.provider_key === 'string' && item.provider_key.trim()
+      && (item.credentials === undefined || isJsonObject(item.credentials))
+    ))) return value as JsonObject[]
+    throw new Error('服务资源需要 JSON 数组，每项须填写 provider_type 和 provider_key')
+  }
+  if (!isJsonObject(value)) throw new Error(`${label}需要 JSON 对象`)
+  if (key === 'credentials' && !isJsonObject(value.data)) {
+    throw new Error('平台凭证的 data 需要 JSON 对象')
+  }
+  if (key === 'oauth' && value.extra !== undefined && !isJsonObject(value.extra)) {
+    throw new Error('OAuth 凭证的 extra 需要 JSON 对象')
+  }
+  if ((key === 'credentials' || key === 'oauth') && value.status != null && !Object.hasOwn(SECRET_STATUSES, String(value.status))) {
+    throw new Error(`${label}的 status 必须是 valid、expired 或 invalid`)
+  }
+  return value
+}
+
+function AccountEmails({ account }: { account: Account }) {
+  const actualEmail = account.state?.actual_email
+  const mailbox = account.provider_resources.find(item => item.provider_type === 'mailbox')
+  return (
+    <>
+      {actualEmail && actualEmail !== account.email && (
+        <div className="mt-1 truncate text-xs text-[var(--text-secondary)]" title={actualEmail}>平台实际邮箱 · {actualEmail}</div>
+      )}
+      {mailbox && (
+        <div className="mt-1 break-all text-xs text-[var(--text-muted)]">
+          验证邮箱 · {mailbox.resource_value || '—'} · {mailbox.provider_key} · ID {mailbox.resource_id || '—'}
+        </div>
+      )}
+    </>
+  )
+}
+
+function AccountModal({ platform, account, onClose, onSave }: {
+  platform: string
+  account?: Account
+  onClose: () => void
+  onSave: () => void
+}) {
+  const [initialFields] = useState<Record<AccountJsonField, string>>(() => ({
+    extra: JSON.stringify(account?.extra ?? {}, null, 2),
+    credentials: account?.credentials ? JSON.stringify(account.credentials, null, 2) : '',
+    oauth: account?.oauth ? JSON.stringify(account.oauth, null, 2) : '',
+    provider_resources: JSON.stringify(account?.provider_resources ?? [], null, 2),
+  }))
+  const [fields, setFields] = useState(initialFields)
+  const [email, setEmail] = useState(account?.email ?? '')
+  const [password, setPassword] = useState(account?.password ?? '')
+  const [accountType, setAccountType] = useState<AccountType>(account?.account_type ?? 'account_only')
   const [saving, setSaving] = useState(false)
-  const verificationMailbox = getVerificationMailbox(acc)
-  const providerAccounts = getProviderAccounts(acc)
-  const credentials = getCredentials(acc)
-  const primaryMetrics = getPrimaryMetrics(acc)
-  const secondaryMetrics = getSecondaryMetrics(acc)
-  const warnings = getDisplayWarnings(acc)
-  const displayBadges = getDisplayBadges(acc)
-  const displaySections = getDisplaySections(acc)
-  const copyText = (text: string) => navigator.clipboard.writeText(text)
-  const platformCredentials = credentials.filter((item: any) => item.scope === 'platform')
+  const [error, setError] = useState('')
+  const summary = account?.display_summary
 
   const save = async () => {
     setSaving(true)
+    setError('')
     try {
-      await apiFetch(`/accounts/${acc.id}`, { method: 'PATCH', body: JSON.stringify(form) })
+      const sections: Partial<Record<AccountJsonField, JsonObject | JsonObject[]>> = {}
+      for (const [key, label] of ACCOUNT_JSON_FIELDS) {
+        if (account && initialFields[key] === fields[key]) continue
+        const text = fields[key].trim()
+        if (!text && !account && (key === 'credentials' || key === 'oauth')) continue
+        sections[key] = parseAccountJson(key, label, text)
+      }
+      if (accountType === 'account_only' && (sections.credentials || sections.oauth || account?.credentials || account?.oauth)) {
+        throw new Error('含平台凭证或 OAuth 凭证的账号需要选择“含凭证”')
+      }
+      const body = account ? {
+        ...sections,
+        ...(accountType !== account.account_type ? { account_type: accountType } : {}),
+        ...(password !== account.password ? { password } : {}),
+      } : { ...sections, platform, email: email.trim(), password, account_type: accountType }
+      await apiFetch(account ? buildAccountDetailPath(account.id) : '/accounts', {
+        method: account ? 'PATCH' : 'POST',
+        body: JSON.stringify(body),
+      })
       onSave()
-    } finally { setSaving(false) }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '保存账号失败')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <div className="dialog-panel dialog-panel-sm flex flex-col" style={{maxHeight:'90vh'}} onClick={e => e.stopPropagation()}>
-        {/* ── Sticky Header ── */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border)] shrink-0">
+      <form className="dialog-panel dialog-panel-sm flex max-h-[90vh] flex-col" onClick={e => e.stopPropagation()}
+        onSubmit={e => { e.preventDefault(); void save() }}>
+        <div className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-6 py-4">
           <div>
-            <h2 className="text-base font-semibold text-[var(--text-primary)]">账号详情</h2>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">{acc.email}</p>
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">{account ? '账号详情' : '手动新增账号'}</h2>
+            {account && <p className="mt-0.5 text-xs text-[var(--text-muted)]">{account.email}</p>}
           </div>
-          <button onClick={onClose} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"><X className="h-4 w-4" /></button>
+          <button type="button" onClick={onClose} aria-label="关闭" className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"><X className="h-4 w-4" /></button>
         </div>
-        {/* ── Scrollable Content ── */}
-        <div className="px-6 py-4 space-y-3 flex-1 overflow-y-auto min-h-0">
-          <div className="relative overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--accent-soft)] p-4 shadow-[var(--shadow-soft)]">
-            <div className="pointer-events-none absolute -right-16 -top-20 h-44 w-44 rounded-full bg-[var(--accent-soft)] blur-3xl" />
-            <div className="relative">
-              <div className="text-xs uppercase tracking-[0.18em] text-[var(--text-muted)]">账号状态</div>
-              <div className="mt-2 grid grid-cols-1 gap-2 text-[11px] text-[var(--text-muted)] sm:grid-cols-3">
-                <div className="rounded-xl border border-[var(--border-soft)] bg-black/10 px-2.5 py-2">
-                  <div className="uppercase tracking-[0.12em]">生命周期</div>
-                  <div className="mt-1 text-[var(--text-primary)]">{getLifecycleStatus(acc)}</div>
-                </div>
-                <div className="rounded-xl border border-[var(--border-soft)] bg-black/10 px-2.5 py-2">
-                  <div className="uppercase tracking-[0.12em]">有效性</div>
-                  <div className="mt-1 text-[var(--text-primary)]">{getValidityStatus(acc)}</div>
-                </div>
-                <div className="rounded-xl border border-[var(--border-soft)] bg-black/10 px-2.5 py-2">
-                  <div className="uppercase tracking-[0.12em]">套餐</div>
-                  <div className="mt-1 text-[var(--text-primary)]">{getPlan(acc)}</div>
-                </div>
-              </div>
-            </div>
-            {secondaryMetrics.length > 0 && (
-              <div className="relative mt-4 grid gap-2 sm:grid-cols-2">
-                {secondaryMetrics.slice(0, 4).map((metric: any) => (
-                  <DisplayMetricCard key={metric.key || metric.label} metric={metric} compact />
-                ))}
-              </div>
-            )}
-          </div>
-
-          {primaryMetrics.length > 0 && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {primaryMetrics.map((metric: any) => (
-                <DisplayMetricCard key={metric.key || metric.label} metric={metric} />
-              ))}
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">
+          {account && (
+            <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--accent-soft)] p-3">
+              <AccountStatusBadges account={account} />
+              <AccountEmails account={account} />
             </div>
           )}
-
-          <DisplayWarnings warnings={warnings} />
-          <DisplaySections sections={displaySections} />
-
-          {(displayBadges.length > 0 || verificationMailbox?.email) && (
-            <div className="space-y-2">
-              {displayBadges.length > 0 && (
+          {summary && (
+            <>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {summary.primary_metrics.map(metric => <DisplayMetricCard key={metric.key} metric={metric} />)}
+                {summary.secondary_metrics.slice(0, 4).map(metric => <DisplayMetricCard key={metric.key} metric={metric} compact />)}
+              </div>
+              <DisplayWarnings warnings={summary.warnings} />
+              <DisplaySections sections={summary.sections} />
+              {summary.badges.length > 0 && (
                 <div className="flex flex-wrap gap-1">
-                  {displayBadges.map((badge: any, index: number) => (
-                    <span key={`${badge?.label || 'badge'}-${index}`} className="rounded-full border border-[var(--border)] bg-[var(--bg-hover)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
-                      {badge?.label}
-                    </span>
-                  ))}
+                  {summary.badges.map((badge, index) => <Badge key={`${badge.label}-${index}`} variant="secondary">{badge.label}</Badge>)}
                 </div>
               )}
-              {verificationMailbox?.email && (
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-hover)] px-3 py-2 text-xs text-[var(--text-secondary)]">
-                  验证码邮箱: {verificationMailbox.email} · {verificationMailbox.provider || '-'} · ID {verificationMailbox.account_id || '-'}
-                </div>
-              )}
-            </div>
+            </>
           )}
-          {providerAccounts.length > 0 && (
-            <div className="space-y-2">
-              <label className="text-xs text-[var(--text-muted)] block">Provider Accounts</label>
-              {providerAccounts.map((item: any, index: number) => (
-                <div key={`${item.provider_name || 'provider'}-${item.login_identifier || index}`} className="rounded-xl border border-[var(--border)] bg-[var(--bg-hover)] p-3">
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">
-                    {item.provider_name || item.provider_type || 'provider'}
-                  </div>
-                  <div className="mt-1 text-xs text-[var(--text-secondary)] break-all">
-                    登录标识: {item.login_identifier || '-'}
-                  </div>
-                  {item.credentials && Object.keys(item.credentials).length > 0 && (
-                    <div className="mt-2 grid gap-2">
-                      {Object.entries(item.credentials).map(([key, value]: [string, any]) => (
-                        <div key={key}>
-                          <div className="text-[11px] text-[var(--text-muted)]">{key}</div>
-                          <div className="flex items-start gap-1">
-                            <div className="flex-1 rounded-md border border-[var(--border)] bg-black/20 px-2 py-1.5 text-xs font-mono text-[var(--text-secondary)] break-all max-h-40 overflow-y-auto">
-                              {String(value || '-')}
-                            </div>
-                            {value ? (
-                              <button onClick={() => copyText(String(value))} className="mt-1 shrink-0 text-[var(--text-muted)] hover:text-[var(--text-secondary)]">
-                                <Copy className="h-3 w-3" />
-                              </button>
-                            ) : null}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
+          {!account && (
+            <label className="block text-xs text-[var(--text-muted)]">
+              邮箱
+              <input value={email} onChange={e => setEmail(e.target.value)} required className="control-surface mt-1" />
+            </label>
           )}
-          {platformCredentials.length > 0 && (
-            <div className="space-y-2">
-              <label className="text-xs text-[var(--text-muted)] block">Platform Credentials</label>
-              {platformCredentials.map((item: any) => (
-                <div key={`${item.scope}-${item.key}`} className="rounded-xl border border-[var(--border)] bg-[var(--bg-hover)] p-3">
-                  <div className="text-[11px] text-[var(--text-muted)]">{item.key}</div>
-                  <div className="mt-1 flex items-start gap-1">
-                    <div className="flex-1 rounded-md border border-[var(--border)] bg-black/20 px-2 py-1.5 text-xs font-mono text-[var(--text-secondary)] break-all max-h-40 overflow-y-auto">
-                      {item.value}
-                    </div>
-                    <button onClick={() => copyText(String(item.value || ''))} className="mt-1 shrink-0 text-[var(--text-muted)] hover:text-[var(--text-secondary)]">
-                      <Copy className="h-3 w-3" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          <div>
-            <label className="text-xs text-[var(--text-muted)] block mb-1">主凭证</label>
-            <textarea value={form.primary_token} onChange={e => setForm(f => ({ ...f, primary_token: e.target.value }))}
-              rows={2} className="control-surface control-surface-mono resize-none" />
-          </div>
-          <div>
-            <label className="text-xs text-[var(--text-muted)] block mb-1">试用链接</label>
-            <textarea value={form.cashier_url} onChange={e => setForm(f => ({ ...f, cashier_url: e.target.value }))}
-              rows={2} className="control-surface control-surface-mono resize-none" />
-          </div>
+          <label className="block text-xs text-[var(--text-muted)]">
+            密码
+            <input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" className="control-surface mt-1" />
+          </label>
+          <label className="block text-xs text-[var(--text-muted)]">
+            账号类型
+            <select value={accountType} onChange={e => setAccountType(e.target.value === 'with_credentials' ? 'with_credentials' : 'account_only')} className="control-surface mt-1">
+              {Object.entries(ACCOUNT_TYPES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          {ACCOUNT_JSON_FIELDS.map(([key, label, placeholder]) => (
+            <label key={key} className="block text-xs text-[var(--text-muted)]">
+              {label}（JSON）
+              <textarea value={fields[key]} onChange={e => setFields(current => ({ ...current, [key]: e.target.value }))}
+                placeholder={placeholder} rows={3} spellCheck={false} className="control-surface control-surface-mono mt-1" />
+            </label>
+          ))}
+          {error && <p role="alert" className="break-all text-xs text-red-500">{error}</p>}
         </div>
-        {/* ── Sticky Footer ── */}
-        <div className="flex gap-3 px-6 py-4 border-t border-[var(--border)] shrink-0">
-          <Button onClick={save} disabled={saving} className="flex-1">{saving ? '保存中...' : '保存'}</Button>
-          <Button variant="outline" onClick={onClose} className="flex-1">取消</Button>
+        <div className="flex shrink-0 gap-3 border-t border-[var(--border)] px-6 py-4">
+          <Button type="submit" disabled={saving} className="flex-1">{saving ? '保存中...' : '保存'}</Button>
+          <Button type="button" variant="outline" onClick={onClose} className="flex-1">取消</Button>
         </div>
-      </div>
+      </form>
     </div>
   )
 }
@@ -1381,8 +1348,8 @@ function ImportModal({ platform, platformLabel, onClose, onDone }: { platform: s
       const skipped = Number(res?.skipped || 0)
       setResult(skipped > 0 ? `导入成功 ${res.created} 个，跳过 ${skipped} 个` : `导入成功 ${res.created} 个`)
       onDone()
-    } catch (e: any) {
-      setResult(`失败: ${e.message}`)
+    } catch (e) {
+      setResult(`失败: ${e instanceof Error ? e.message : '导入失败'}`)
     } finally {
       setLoading(false)
     }
@@ -1395,7 +1362,7 @@ function ImportModal({ platform, platformLabel, onClose, onDone }: { platform: s
           {platform === 'grok' ? (
             <>粘贴 <code className="bg-[var(--bg-hover)] px-1 rounded">/export/grok</code> 导出的备份 JSON</>
           ) : (
-            <>每行格式: <code className="bg-[var(--bg-hover)] px-1 rounded">email password [cashier_url]</code></>
+            <>每行格式: <code className="bg-[var(--bg-hover)] px-1 rounded">email password</code></>
           )}
         </p>
         <textarea value={text} onChange={e => setText(e.target.value)} rows={8}
@@ -1413,18 +1380,12 @@ function ImportModal({ platform, platformLabel, onClose, onDone }: { platform: s
 function ExportMenu({
   platform,
   total,
-  lifecycleStatusFilter,
-  validityStatusFilter,
-  planFilter,
-  searchFilter,
+  filters,
   selectedIds,
 }: {
   platform: string
   total: number
-  lifecycleStatusFilter: string
-  validityStatusFilter: string
-  planFilter: string
-  searchFilter: string
+  filters: GrokExportFilters
   selectedIds: number[]
 }) {
   const [open, setOpen] = useState(false)
@@ -1451,16 +1412,21 @@ function ExportMenu({
           platform,
           ids: hasSelection ? selectedIds : [],
           select_all: !hasSelection,
-          lifecycle_status_filter: !hasSelection ? lifecycleStatusFilter || null : null,
-          validity_status_filter: !hasSelection ? validityStatusFilter || null : null,
-          plan_filter: !hasSelection ? planFilter || null : null,
-          search_filter: !hasSelection ? searchFilter || null : null,
+          ...(!hasSelection && {
+            account_type: filters.accountType || null,
+            account_status: filters.accountStatus || null,
+            subscription_status: filters.subscriptionStatus || null,
+            subscription_plan: filters.subscriptionPlan || null,
+            credential_status: filters.credentialStatus || null,
+            oauth_status: filters.oauthStatus || null,
+            search_filter: filters.search || null,
+          }),
         }),
       })
       triggerBrowserDownload(blob, filename)
       setOpen(false)
-    } catch (e: any) {
-      window.alert(e?.message || '导出失败')
+    } catch (e) {
+      window.alert(e instanceof Error && e.message ? e.message : '导出失败')
     } finally {
       setLoading(null)
     }
@@ -1494,12 +1460,7 @@ function ExportMenu({
           <GrokExportModal
             total={total}
             selectedIds={selectedIds}
-            filters={{
-              lifecycleStatus: lifecycleStatusFilter,
-              validityStatus: validityStatusFilter,
-              plan: planFilter,
-              search: searchFilter,
-            }}
+            filters={filters}
             onClose={() => setShowGrokExport(false)}
           />
         ) : null}
@@ -1578,13 +1539,6 @@ function TimeRangeFilter({
 
   useEffect(() => {
     if (!open) return
-    setDraftPreset(value.preset)
-    setCustomAfterLocal(isoToLocalDateTimeInputValue(value.createdAfter))
-    setCustomBeforeLocal(isoToLocalDateTimeInputValue(value.createdBefore))
-  }, [open, value.createdAfter, value.createdBefore, value.preset])
-
-  useEffect(() => {
-    if (!open) return
     const handler = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false)
     }
@@ -1636,7 +1590,14 @@ function TimeRangeFilter({
     <div className="relative" ref={menuRef}>
       <button
         type="button"
-        onClick={() => setOpen(v => !v)}
+        onClick={() => {
+          if (!open) {
+            setDraftPreset(value.preset)
+            setCustomAfterLocal(isoToLocalDateTimeInputValue(value.createdAfter))
+            setCustomBeforeLocal(isoToLocalDateTimeInputValue(value.createdBefore))
+          }
+          setOpen(!open)
+        }}
         className={`inline-flex h-[34px] min-w-[132px] items-center gap-1.5 rounded-md border px-3 text-sm transition-colors ${
           active
             ? 'border-[var(--text-primary)]/40 bg-[var(--bg-hover)] text-[var(--text-primary)]'
@@ -1721,11 +1682,25 @@ function TimeRangeFilter({
   )
 }
 
+const ACCOUNT_FILTERS = [
+  { key: 'accountType', label: '账号类型', options: Object.entries(ACCOUNT_TYPES) },
+  { key: 'accountStatus', label: '账号状态', options: Object.entries(ACCOUNT_STATUSES) },
+  { key: 'subscriptionStatus', label: '订阅状态', options: Object.entries(SUBSCRIPTION_STATUSES) },
+  { key: 'credentialStatus', label: '凭证状态', options: Object.entries(SECRET_STATUSES) },
+  { key: 'oauthStatus', label: 'OAuth 状态', options: Object.entries(SECRET_STATUSES) },
+] as const
+
+const EMPTY_ACCOUNT_FILTERS: Omit<GrokExportFilters, 'search'> = {
+  accountType: '', accountStatus: '', subscriptionStatus: '', subscriptionPlan: '', credentialStatus: '', oauthStatus: '',
+}
+
+const ACCOUNT_FILTER_CLASS = 'min-w-[120px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]'
+
 export default function Accounts() {
   const { platform } = useParams<{ platform: string }>()
   const [tab, setTab] = useState(platform || '')
 
-  const [accounts, setAccounts] = useState<any[]>([])
+  const [accounts, setAccounts] = useState<Account[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(() => readAccountPageSize())
@@ -1733,24 +1708,22 @@ export default function Accounts() {
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [lifecycleStatusFilter, setLifecycleStatusFilter] = useState('')
-  const [validityStatusFilter, setValidityStatusFilter] = useState('')
-  const [planFilter, setPlanFilter] = useState('')
+  const [filters, setFilters] = useState(EMPTY_ACCOUNT_FILTERS)
   const [timeRange, setTimeRange] = useState<AccountTimeRangeValue>(() => resolveAccountTimeRange(''))
   const [sortBy, setSortBy] = useState<AccountSortField>(DEFAULT_ACCOUNT_SORT_FIELD)
   const [sortOrder, setSortOrder] = useState<AccountSortOrder>(DEFAULT_ACCOUNT_SORT_ORDER)
-  const [detail, setDetail] = useState<any | null>(null)
+  const [detail, setDetail] = useState<Account | null>(null)
   const [detailLoadingId, setDetailLoadingId] = useState<number | null>(null)
   const [showImport, setShowImport] = useState(false)
   const [showAdd, setShowAdd] = useState(false)
   const [showRegister, setShowRegister] = useState(false)
   const [showOAuth, setShowOAuth] = useState(false)
-  const [platformsMap, setPlatformsMap] = useState<Record<string, any>>({})
+  const [platformsMap, setPlatformsMap] = useState<Partial<Record<string, PlatformInfo>>>({})
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [dragSelect, setDragSelect] = useState<{ startIndex: number; endIndex: number } | null>(null)
   const dragSelectRef = useRef<{ startIndex: number; endIndex: number } | null>(null)
   const suppressClickRef = useRef(false)
-  const [actionResult, setActionResult] = useState<{ title: string; payload: any } | null>(null)
+  const [actionResult, setActionResult] = useState<{ title: string; payload: unknown } | null>(null)
   const [bulkDeleting, setBulkDeleting] = useState(false)
   const [detectingMode, setDetectingMode] = useState(false)
   const [batchTask, setBatchTask] = useState<{ taskId: string; title: string } | null>(null)
@@ -1762,17 +1735,13 @@ export default function Accounts() {
   }, [platform])
 
   useEffect(() => {
-    setLifecycleStatusFilter('')
-    setValidityStatusFilter('')
-    setPlanFilter('')
+    setFilters(EMPTY_ACCOUNT_FILTERS)
     setTimeRange(resolveAccountTimeRange(''))
   }, [tab])
 
   useEffect(() => {
-    getPlatforms().then((list: any[]) => {
-      const map: Record<string, any> = {}
-      list.forEach(p => { map[p.name] = p })
-      setPlatformsMap(map)
+    getPlatforms().then(list => {
+      setPlatformsMap(Object.fromEntries(list.map(p => [p.name, p])))
       if (!platform && !tab && list[0]?.name) {
         setTab(list[0].name)
       }
@@ -1787,53 +1756,38 @@ export default function Accounts() {
   useEffect(() => {
     setPage(1)
     setSelectedIds(new Set())
-  }, [tab, lifecycleStatusFilter, validityStatusFilter, planFilter, debouncedSearch, timeRange.createdAfter, timeRange.createdBefore, timeRange.preset])
+  }, [tab, filters, debouncedSearch, timeRange.createdAfter, timeRange.createdBefore, timeRange.preset])
 
-  const load = useCallback(async (
-    p = tab,
-    s = debouncedSearch,
-    lifecycle = lifecycleStatusFilter,
-    validity = validityStatusFilter,
-    selectedPlan = planFilter,
-    currentPage = page,
-    currentPageSize = pageSize,
-    currentSortBy = sortBy,
-    currentSortOrder = sortOrder,
-    currentTimeRange = timeRange,
-  ) => {
+  const load = useCallback(async () => {
     const requestId = ++loadRequestId.current
     setLoading(true)
     try {
       const params = buildAccountListParams({
-        platform: p,
-        page: currentPage,
-        pageSize: currentPageSize,
-        email: s,
-        lifecycleStatus: lifecycle,
-        validityStatus: validity,
-        plan: selectedPlan,
-        sortBy: currentSortBy,
-        sortOrder: currentSortOrder,
-        createdAfter: currentTimeRange.createdAfter,
-        createdBefore: currentTimeRange.createdBefore,
+        ...filters,
+        platform: tab,
+        page,
+        pageSize,
+        email: debouncedSearch,
+        sortBy,
+        sortOrder,
+        createdAfter: timeRange.createdAfter,
+        createdBefore: timeRange.createdBefore,
       })
-      const data = await apiFetch(`/accounts?${params}`)
+      const data: AccountListResponse = await apiFetch(`/accounts?${params}`)
       if (requestId === loadRequestId.current) {
-        const nextItems = Array.isArray(data.items) ? data.items : []
-        const nextTotal = Number(data.total || 0)
-        setAccounts(nextItems)
-        setTotal(nextTotal)
-        const normalizedPage = clampAccountPage(currentPage, nextTotal, currentPageSize)
-        if (normalizedPage !== currentPage) setPage(normalizedPage)
+        setAccounts(data.items)
+        setTotal(data.total)
+        const normalizedPage = clampAccountPage(page, data.total, pageSize)
+        if (normalizedPage !== page) setPage(normalizedPage)
       }
     } finally {
       if (requestId === loadRequestId.current) setLoading(false)
     }
-  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, sortBy, sortOrder, timeRange])
+  }, [tab, debouncedSearch, filters, page, pageSize, sortBy, sortOrder, timeRange])
 
   useEffect(() => {
-    load(tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, sortBy, sortOrder, timeRange)
-  }, [tab, debouncedSearch, lifecycleStatusFilter, validityStatusFilter, planFilter, page, pageSize, sortBy, sortOrder, timeRange, load])
+    void load()
+  }, [load])
 
   useEffect(() => {
     setPageInput(String(page))
@@ -1936,7 +1890,7 @@ export default function Accounts() {
     if (detailLoadingId !== null) return
     setDetailLoadingId(accountId)
     try {
-      const account = await apiFetch(buildAccountDetailPath(accountId))
+      const account: Account = await apiFetch(buildAccountDetailPath(accountId))
       setDetail(account)
     } catch (error) {
       const message = error instanceof Error ? error.message : '未知错误'
@@ -1948,12 +1902,9 @@ export default function Accounts() {
 
   const currentPlatformMeta = platformsMap[tab]
   const platformLabel = currentPlatformMeta?.display_name || tab
-  const allowedPlans: string[] = Array.isArray(currentPlatformMeta?.allowed_plans) && currentPlatformMeta.allowed_plans.length > 0
-    ? currentPlatformMeta.allowed_plans
-    : ['unknown']
-  const visibleTrial = accounts.filter(acc => getLifecycleStatus(acc) === 'trial').length
-  const visibleSubscribed = accounts.filter(acc => getLifecycleStatus(acc) === 'subscribed').length
-  const visibleInvalid = accounts.filter(acc => getValidityStatus(acc) === 'invalid' || getLifecycleStatus(acc) === 'invalid').length
+  const visibleTrial = accounts.filter(acc => acc.subscription?.subscription_status === 'trial').length
+  const visibleSubscribed = accounts.filter(acc => acc.subscription?.subscription_status === 'subscribed').length
+  const visibleInvalid = accounts.filter(acc => acc.state?.account_status === 'invalid').length
 
   const detectSelected = async () => {
     const ids = [...selectedIds]
@@ -1974,9 +1925,9 @@ export default function Accounts() {
           : `检测全部 ${platformLabel} 账号`,
       })
       setBatchTaskStatus(null)
-    } catch (error: any) {
+    } catch (error) {
       setDetectingMode(false)
-      window.alert(error?.message || '检测任务创建失败')
+      window.alert(error instanceof Error && error.message ? error.message : '检测任务创建失败')
     }
   }
 
@@ -1987,7 +1938,7 @@ export default function Accounts() {
     const targetCount = ids.length > 0 ? ids.length : total
     const confirmText = ids.length > 0
       ? `确认删除选中的 ${targetCount} 个账号？此操作不可撤销。`
-      : `确认删除 ${platformLabel} 平台全部账号？此操作不可撤销。`
+      : `确认删除 ${platformLabel} 当前筛选结果中的 ${targetCount} 个账号？此操作不可撤销。`
     if (!confirm(confirmText)) return
 
     setBulkDeleting(true)
@@ -1999,18 +1950,14 @@ export default function Accounts() {
           page: 1,
           pageSize: Math.max(total, 1),
           email: debouncedSearch,
-          lifecycleStatus: lifecycleStatusFilter,
-          validityStatus: validityStatusFilter,
-          plan: planFilter,
+          ...filters,
           sortBy,
           sortOrder,
           createdAfter: timeRange.createdAfter,
           createdBefore: timeRange.createdBefore,
         })
-        const data = await apiFetch(`/accounts?${params}`)
-        deleteIds = (Array.isArray(data?.items) ? data.items : [])
-          .map((item: any) => Number(item?.id))
-          .filter((id: number) => Number.isFinite(id) && id > 0)
+        const data: AccountListResponse = await apiFetch(`/accounts?${params}`)
+        deleteIds = data.items.map(item => item.id).filter(id => Number.isInteger(id) && id > 0)
       }
       if (deleteIds.length === 0) return
       await apiFetch('/accounts/delete', {
@@ -2019,8 +1966,8 @@ export default function Accounts() {
       })
       setSelectedIds(new Set())
       load()
-    } catch (error: any) {
-      window.alert(error?.message || '删除失败')
+    } catch (error) {
+      window.alert(error instanceof Error && error.message ? error.message : '删除失败')
     } finally {
       setBulkDeleting(false)
     }
@@ -2028,7 +1975,7 @@ export default function Accounts() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
-      {detail && <DetailModal acc={detail} onClose={() => setDetail(null)} onSave={() => { setDetail(null); load() }} />}
+      {detail && <AccountModal key={detail.id} platform={tab} account={detail} onClose={() => setDetail(null)} onSave={() => { setDetail(null); load() }} />}
       {detailLoadingId !== null && (
         <div className="dialog-backdrop">
           <div className="flex items-center gap-3 rounded-md border border-[var(--border)] bg-[var(--bg-card)] px-5 py-4 text-sm text-[var(--text-secondary)] shadow-lg">
@@ -2038,7 +1985,7 @@ export default function Accounts() {
         </div>
       )}
       {showImport && <ImportModal platform={tab} platformLabel={platformLabel} onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); load() }} />}
-      {showAdd && <AddModal platform={tab} onClose={() => setShowAdd(false)} onDone={() => { setShowAdd(false); load() }} />}
+      {showAdd && <AccountModal platform={tab} onClose={() => setShowAdd(false)} onSave={() => { setShowAdd(false); load() }} />}
       {showRegister && <RegisterModal platform={tab} platformMeta={platformsMap[tab]} onClose={() => setShowRegister(false)} onDone={() => load()} />}
       {showOAuth && (
         <GrokOAuthModal
@@ -2097,10 +2044,7 @@ export default function Accounts() {
             <ExportMenu
               platform={tab}
               total={total}
-              lifecycleStatusFilter={lifecycleStatusFilter}
-              validityStatusFilter={validityStatusFilter}
-              planFilter={planFilter}
-              searchFilter={debouncedSearch}
+              filters={{ ...filters, search: debouncedSearch }}
               selectedIds={[...selectedIds]}
             />
             <Button size="sm" variant="outline" onClick={() => setShowAdd(true)} className="h-8 bg-transparent">
@@ -2136,37 +2080,18 @@ export default function Accounts() {
                 className="w-full rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-8 pr-3 text-sm text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
               />
             </div>
-            <select
-              value={lifecycleStatusFilter}
-              onChange={e => setLifecycleStatusFilter(e.target.value)}
-              className="min-w-[120px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
-            >
-              <option value="">全部生命周期</option>
-              <option value="registered">已注册</option>
-              <option value="trial">试用中</option>
-              <option value="subscribed">已订阅</option>
-              <option value="expired">已过期</option>
-              <option value="invalid">已失效</option>
-            </select>
-            <select
-              value={validityStatusFilter}
-              onChange={e => setValidityStatusFilter(e.target.value)}
-              className="min-w-[120px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
-            >
-              <option value="">全部有效性</option>
-              <option value="unknown">未检测</option>
-              <option value="valid">有效</option>
-              <option value="invalid">失效</option>
-            </select>
-            <select
-              value={planFilter}
-              onChange={e => setPlanFilter(e.target.value)}
-              className="min-w-[120px] rounded-md border border-[var(--border)] bg-transparent py-1.5 pl-3 pr-8 text-sm text-[var(--text-primary)] transition-colors focus:border-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--text-primary)]"
-            >
-              <option value="">全部套餐</option>
-              {allowedPlans.map(plan => <option key={plan} value={plan}>{plan}</option>)}
-            </select>
-            <TimeRangeFilter value={timeRange} onChange={setTimeRange} />
+            {ACCOUNT_FILTERS.map(({ key, label, options }) => (
+              <select key={key} aria-label={label} value={filters[key]}
+                onChange={e => setFilters(current => ({ ...current, [key]: e.target.value }))}
+                className={ACCOUNT_FILTER_CLASS}>
+                <option value="">全部{label}</option>
+                {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+              </select>
+            ))}
+            <input aria-label="订阅套餐" placeholder="订阅套餐" value={filters.subscriptionPlan}
+              onChange={e => setFilters(current => ({ ...current, subscriptionPlan: e.target.value }))}
+              className={`${ACCOUNT_FILTER_CLASS} w-32 pr-3`} />
+            <TimeRangeFilter key={tab} value={timeRange} onChange={setTimeRange} />
           </div>
           
           <div className="flex shrink-0 items-center gap-2">
@@ -2191,7 +2116,7 @@ export default function Accounts() {
               disabled={bulkDeleting || loading || total === 0}
               className="h-7 px-2.5 text-red-500 hover:bg-red-500/10 hover:text-red-600"
               onClick={() => { void deleteAccounts() }}
-              title={selectedCount > 0 ? `删除 ${selectedCount} 个已选账号` : '删除全部账号'}
+              title={selectedCount > 0 ? `删除 ${selectedCount} 个已选账号` : '删除当前筛选结果'}
             >
               <Trash2 className="mr-1.5 h-3.5 w-3.5" />
               {bulkDeleting
@@ -2300,6 +2225,7 @@ export default function Accounts() {
                     <span className="truncate tracking-tight" title={acc.email}>{acc.email}</span>
                     <button onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); copy(acc.email) }} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] opacity-0 group-hover:opacity-100 transition-opacity"><Copy className="h-3 w-3" /></button>
                   </div>
+                  <AccountEmails account={acc} />
                 </td>
                 <td className="px-3 py-2.5 font-mono text-[13px] text-[var(--text-muted)] align-top">
                   <div className="flex min-w-0 items-center gap-1.5">
@@ -2308,13 +2234,7 @@ export default function Accounts() {
                   </div>
                 </td>
                 <td className="px-3 py-2.5 align-top">
-                  <div className="min-w-0 flex flex-col items-start gap-1.5">
-                    <div className="flex max-w-full flex-wrap gap-1">
-                      <StatusPill label="生命周期" value={getLifecycleStatus(acc)} />
-                      <StatusPill label="有效性" value={getValidityStatus(acc)} />
-                      <StatusPill label="套餐" value={getPlan(acc)} />
-                    </div>
-                  </div>
+                  <AccountStatusBadges account={acc} />
                 </td>
                 <td className="px-3 py-2.5 font-mono text-xs text-[var(--text-muted)] whitespace-nowrap align-top">
                   {acc.created_at ? new Date(acc.created_at).toLocaleString('zh-CN', { 

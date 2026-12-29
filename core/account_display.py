@@ -199,14 +199,20 @@ def build_account_display_summary(
     *,
     platform: str,
     email: str,
-    lifecycle_status: str,
-    validity_status: str,
-    plan: str,
-    overview: dict[str, Any] | None,
+    state: dict[str, Any] | None,
+    subscription: dict[str, Any] | None,
+    credentials: dict[str, Any] | None,
+    oauth: dict[str, Any] | None,
     provider_resources: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    overview = _safe_dict(overview)
-    checked_at = overview.get("checked_at")
+    state = _safe_dict(state)
+    subscription = _safe_dict(subscription)
+    usage = _safe_dict(subscription.get("usage"))
+    overview = {**usage, **{key: value for key, value in state.items() if key in {"checked_at", "check_error", "actual_email"}}}
+    account_status = str(state.get("account_status") or "unchecked")
+    subscription_status = str(subscription.get("subscription_status") or "")
+    plan = str(subscription.get("subscription_plan") or "")
+    checked_at = state.get("checked_at")
     if isinstance(checked_at, datetime):
         checked_at_value = serialize_datetime(checked_at)
     else:
@@ -231,9 +237,9 @@ def build_account_display_summary(
     sections.extend(generic_sections)
 
     warnings: list[dict[str, Any]] = []
-    if validity_status == "invalid" or lifecycle_status == "invalid":
+    if account_status in {"invalid", "banned", "locked"}:
         warnings.append({"key": "invalid", "tone": "danger", "message": "账号当前检测为失效"})
-    if validity_status == "unknown":
+    if account_status == "unchecked":
         warnings.append({"key": "unknown_validity", "tone": "warning", "message": "尚未完成有效性检测"})
     if overview.get("quota_note"):
         warnings.append({"key": "quota_note", "tone": "warning", "message": _text(overview.get("quota_note"))})
@@ -246,21 +252,23 @@ def build_account_display_summary(
         if _text(chip)
     ]
     for resource in provider_resources or []:
-        if isinstance(resource, dict) and resource.get("resource_type") == "mailbox" and (resource.get("handle") or resource.get("display_name")):
+        if isinstance(resource, dict) and resource.get("provider_type") == "mailbox" and resource.get("resource_value"):
             badges.append({"label": "邮箱验证", "tone": "muted"})
             break
 
     return {
         "identity": {
             "email": email,
-            "remote_email": _text(overview.get("remote_email")),
+            "actual_email": _text(state.get("actual_email")),
             "platform": platform,
         },
         "status": {
-            "lifecycle": lifecycle_status,
-            "validity": validity_status,
+            "account": account_status,
+            "subscription": subscription_status,
             "plan": plan,
             "checked_at": checked_at_value,
+            "credential": _safe_dict(credentials).get("status"),
+            "oauth": _safe_dict(oauth).get("status"),
         },
         "primary_metrics": primary_metrics,
         "secondary_metrics": secondary_metrics,

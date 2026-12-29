@@ -23,18 +23,21 @@ class ConfigService:
     def get_options(self) -> dict:
         platform_options = collect_platform_choice_options(self.platforms.list_platforms())
         return {
-            "mailbox_providers": self.provider_definitions.list_definitions("mailbox", enabled_only=True),
-            "captcha_providers": self.provider_definitions.list_definitions("captcha", enabled_only=True),
-            "sms_providers": self.provider_definitions.list_definitions("sms", enabled_only=True),
-            "vision_providers": self.provider_definitions.list_definitions("vision", enabled_only=True),
+            "mailbox_providers": self.provider_definitions.list_definitions("mailbox"),
+            "captcha_providers": self.provider_definitions.list_definitions("captcha"),
+            "sms_providers": self.provider_definitions.list_definitions("sms"),
+            "vision_providers": self.provider_definitions.list_definitions("vision"),
+            "proxy_providers": self.provider_definitions.list_definitions("proxy"),
             "mailbox_drivers": self.provider_definitions.list_driver_templates("mailbox"),
             "captcha_drivers": self.provider_definitions.list_driver_templates("captcha"),
             "sms_drivers": self.provider_definitions.list_driver_templates("sms"),
             "vision_drivers": self.provider_definitions.list_driver_templates("vision"),
+            "proxy_drivers": self.provider_definitions.list_driver_templates("proxy"),
             "captcha_policy": self.provider_settings.get_captcha_policy(),
             "mailbox_settings": self.provider_settings.list_settings("mailbox"),
             "captcha_settings": self.provider_settings.list_settings("captcha"),
             "sms_settings": self.provider_settings.list_settings("sms"),
             "vision_settings": self.provider_settings.list_settings("vision"),
+            "proxy_settings": self.provider_settings.list_settings("proxy"),
             **platform_options,
         }

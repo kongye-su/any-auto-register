@@ -16,7 +16,7 @@ def _result_text(result, key: str) -> str:
 def _assert_complete_oauth_callback(result) -> None:
     # NextAuth 流程只返回 account_id + access_token (+ session_token)
     # 传统 Codex CLI 流程返回全部 4 个字段
-    required = ("account_id", "access_token")
+    required = ("account_id", "access_token", "refresh_token", "id_token")
     missing = [key for key in required if not _result_text(result, key)]
     if missing:
         raise RuntimeError(
@@ -83,13 +83,12 @@ class ChatGPTPlatform(BasePlatform):
             a.cookies = extra.get("cookies", "")
             a.extra = extra
 
-            region = str(getattr(account, "region", "") or extra.get("region", "") or "").strip()
             configured_proxy = self.config.proxy if self.config else None
             proxy_candidates: list[tuple[str | None, bool]] = []
             if configured_proxy:
                 proxy_candidates.append((configured_proxy, False))
             else:
-                pooled_proxy = proxy_pool.get_next(region=region)
+                pooled_proxy = proxy_pool.get_next()
                 if pooled_proxy:
                     proxy_candidates.append((pooled_proxy, True))
             proxy_candidates.append((None, False))

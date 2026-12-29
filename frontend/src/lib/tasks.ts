@@ -1,4 +1,18 @@
-export const TASK_STATUS_VARIANTS: Record<string, any> = {
+import type { BadgeProps } from '@/components/ui/badge'
+
+export type TaskSnapshot<Result = { errors?: string[]; cashier_urls?: string[] }> = {
+  task_id: string
+  platform: string
+  status: string
+  progress_detail?: { current?: number; total?: number }
+  success?: number
+  error_count?: number
+  error?: string | null
+  created_at?: string | null
+  result?: Result | null
+}
+
+export const TASK_STATUS_VARIANTS: Record<string, BadgeProps['variant']> = {
   pending: 'secondary',
   claimed: 'secondary',
   running: 'default',

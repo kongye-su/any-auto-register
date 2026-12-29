@@ -26,6 +26,8 @@ _db_module.engine = create_engine(
     connect_args={"check_same_thread": False},
 )
 
+_db_module.enable_sqlite_foreign_keys(_db_module.engine)
+
 
 @pytest.fixture(autouse=True)
 def _reset_db():
@@ -36,10 +38,14 @@ def _reset_db():
 
 
 @pytest.fixture()
-def client():
+def client(monkeypatch):
     """FastAPI TestClient with a clean database."""
     from main import app
+    from services import solver_manager
 
+    # Endpoint tests use mock providers and never need a solver subprocess.
+    monkeypatch.setattr(solver_manager, "start_async", lambda: None)
+    monkeypatch.setattr(solver_manager, "stop", lambda: None)
     with TestClient(app, raise_server_exceptions=False) as c:
         yield c
 

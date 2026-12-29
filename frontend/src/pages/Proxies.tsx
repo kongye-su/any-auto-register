@@ -9,7 +9,6 @@ import { Plus, Trash2, RefreshCw, ToggleLeft, ToggleRight, ChevronLeft, ChevronR
 type ProxyItem = {
   id: number
   url: string
-  region?: string
   success_count?: number
   fail_count?: number
   is_active?: boolean
@@ -18,7 +17,6 @@ type ProxyItem = {
 export default function Proxies() {
   const [proxies, setProxies] = useState<ProxyItem[]>([])
   const [newProxy, setNewProxy] = useState('')
-  const [region, setRegion] = useState('')
   const [checking, setChecking] = useState(false)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(() => readAccountPageSize())
@@ -44,12 +42,12 @@ export default function Proxies() {
     if (lines.length > 1) {
       await apiFetch('/proxies/bulk', {
         method: 'POST',
-        body: JSON.stringify({ proxies: lines, region }),
+        body: JSON.stringify({ proxies: lines }),
       })
     } else {
       await apiFetch('/proxies', {
         method: 'POST',
-        body: JSON.stringify({ url: lines[0], region }),
+        body: JSON.stringify({ url: lines[0] }),
       })
     }
     setNewProxy('')
@@ -143,12 +141,6 @@ export default function Proxies() {
               rows={4}
               className="control-surface control-surface-mono resize-none"
             />
-            <input
-              value={region}
-              onChange={e => setRegion(e.target.value)}
-              placeholder="地区标签 (如 US, SG)"
-              className="control-surface"
-            />
             <div className="rounded-lg border border-[var(--border-soft)] bg-[var(--bg-pane)]/45 px-3 py-2 text-xs leading-5 text-[var(--text-secondary)]">
               支持单条录入或多行批量导入。
             </div>
@@ -176,7 +168,6 @@ export default function Proxies() {
                 <thead className="sticky top-0 z-10 bg-[var(--bg-pane)]">
                   <tr className="border-b border-[var(--border)] text-[var(--text-muted)]">
                     <th className="px-4 py-2.5 text-left">代理地址</th>
-                    <th className="px-4 py-2.5 text-left">地区</th>
                     <th className="px-4 py-2.5 text-left">成功/失败</th>
                     <th className="px-4 py-2.5 text-left">状态</th>
                     <th className="px-4 py-2.5 text-right">操作</th>
@@ -185,7 +176,7 @@ export default function Proxies() {
                 <tbody>
                   {pageItems.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="px-4 py-8">
+                      <td colSpan={4} className="px-4 py-8">
                         <div className="empty-state-panel">当前代理池为空，可以先从左侧输入一个或批量导入。</div>
                       </td>
                     </tr>
@@ -195,7 +186,6 @@ export default function Proxies() {
                       <td className="min-w-0 px-4 py-2.5 font-mono text-xs text-[var(--text-secondary)]">
                         <div className="truncate" title={p.url}>{p.url}</div>
                       </td>
-                      <td className="px-4 py-2.5 text-[var(--text-muted)]">{p.region || '-'}</td>
                       <td className="px-4 py-2.5">
                         <span className="text-emerald-400">{p.success_count}</span>
                         <span className="text-[var(--text-muted)]"> / </span>

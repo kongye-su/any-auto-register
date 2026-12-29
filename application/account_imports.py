@@ -16,11 +16,11 @@ from infrastructure.accounts_repository import AccountsRepository
 GROK_PLATFORM = "grok"
 GROK_BACKUP_TABLES = (
     "accounts",
-    "account_overviews",
+    "account_states",
+    "account_subscriptions",
     "account_credentials",
     "account_oauth_credentials",
-    "provider_accounts",
-    "provider_resources",
+    "account_provider_resources",
 )
 
 
@@ -147,150 +147,49 @@ class AccountImportService:
             raise ValueError("accounts.email is required")
 
         password = str(account.get("password") or "")
-        user_id = str(account.get("user_id") or "")
+        extra = dict(account.get("extra") or {})
+        if account.get("user_id"):
+            extra["user_id"] = account["user_id"]
 
-        overview_row = dict(payload.get("account_overviews") or {})
-        summary = overview_row.get("summary_json")
-        if not isinstance(summary, dict):
-            summary = dict(overview_row.get("summary") or {}) if isinstance(overview_row.get("summary"), dict) else {}
-        overview = dict(summary)
+        state_row = dict(payload.get("account_states") or {})
+        state = None
+        if state_row.get("account_status") in {"valid", "invalid", "banned", "locked"}:
+            state = {key: state_row[key] for key in ("account_status", "actual_email", "checked_at", "check_error") if key in state_row}
+            if state.get("actual_email") == email:
+                state["actual_email"] = ""
 
-        for key in (
-            "lifecycle_status",
-            "validity_status",
-            "remote_email",
-            "checked_at",
-            "cashier_url",
-            "region",
-            "trial_end_time",
-        ):
-            if key in overview_row and overview_row.get(key) not in (None, ""):
-                overview[key] = overview_row.get(key)
+        subscription_row = dict(payload.get("account_subscriptions") or {})
+        subscription = None
+        if subscription_row.get("subscription_status") in {"free", "trial", "subscribed", "expired"}:
+            subscription = {"subscription_status": subscription_row["subscription_status"],
+                            "subscription_plan": subscription_row.get("subscription_plan", ""),
+                            "expires_at": subscription_row.get("expires_at"),
+                            "usage": subscription_row.get("usage") or {}}
 
-        lifecycle_status = str(
-            overview_row.get("lifecycle_status")
-            or overview.get("lifecycle_status")
-            or "registered"
-        ).strip() or "registered"
-        validity_status = str(
-            overview_row.get("validity_status")
-            or overview.get("validity_status")
-            or "unknown"
-        ).strip() or "unknown"
-        for key in (
-            "status",
-            "plan",
-            "plan_state",
-            "plan_name",
-            "display_status",
-            "membership_type",
-            "individual_membership_type",
-        ):
-            overview.pop(key, None)
-        overview["lifecycle_status"] = lifecycle_status
-        overview["validity_status"] = validity_status
-        overview["plan"] = "unknown"
-        if validity_status == "valid":
-            overview["valid"] = True
-        elif validity_status == "invalid":
-            overview["valid"] = False
-        else:
-            overview.pop("valid", None)
+        credential_row = payload.get("account_credentials") or {}
+        credential_data = credential_row.get("data") if isinstance(credential_row, dict) else {}
+        credential_data = dict(credential_data or {})
+        oauth_row = payload.get("account_oauth_credentials") or {}
+        if isinstance(oauth_row, list):
+            oauth_row = next((item for item in oauth_row if isinstance(item, dict)), {})
+        oauth = None
+        if isinstance(oauth_row, dict) and (oauth_row.get("access_token") or oauth_row.get("refresh_token")):
+            oauth = {key: oauth_row.get(key) for key in ("access_token", "refresh_token", "expires_at", "last_refresh_at", "status", "checked_at", "check_error")}
+            oauth["extra"] = dict(oauth_row.get("extra") or {})
 
-        credentials: dict[str, Any] = {}
-        primary_token = ""
-        for row in list(payload.get("account_credentials") or []):
-            if not isinstance(row, dict):
+        resources = []
+        for row in payload.get("account_provider_resources", payload.get("provider_resources", [])):
+            if not isinstance(row, dict) or not row.get("provider_type") or not (row.get("provider_key") or row.get("provider_name")):
                 continue
-            key = str(row.get("key") or "").strip()
-            value = row.get("value")
-            if not key or value in (None, ""):
-                continue
-            credentials[key] = value
-            if row.get("is_primary") and not primary_token:
-                primary_token = str(value)
-
-        if not primary_token:
-            primary_token = str(credentials.get("sso") or credentials.get("sso_rw") or "")
-
-        oauth_by_platform: dict[str, dict[str, Any]] = {}
-        for row in list(payload.get("account_oauth_credentials") or []):
-            if not isinstance(row, dict):
-                continue
-            oauth_platform = str(row.get("platform") or GROK_PLATFORM).strip()
-            if not oauth_platform:
-                continue
-            oauth_by_platform[oauth_platform] = {
-                "platform": oauth_platform,
-                "access_token": str(row.get("access_token") or ""),
-                "refresh_token": str(row.get("refresh_token") or ""),
-                "expires_at": row.get("expires_at"),
-                "last_refresh_at": row.get("last_refresh_at"),
-                "created_at": row.get("created_at"),
-                "updated_at": row.get("updated_at"),
-            }
-
-        provider_accounts = []
-        for row in list(payload.get("provider_accounts") or []):
-            if not isinstance(row, dict):
-                continue
-            credentials_json = row.get("credentials_json")
-            if not isinstance(credentials_json, dict):
-                credentials_json = dict(row.get("credentials") or {}) if isinstance(row.get("credentials"), dict) else {}
-            metadata_json = row.get("metadata_json")
-            if not isinstance(metadata_json, dict):
-                metadata_json = dict(row.get("metadata") or {}) if isinstance(row.get("metadata"), dict) else {}
-            provider_accounts.append(
-                {
-                    "provider_type": row.get("provider_type") or "mailbox",
-                    "provider_name": row.get("provider_name") or "",
-                    "login_identifier": row.get("login_identifier") or "",
-                    "display_name": row.get("display_name") or "",
-                    "credentials": credentials_json,
-                    "metadata": metadata_json,
-                }
-            )
-
-        provider_resources = []
-        for row in list(payload.get("provider_resources") or []):
-            if not isinstance(row, dict):
-                continue
-            metadata_json = row.get("metadata_json")
-            if not isinstance(metadata_json, dict):
-                metadata_json = dict(row.get("metadata") or {}) if isinstance(row.get("metadata"), dict) else {}
-            provider_resources.append(
-                {
-                    "provider_type": row.get("provider_type") or "mailbox",
-                    "provider_name": row.get("provider_name") or "",
-                    "resource_type": row.get("resource_type") or "resource",
-                    "resource_identifier": row.get("resource_identifier") or "",
-                    "handle": row.get("handle") or "",
-                    "display_name": row.get("display_name") or "",
-                    "metadata": metadata_json,
-                }
-            )
-
-        cashier_url = str(overview.get("cashier_url") or "")
-        region = str(overview.get("region") or "")
-        trial_end_time = int(overview.get("trial_end_time") or 0)
+            resources.append({"provider_type": row["provider_type"], "provider_key": row.get("provider_key") or row.get("provider_name"),
+                              "resource_id": row.get("resource_id") or row.get("resource_identifier") or "",
+                              "resource_value": row.get("resource_value") or row.get("handle") or "",
+                              "credentials": dict(row.get("credentials") or row.get("credentials_json") or {})})
 
         return AccountCreateCommand(
-            platform=GROK_PLATFORM,
-            email=email,
-            password=password,
-            user_id=user_id,
-            lifecycle_status=lifecycle_status,
-            validity_status=validity_status,
-            plan="unknown",
-            overview=overview,
-            credentials=credentials,
-            oauth_credentials=list(oauth_by_platform.values()),
-            provider_accounts=provider_accounts,
-            provider_resources=provider_resources,
-            primary_token=primary_token,
-            cashier_url=cashier_url,
-            region=region,
-            trial_end_time=trial_end_time,
+            platform=GROK_PLATFORM, email=email, password=password, account_type="with_credentials" if credential_data or oauth else "account_only",
+            extra=extra, state=state, subscription=subscription,
+            credentials={"data": credential_data} if credential_data else None, oauth=oauth, provider_resources=resources,
         )
 
     @staticmethod

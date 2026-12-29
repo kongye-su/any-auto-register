@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from sqlmodel import Session, select
 
-from core.db import ProviderDefinitionModel, ProviderSettingModel, engine
+from core.db import ProviderDefinitionModel, engine
 
 logger = logging.getLogger(__name__)
 
@@ -22,10 +22,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "CF Worker（自建域名）",
         "description": "基于 Cloudflare Worker 的自定义域名邮箱，需自行部署 Worker 后端",
         "driver_type": "cfworker_admin_api",
-        "default_auth_mode": "token",
-        "enabled": True,
         "category": "selfhost",
-        "auth_modes": [{"value": "token", "label": "Token 认证"}],
         "fields": [
             {"key": "cfworker_api_url", "label": "API 地址", "placeholder": "https://your-worker.example.com", "category": "connection"},
             {"key": "cfworker_admin_token", "label": "Admin Token", "secret": True, "category": "auth"},
@@ -39,13 +36,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "MoeMail（sall.cc）",
         "description": "自部署临时邮箱，支持自动注册账号或手动登录已有账号",
         "driver_type": "moemail_api",
-        "default_auth_mode": "password",
-        "enabled": True,
         "category": "selfhost",
-        "auth_modes": [
-            {"value": "password", "label": "账号密码"},
-            {"value": "token", "label": "Session Token"},
-        ],
         "fields": [
             {"key": "moemail_api_url", "label": "API 地址", "placeholder": "https://moemail.example.com", "category": "connection"},
             {"key": "moemail_username", "label": "用户名（可选）", "category": "auth"},
@@ -59,10 +50,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "TempMail.lol",
         "description": "免费临时邮箱，开箱即用，无需任何配置",
         "driver_type": "tempmail_lol_api",
-        "default_auth_mode": "",
-        "enabled": True,
         "category": "free",
-        "auth_modes": [],
         "fields": [],
     },
     {
@@ -71,10 +59,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "Temp-Mail.org",
         "description": "免费临时邮箱，需要浏览器环境（Camoufox）",
         "driver_type": "tempmail_web_api",
-        "default_auth_mode": "",
-        "enabled": True,
         "category": "free",
-        "auth_modes": [],
         "fields": [
             {"key": "tempmail_web_base_url", "label": "API 地址（可选）", "placeholder": "https://web2.temp-mail.org", "category": "connection"},
         ],
@@ -85,10 +70,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "Instant Mail",
         "description": "Instant Mail 临时邮箱，支持 temp-mail、temp-mail.io、HD 和 HD Gmail 四种后端",
         "driver_type": "instant_mail_api",
-        "default_auth_mode": "",
-        "enabled": True,
         "category": "free",
-        "auth_modes": [],
         "fields": [
             {"key": "instant_mail_app_key", "label": "HD App Key（HD 域名必填）", "secret": True, "default_value": "b9db03078622", "category": "auth"},
             {"key": "instant_mail_domain", "label": "邮箱域名", "type": "async-select", "asyncUrl": "/provider-settings/instant-mail-domains", "placeholder": "请选择邮箱域名", "category": "identity"},
@@ -100,10 +82,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "DuckMail（自动生成）",
         "description": "自部署邮箱服务，通过 API 自动生成临时邮箱",
         "driver_type": "duckmail_api",
-        "default_auth_mode": "bearer",
-        "enabled": True,
         "category": "selfhost",
-        "auth_modes": [{"value": "bearer", "label": "Bearer Token"}],
         "fields": [
             {"key": "duckmail_api_url", "label": "API 地址", "placeholder": "https://duckmail.example.com", "category": "connection"},
             {"key": "duckmail_provider_url", "label": "Provider URL（可选）", "placeholder": "", "category": "connection"},
@@ -116,10 +95,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "FreeMail（自动生成）",
         "description": "自部署邮箱服务，支持账号密码或 Admin Token 认证",
         "driver_type": "freemail_api",
-        "default_auth_mode": "password",
-        "enabled": True,
         "category": "selfhost",
-        "auth_modes": [{"value": "password", "label": "账号密码"}, {"value": "token", "label": "Admin Token"}],
         "fields": [
             {"key": "freemail_api_url", "label": "API 地址", "placeholder": "https://freemail.example.com", "category": "connection"},
             {"key": "freemail_admin_token", "label": "Admin Token", "secret": True, "category": "auth"},
@@ -133,10 +109,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "Testmail（namespace 邮箱）",
         "description": "Testmail.app 第三方服务，通过 API Key 和 Namespace 自动拼接邮箱",
         "driver_type": "testmail_api",
-        "default_auth_mode": "apikey",
-        "enabled": True,
         "category": "thirdparty",
-        "auth_modes": [{"value": "apikey", "label": "API Key"}],
         "fields": [
             {"key": "testmail_api_url", "label": "API 地址（可选）", "placeholder": "https://api.testmail.app", "category": "connection"},
             {"key": "testmail_api_key", "label": "API Key", "secret": True, "category": "auth"},
@@ -150,10 +123,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "outlookEmail（Outlook 邮箱池）",
         "description": "对接 assast/outlookEmail 对外 API，使用已有 Outlook/Hotmail 邮箱接收验证码",
         "driver_type": "outlook_email_api",
-        "default_auth_mode": "apikey",
-        "enabled": True,
         "category": "selfhost",
-        "auth_modes": [{"value": "apikey", "label": "API Key"}],
         "fields": [
             {
                 "key": "outlook_email_api_url",
@@ -277,10 +247,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "Laoudo（固定邮箱）",
         "description": "laoudo.com 固定域名邮箱，使用已有邮箱地址接收验证码",
         "driver_type": "laoudo_api",
-        "default_auth_mode": "token",
-        "enabled": True,
         "category": "thirdparty",
-        "auth_modes": [{"value": "token", "label": "JWT Token"}],
         "fields": [
             {"key": "laoudo_auth", "label": "Auth Token", "secret": True, "category": "auth"},
             {"key": "laoudo_email", "label": "邮箱地址", "placeholder": "your@email.com", "category": "identity"},
@@ -293,10 +260,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "Aitre 临时邮箱",
         "description": "mail.aitre.cc 免费临时邮箱，需指定一个固定邮箱地址",
         "driver_type": "aitre_api",
-        "default_auth_mode": "",
-        "enabled": True,
         "category": "free",
-        "auth_modes": [],
         "fields": [
             {"key": "aitre_email", "label": "邮箱地址", "placeholder": "your@email.com", "category": "identity"},
             {"key": "aitre_api_url", "label": "API 地址（可选）", "placeholder": "https://mail.aitre.cc/api/tempmail", "category": "connection"},
@@ -308,10 +272,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "DuckDuckGo Email",
         "description": "DuckDuckGo Email Protection，生成 @duck.com 别名，通过 IMAP 从转发邮箱读取验证码",
         "driver_type": "ddg_email",
-        "default_auth_mode": "bearer",
-        "enabled": True,
         "category": "thirdparty",
-        "auth_modes": [{"value": "bearer", "label": "Bearer Token"}],
         "fields": [
             {"key": "ddg_bearer", "label": "DDG Bearer Token", "secret": True, "category": "auth"},
             {"key": "ddg_use_cfworker", "label": "使用 CF Worker 邮箱", "type": "toggle", "default_value": "false", "category": "connection", "hint": "开启后通过 CF Worker API 读取转发到该邮箱的验证码，而非 IMAP"},
@@ -329,10 +290,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "本地微软邮箱池",
         "description": "导入心蓝邮箱助手通用格式账号池，优先使用 Client Id + 刷新令牌通过 Microsoft Graph 收验证码",
         "driver_type": "local_ms_pool",
-        "default_auth_mode": "pool",
-        "enabled": True,
         "category": "custom",
-        "auth_modes": [{"value": "pool", "label": "账号池"}],
         "fields": [
             {
                 "key": "local_ms_pool_file",
@@ -376,10 +334,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "通用 HTTP 邮箱",
         "description": "通过配置 HTTP 端点和认证方式对接任意邮箱 API，适合高级用户",
         "driver_type": "generic_http_mailbox",
-        "default_auth_mode": "",
-        "enabled": True,
         "category": "custom",
-        "auth_modes": [],
         "fields": [],
     },
     # ── captcha ──────────────────────────────────────────────────────
@@ -389,12 +344,9 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "YesCaptcha",
         "description": "YesCaptcha 云端验证码识别服务，支持 Turnstile 等类型",
         "driver_type": "yescaptcha_api",
-        "default_auth_mode": "apikey",
-        "enabled": True,
         "category": "thirdparty",
-        "auth_modes": [{"value": "apikey", "label": "API Key"}],
         "fields": [
-            {"key": "yescaptcha_key", "label": "Client Key", "secret": True},
+            {"key": "yescaptcha_key", "label": "Client Key", "secret": True, "category": "auth"},
         ],
     },
     {
@@ -403,12 +355,9 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "2Captcha",
         "description": "2Captcha 云端验证码识别服务，支持 Turnstile 等类型",
         "driver_type": "twocaptcha_api",
-        "default_auth_mode": "apikey",
-        "enabled": True,
         "category": "thirdparty",
-        "auth_modes": [{"value": "apikey", "label": "API Key"}],
         "fields": [
-            {"key": "twocaptcha_key", "label": "API Key", "secret": True},
+            {"key": "twocaptcha_key", "label": "API Key", "secret": True, "category": "auth"},
         ],
     },
     {
@@ -417,10 +366,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "本地验证码求解器",
         "description": "调用本地 api_solver 服务（Camoufox/patchright）解 Turnstile 验证码",
         "driver_type": "local_solver",
-        "default_auth_mode": "",
-        "enabled": True,
         "category": "thirdparty",
-        "auth_modes": [],
         "fields": [
             {"key": "solver_url", "label": "Solver 地址", "placeholder": "http://localhost:8889"},
         ],
@@ -431,23 +377,17 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "人工打码",
         "description": "阻塞等待用户手动输入验证码，适用于调试场景",
         "driver_type": "manual",
-        "default_auth_mode": "",
-        "enabled": True,
         "category": "thirdparty",
-        "auth_modes": [],
         "fields": [],
     },
     # ── sms ──────────────────────────────────────────────────────────
     {
         "provider_type": "sms",
-        "provider_key": "herosms_api",
+        "provider_key": "herosms",
         "label": "HeroSMS",
         "description": "HeroSMS 接码平台，支持号码复用和自动重发",
         "driver_type": "herosms_api",
-        "default_auth_mode": "apikey",
-        "enabled": True,
         "category": "thirdparty",
-        "auth_modes": [{"value": "apikey", "label": "API Key"}],
         "fields": [
             {"key": "herosms_api_key", "label": "API Key", "secret": True, "category": "auth"},
             {"key": "herosms_default_country", "label": "默认国家", "type": "async-select", "asyncUrl": "/sms/herosms/countries", "asyncValueKey": "id", "asyncLabelKey": "chn", "placeholder": "请选择国家..."},
@@ -466,12 +406,9 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "SMS-Activate",
         "description": "SMS-Activate 接码平台 (sms-activate.guru)",
         "driver_type": "sms_activate_api",
-        "default_auth_mode": "apikey",
-        "enabled": True,
         "category": "thirdparty",
-        "auth_modes": [{"value": "apikey", "label": "API Key"}],
         "fields": [
-            {"key": "sms_activate_api_key", "label": "API Key", "secret": True},
+            {"key": "sms_activate_api_key", "label": "API Key", "secret": True, "category": "auth"},
             {"key": "sms_activate_default_country", "label": "默认国家代码", "placeholder": "ru"},
         ],
     },
@@ -481,10 +418,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "SMSBower",
         "description": "SMSBower 接码平台，API 兼容 HeroSMS，支持号码复用和自动重发",
         "driver_type": "smsbower_api",
-        "default_auth_mode": "apikey",
-        "enabled": True,
         "category": "thirdparty",
-        "auth_modes": [{"value": "apikey", "label": "API Key"}],
         "fields": [
             {"key": "smsbower_api_key", "label": "API Key", "secret": True, "category": "auth"},
             {"key": "smsbower_default_country", "label": "默认国家", "type": "async-select", "asyncUrl": "/sms/smsbower/countries", "asyncValueKey": "id", "asyncLabelKey": "chn", "placeholder": "请选择国家..."},
@@ -504,10 +438,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "OpenAI-compatible Vision",
         "description": "OpenAI 兼容视觉模型网关，用于 GitHub Arkose 多模型投票",
         "driver_type": "openai_compatible_vision",
-        "default_auth_mode": "apikey",
-        "enabled": True,
         "category": "thirdparty",
-        "auth_modes": [{"value": "apikey", "label": "API Key"}],
         "fields": [
             {"key": "vision_base_url", "label": "Base URL", "placeholder": "https://api.openai.com/v1", "category": "connection"},
             {"key": "vision_api_key", "label": "API Key", "secret": True, "category": "auth"},
@@ -523,15 +454,12 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "API 提取代理",
         "description": "通过 HTTP API 动态提取代理 IP 列表，适用于大多数代理商的 API 提取接口",
         "driver_type": "api_extract",
-        "default_auth_mode": "",
-        "enabled": False,
         "category": "thirdparty",
-        "auth_modes": [],
         "fields": [
             {"key": "proxy_api_url", "label": "API 地址", "placeholder": "https://provider.com/api/get_proxy?key=xxx"},
             {"key": "proxy_protocol", "label": "协议", "placeholder": "http / socks5"},
-            {"key": "proxy_username", "label": "用户名 (可选)"},
-            {"key": "proxy_password", "label": "密码 (可选)", "secret": True},
+            {"key": "proxy_username", "label": "用户名 (可选)", "category": "auth"},
+            {"key": "proxy_password", "label": "密码 (可选)", "secret": True, "category": "auth"},
         ],
     },
     {
@@ -540,10 +468,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "label": "旋转网关代理",
         "description": "固定入口地址，每次请求自动分配不同出口 IP，适用于 BrightData / Oxylabs / IPRoyal 等",
         "driver_type": "rotating_gateway",
-        "default_auth_mode": "",
-        "enabled": False,
         "category": "thirdparty",
-        "auth_modes": [],
         "fields": [
             {"key": "proxy_gateway_url", "label": "网关地址", "placeholder": "http://user:pass@gate.example.com:7777"},
         ],
@@ -583,11 +508,8 @@ class ProviderDefinitionsRepository:
                 item.label = seed.get("label", seed["provider_key"])
                 item.description = seed.get("description", "")
                 item.driver_type = seed.get("driver_type", seed["provider_key"])
-                item.default_auth_mode = seed.get("default_auth_mode", "")
-                item.enabled = seed.get("enabled", True)
                 item.is_builtin = True
                 item.category = seed.get("category", "")
-                item.set_auth_modes(list(seed.get("auth_modes") or []))
                 item.set_fields(list(seed.get("fields") or []))
                 if not item.get_metadata():
                     # 只在 metadata 为空时写入种子值，避免覆盖用户自定义的 pipeline
@@ -601,11 +523,9 @@ class ProviderDefinitionsRepository:
 
     # ── 查询（全部从 DB） ────────────────────────────────────────────
 
-    def list_by_type(self, provider_type: str, *, enabled_only: bool = False) -> list[ProviderDefinitionModel]:
+    def list_by_type(self, provider_type: str) -> list[ProviderDefinitionModel]:
         with Session(engine) as session:
             query = select(ProviderDefinitionModel).where(ProviderDefinitionModel.provider_type == provider_type)
-            if enabled_only:
-                query = query.where(ProviderDefinitionModel.enabled == True)  # noqa: E712
             return session.exec(query.order_by(ProviderDefinitionModel.id)).all()
 
     def get_by_key(self, provider_type: str, provider_key: str) -> ProviderDefinitionModel | None:
@@ -634,8 +554,6 @@ class ProviderDefinitionsRepository:
                     "driver_type": dt,
                     "label": d.label,
                     "description": d.description,
-                    "default_auth_mode": d.default_auth_mode,
-                    "auth_modes": d.get_auth_modes(),
                     "fields": d.get_fields(),
                 }
         return list(seen.values())
@@ -652,8 +570,6 @@ class ProviderDefinitionsRepository:
             if not ref:
                 return None
             return {
-                "default_auth_mode": ref.default_auth_mode,
-                "auth_modes": ref.get_auth_modes(),
                 "fields": ref.get_fields(),
             }
 
@@ -668,8 +584,6 @@ class ProviderDefinitionsRepository:
         label: str,
         description: str,
         driver_type: str,
-        enabled: bool,
-        default_auth_mode: str = "",
         metadata: dict | None = None,
     ) -> ProviderDefinitionModel:
         defaults = self._get_driver_defaults(provider_type, driver_type)
@@ -697,10 +611,6 @@ class ProviderDefinitionsRepository:
             item.label = label or provider_key
             item.description = description or ""
             item.driver_type = driver_type
-            item.default_auth_mode = default_auth_mode or item.default_auth_mode or (defaults.get("default_auth_mode", "") if defaults else "")
-            item.enabled = bool(enabled)
-            if not item.get_auth_modes() and defaults:
-                item.set_auth_modes(list(defaults.get("auth_modes") or []))
             if not item.get_fields() and defaults:
                 item.set_fields(list(defaults.get("fields") or []))
             item.set_metadata(dict(metadata or {}))
@@ -715,13 +625,6 @@ class ProviderDefinitionsRepository:
             item = session.get(ProviderDefinitionModel, definition_id)
             if not item:
                 return False
-            has_settings = session.exec(
-                select(ProviderSettingModel)
-                .where(ProviderSettingModel.provider_type == item.provider_type)
-                .where(ProviderSettingModel.provider_key == item.provider_key)
-            ).first()
-            if has_settings:
-                raise ValueError("请先删除对应 provider 配置，再删除 definition")
             session.delete(item)
             session.commit()
             return True

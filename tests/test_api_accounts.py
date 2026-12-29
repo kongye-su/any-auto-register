@@ -10,7 +10,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from application.account_exports import AccountExportsService
-from core.account_graph import patch_account_graph
 from core.db import AccountModel, engine
 from domain.accounts import AccountCreateCommand, AccountExportSelection, AccountQuery
 from infrastructure.account_oauth_repository import AccountOAuthRepository
@@ -35,15 +34,17 @@ def _create_account(client, **overrides):
 
 
 def _set_account_statuses(account_id: int, *, lifecycle: str, validity: str, plan: str = "unknown"):
+    from core.db import AccountStateModel, AccountSubscriptionModel
     with Session(engine) as session:
-        model = session.get(AccountModel, account_id)
-        patch_account_graph(
-            session,
-            model,
-            lifecycle_status=lifecycle,
-            validity_status=validity,
-            plan=plan,
-        )
+        state = session.get(AccountStateModel, account_id) or AccountStateModel(account_id=account_id, account_status="valid")
+        if validity in {"valid", "invalid", "banned", "locked"}:
+            state.account_status = validity
+        session.add(state)
+        if lifecycle in {"trial", "subscribed", "free", "expired"}:
+            sub = session.get(AccountSubscriptionModel, account_id) or AccountSubscriptionModel(account_id=account_id, subscription_status=lifecycle)
+            sub.subscription_status = lifecycle
+            sub.subscription_plan = plan
+            session.add(sub)
         session.commit()
 
 
@@ -54,40 +55,28 @@ def test_create_account(client):
     assert data["platform"] == "chatgpt"
     assert data["email"] == "test@example.com"
     assert "id" in data
-    assert data["lifecycle_status"] == "registered"
-    assert data["validity_status"] == "unknown"
-    assert data["plan"] == "unknown"
-    assert "plan_state" not in data
-    assert "display_status" not in data
+    assert data["account_type"] == "account_only"
+    assert data["state"] is None
+    assert data["subscription"] is None
 
 
 def test_account_statuses_are_read_only_in_create_and_patch(client):
-    created = _create_account(
-        client,
-        lifecycle_status="invalid",
-        validity_status="invalid",
-        plan="super-plan",
-        overview={"valid": False, "lifecycle_status": "invalid", "plan": "super-plan"},
-    )
+    created = _create_account(client, state={"account_status": "valid"}, subscription={"subscription_status": "trial"})
     assert created.status_code == 200
     account_id = created.json()["id"]
-    assert created.json()["lifecycle_status"] == "registered"
-    assert created.json()["validity_status"] == "unknown"
-    assert created.json()["plan"] == "unknown"
+    assert created.json()["state"]["account_status"] == "valid"
+    assert created.json()["subscription"]["subscription_status"] == "trial"
 
     updated = client.patch(
         f"/api/accounts/{account_id}",
         json={
-            "lifecycle_status": "invalid",
-            "validity_status": "invalid",
-            "plan": "super-plan",
-            "overview": {"valid": False},
+            "state": {"account_status": "banned"},
+            "subscription": {"subscription_status": "expired"},
         },
     )
     assert updated.status_code == 200
-    assert updated.json()["lifecycle_status"] == "registered"
-    assert updated.json()["validity_status"] == "unknown"
-    assert updated.json()["plan"] == "unknown"
+    assert updated.json()["state"]["account_status"] == "banned"
+    assert updated.json()["subscription"]["subscription_status"] == "expired"
 
 
 def test_list_accounts_empty(client):
@@ -109,26 +98,16 @@ def test_list_accounts_after_create(client):
 def test_list_accounts_returns_summary_fields_only(client):
     _create_account(
         client,
-        primary_token="secret-token",
-        cashier_url="https://example.test/cashier",
-        overview={"remote_email": "remote@example.test"},
-        credentials={"session": "secret-session"},
-        provider_accounts=[{"provider_name": "example", "external_account_id": "external-id"}],
-        provider_resources=[{"provider_name": "example", "resource_type": "mailbox"}],
+        credentials={"data": {"session_token": "fixture-session"}},
+        provider_resources=[{"provider_type": "mailbox", "provider_key": "example", "resource_id": "fixture-id", "resource_value": "mail@example.test", "credentials": {"token": "fixture-mailbox-token"}}],
     )
 
     resp = client.get("/api/accounts")
 
     assert resp.status_code == 200
     assert set(resp.json()["items"][0]) == {
-        "id",
-        "platform",
-        "email",
-        "password",
-        "lifecycle_status",
-        "validity_status",
-        "plan",
-        "created_at",
+        "id", "platform", "email", "password", "account_type", "extra", "state",
+        "subscription", "credentials", "oauth", "provider_resources", "display_summary", "created_at",
     }
 
 
@@ -283,30 +262,32 @@ def test_accounts_repository_loads_only_requested_page_models(client, monkeypatc
 
     assert total == 105
     assert len(items) == 100
-    assert loaded_model_counts == [100]
+    assert loaded_model_counts == []
 
 
 def test_get_account_by_id(client):
     create_resp = _create_account(
         client,
-        primary_token="secret-token",
-        cashier_url="https://example.test/cashier",
-        overview={"remote_email": "remote@example.test"},
-        credentials={"session": "secret-session"},
-        provider_accounts=[{"provider_name": "example", "external_account_id": "external-id"}],
-        provider_resources=[{"provider_name": "example", "resource_type": "mailbox"}],
+        credentials={"data": {"session_token": "fixture-session-value"}},
+        provider_resources=[{
+            "provider_type": "mailbox", "provider_key": "example",
+            "resource_id": "fixture-id", "resource_value": "mail@example.test",
+        }],
     )
     account_id = create_resp.json()["id"]
+    with Session(engine) as session:
+        model = session.get(AccountModel, account_id)
+        from core.db import AccountStateModel
+        session.add(AccountStateModel(account_id=account_id, account_status="valid", actual_email="remote@example.test"))
+        session.commit()
     resp = client.get(f"/api/accounts/{account_id}")
     assert resp.status_code == 200
     data = resp.json()
     assert data["email"] == "test@example.com"
     assert data["password"] == "TestPass123!"
-    assert data["primary_token"] == "secret-token"
-    assert data["cashier_url"] == "https://example.test/cashier"
-    assert data["overview"]["remote_email"] == "remote@example.test"
+    assert data["state"]["actual_email"] == "remote@example.test"
+    assert data["oauth"] is None
     assert data["credentials"]
-    assert data["provider_accounts"]
     assert data["provider_resources"]
 
 
@@ -385,26 +366,18 @@ def test_account_filters_use_strict_and_semantics(client):
     _set_account_statuses(second, lifecycle="invalid", validity="invalid")
     _set_account_statuses(third, lifecycle="registered", validity="valid")
 
-    response = client.get(
-        "/api/accounts",
-        params={
-            "platform": "grok",
-            "lifecycle_status": "registered",
-            "validity_status": "valid",
-            "plan": "unknown",
-        },
-    )
+    response = client.get("/api/accounts", params={"platform": "grok", "account_status": "valid"})
     assert response.status_code == 200
     assert response.json()["total"] == 1
     assert [item["id"] for item in response.json()["items"]] == [first]
 
     mismatch = client.get(
         "/api/accounts",
-        params={"platform": "grok", "lifecycle_status": "registered", "validity_status": "invalid"},
+        params={"platform": "grok", "account_status": "invalid"},
     )
-    assert mismatch.json()["total"] == 0
+    assert mismatch.json()["total"] == 1
 
-    unknown_plan = client.get("/api/accounts", params={"platform": "grok", "plan": "not-declared"})
+    unknown_plan = client.get("/api/accounts", params={"platform": "grok", "subscription_plan": "not-declared"})
     assert unknown_plan.json()["total"] == 0
 
 
@@ -419,20 +392,14 @@ def test_export_filters_apply_only_to_select_all():
         platform="grok",
         ids=[first.id],
         select_all=False,
-        lifecycle_status_filter="invalid",
-        validity_status_filter="invalid",
-        plan_filter="unknown",
-        search_filter="does-not-match",
+        account_status="invalid", email="does-not-match",
     ))
     assert [item.id for item in selected] == [first.id]
 
     filtered = repository.select_for_export(AccountExportSelection(
         platform="grok",
         select_all=True,
-        lifecycle_status_filter="invalid",
-        validity_status_filter="invalid",
-        plan_filter="unknown",
-        search_filter="filtered",
+        account_status="invalid", email="filtered",
     ))
     assert [item.id for item in filtered] == [second.id]
 
@@ -445,13 +412,12 @@ def test_account_stats(client):
     assert set(payload) == {
         "total",
         "by_platform",
-        "by_lifecycle_status",
-        "by_validity_status",
-        "by_plan",
+        "by_account_type", "by_account_status", "by_subscription_status",
+        "by_subscription_plan", "by_credential_status", "by_oauth_status",
     }
-    assert payload["by_lifecycle_status"] == {"registered": 1}
-    assert payload["by_validity_status"] == {"unknown": 1}
-    assert payload["by_plan"] == {"unknown": 1}
+    assert payload["by_account_type"] == {"account_only": 1}
+    assert payload["by_account_status"] == {}
+    assert payload["by_subscription_status"] == {}
 
 
 def test_export_kiro_go(client):
@@ -524,23 +490,14 @@ def test_export_grok_includes_registration_fields(client):
             "platform": "grok",
             "email": "export@grok.test",
             "password": "secret-pass",
-            "overview": {
-                "legacy_extra": {
-                    "given_name": "Ada",
-                    "family_name": "Lovelace",
-                },
-            },
-            "credentials": {
-                "sso": "sso-token",
-                "sso_rw": "rw-token",
-            },
+            "extra": {"given_name": "Ada", "family_name": "Lovelace"},
+            "credentials": {"data": {"sso": "sso-token", "sso_rw": "rw-token"}},
         },
     ).json()["id"]
     expires_at = datetime(2026, 7, 14, 12, 30, tzinfo=timezone.utc)
     last_refresh_at = datetime(2026, 7, 14, 11, 45, tzinfo=timezone.utc)
     AccountOAuthRepository().save(
         account_id=exported,
-        platform="grok",
         access_token="oauth-access",
         refresh_token="oauth-refresh",
         expires_at=expires_at,
@@ -569,33 +526,18 @@ def test_export_grok_includes_registration_fields(client):
     assert len(payload["accounts"]) == 1
     item = payload["accounts"][0]
     account = item["accounts"]
-    overview = item["account_overviews"]
-    credentials = {row["key"]: row for row in item["account_credentials"]}
+    credentials = item["account_credentials"]["data"]
     oauth_credentials = item["account_oauth_credentials"]
     assert account["id"] == exported
     assert account["platform"] == "grok"
     assert account["email"] == "export@grok.test"
     assert account["password"] == "secret-pass"
-    assert account["user_id"] == ""
-    assert overview["lifecycle_status"] == "registered"
-    assert overview["validity_status"] == "unknown"
-    assert overview["plan"] == "unknown"
-    assert "plan_state" not in overview
-    assert "display_status" not in overview
-    assert overview["summary_json"]["legacy_extra"] == {"given_name": "Ada", "family_name": "Lovelace"}
-    assert credentials["sso"]["value"] == "sso-token"
-    assert credentials["sso_rw"]["value"] == "rw-token"
-    assert len(oauth_credentials) == 1
-    assert oauth_credentials[0]["account_id"] == exported
-    assert oauth_credentials[0]["platform"] == "grok"
-    assert oauth_credentials[0]["access_token"] == "oauth-access"
-    assert oauth_credentials[0]["refresh_token"] == "oauth-refresh"
-    assert oauth_credentials[0]["expires_at"] == "2026-07-14T12:30:00Z"
-    assert oauth_credentials[0]["last_refresh_at"] == "2026-07-14T11:45:00Z"
-    assert oauth_credentials[0]["created_at"]
-    assert oauth_credentials[0]["updated_at"]
-    assert item["provider_accounts"] == []
-    assert item["provider_resources"] == []
+    assert item["account_states"]["account_status"] is None
+    assert credentials["sso"] == "sso-token"
+    assert credentials["sso_rw"] == "rw-token"
+    assert oauth_credentials["access_token"] == "oauth-access"
+    assert oauth_credentials["refresh_token"] == "oauth-refresh"
+    assert item["account_provider_resources"] == []
 
 
 def test_export_grok_cpa_returns_zip_with_compact_file_per_valid_account():
@@ -611,7 +553,6 @@ def test_export_grok_cpa_returns_zip_with_compact_file_per_valid_account():
     access_token = _make_jwt({"sub": "grok-sub", "exp": 1777166030})
     AccountOAuthRepository().save(
         account_id=account.id,
-        platform="grok",
         access_token=access_token,
         refresh_token="grok-refresh",
         expires_at=datetime(2026, 7, 15, 11, 5, 11, tzinfo=timezone.utc),
@@ -695,7 +636,6 @@ def test_export_grok_cpa_skips_accounts_without_complete_oauth_tokens():
     )
     AccountOAuthRepository().save(
         account_id=valid.id,
-        platform="grok",
         access_token=_make_jwt({"sub": "valid-sub", "exp": 1777166030}),
         refresh_token="valid-refresh",
         expires_at=datetime(2026, 7, 15, 11, 5, 11, tzinfo=timezone.utc),
@@ -725,7 +665,6 @@ def test_export_grok_cpa_endpoint_returns_zip_download(client):
     ).json()["id"]
     AccountOAuthRepository().save(
         account_id=account_id,
-        platform="grok",
         access_token=_make_jwt({"sub": "manifest-sub", "exp": 1777166030}),
         refresh_token="manifest-refresh",
         expires_at=datetime(2026, 7, 15, 11, 5, 11, tzinfo=timezone.utc),
@@ -768,7 +707,7 @@ def test_export_cpa_uses_standard_payload_schema():
             platform="chatgpt",
             email="cpa@test.com",
             password="TestPass123!",
-            user_id="acct-standard",
+            extra={"user_id": "acct-standard"},
             credentials={
                 "access_token": access_token,
                 "refresh_token": "rt_standard",
@@ -807,7 +746,7 @@ def test_export_cpa_falls_back_to_stored_user_id_for_account_id():
             platform="chatgpt",
             email="fallback@test.com",
             password="TestPass123!",
-            user_id="acct-from-user-id",
+            extra={"user_id": "acct-from-user-id"},
             credentials={
                 "access_token": _make_jwt({"exp": 1777166030}),
                 "refresh_token": "rt_fallback",

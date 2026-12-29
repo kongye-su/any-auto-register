@@ -46,7 +46,7 @@ def has_vision_configured(provider_key: str, extra: dict | None = None) -> bool:
     if not key:
         return False
     definition = ProviderDefinitionsRepository().get_by_key("vision", key)
-    if not definition or not definition.enabled:
+    if definition is None:
         return False
     merged = ProviderSettingsRepository().resolve_runtime_settings("vision", key, extra or {})
     auth_fields = _definition_auth_fields(definition)
@@ -66,7 +66,7 @@ def create_vision_provider(provider_key: str, extra: dict | None = None) -> Base
 
     key = str(provider_key or "").strip()
     definition = ProviderDefinitionsRepository().get_by_key("vision", key)
-    if not definition or not definition.enabled:
+    if definition is None:
         raise RuntimeError(f"Vision provider missing or disabled: {key}")
     merged = ProviderSettingsRepository().resolve_runtime_settings("vision", key, extra or {})
     driver_type = str(definition.driver_type or key).strip()
@@ -80,8 +80,8 @@ def list_enabled_vision_providers(extra: dict | None = None) -> list[BaseVision]
     from infrastructure.provider_settings_repository import ProviderSettingsRepository
 
     providers: list[BaseVision] = []
-    for item in ProviderSettingsRepository().list_enabled("vision"):
-        key = str(item.provider_key or "").strip()
+    for _, definition in ProviderSettingsRepository().list_enabled("vision"):
+        key = definition.provider_key
         if not key or not has_vision_configured(key, extra):
             continue
         try:

@@ -13,6 +13,10 @@ class OpenBlockLabsPlatform(BasePlatform):
     display_name = "OpenBlockLabs"
     version = "1.0.0"
     allowed_plans = ("unknown",)
+    supported_executors = ["protocol", "headless", "headed"]
+    supported_identity_modes = ["mailbox", "oauth_browser"]
+    supported_oauth_providers = ["google", "microsoft"]
+    capabilities = []
 
     def __init__(self, config: RegisterConfig = None, mailbox: BaseMailbox = None):
         super().__init__(config)

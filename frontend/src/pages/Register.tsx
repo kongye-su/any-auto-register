@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { getConfig, getConfigOptions, getPlatforms } from '@/lib/app-data'
-import type { ConfigOptionsResponse, ProviderOption, ProviderSetting } from '@/lib/config-options'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { getConfig, getConfigOptions, getPlatforms, type AppConfig, type PlatformInfo } from '@/lib/app-data'
+import type { ConfigOptionsResponse, ProviderField, ProviderSetting } from '@/lib/config-options'
 import { getCaptchaStrategyLabel, getProviderSelectOptions, listProviderFieldKeys } from '@/lib/config-options'
 import { apiFetch } from '@/lib/utils'
 import { buildExecutorOptions, buildRegistrationOptions, hasReusableOAuthBrowser, pickOAuthExecutor } from '@/lib/registration'
@@ -9,9 +9,9 @@ import { Button } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Play, CheckCircle, XCircle, Loader2, Orbit, Mail, ScanText, ShieldCheck, Workflow } from 'lucide-react'
-import { getTaskStatusText, isTerminalTaskStatus, TASK_STATUS_VARIANTS, formatTaskProgressLabel } from '@/lib/tasks'
+import { getTaskStatusText, isTerminalTaskStatus, TASK_STATUS_VARIANTS, formatTaskProgressLabel, type TaskSnapshot } from '@/lib/tasks'
 
-const DEFAULT_FORM: Record<string, any> = {
+const DEFAULT_FORM = {
   platform: '',
   email: '',
   password: '',
@@ -27,6 +27,8 @@ const DEFAULT_FORM: Record<string, any> = {
   mail_provider: '',
   sms_provider: '',
 }
+
+type RegistrationForm = typeof DEFAULT_FORM & Record<string, string | number>
 
 function getProviderSetting(settings: ProviderSetting[] = [], providerKey: string) {
   return settings.find(item => item.provider_key === providerKey) || null
@@ -44,8 +46,8 @@ function getDefaultProviderKey(settings: ProviderSetting[] = []) {
 }
 
 export default function Register() {
-  const [form, setForm] = useState<Record<string, any>>(DEFAULT_FORM)
-  const [platforms, setPlatforms] = useState<any[]>([])
+  const [form, setForm] = useState<RegistrationForm>(DEFAULT_FORM)
+  const [platforms, setPlatforms] = useState<PlatformInfo[]>([])
   const [configOptions, setConfigOptions] = useState<ConfigOptionsResponse>({
     mailbox_providers: [],
     captcha_providers: [],
@@ -59,22 +61,22 @@ export default function Register() {
     oauth_provider_options: [],
   })
   const [optionsError, setOptionsError] = useState('')
-  const [task, setTask] = useState<any>(null)
+  const [task, setTask] = useState<TaskSnapshot | null>(null)
   const [polling, setPolling] = useState(false)
   const handledTerminalTaskIdsRef = useRef<Set<string>>(new Set())
   const openedCashierTaskIdsRef = useRef<Set<string>>(new Set())
 
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = (k: string, v: string | number) => setForm(f => ({ ...f, [k]: v }))
 
-  const applyTerminalTask = useCallback((latest: any, statusHint?: string) => {
+  const applyTerminalTask = useCallback((latest: TaskSnapshot, statusHint?: string) => {
     setTask(latest)
-    const taskKey = String(latest?.task_id || latest?.id || task?.task_id || '')
+    const taskKey = latest.task_id || task?.task_id || ''
     if (!taskKey) return
     handledTerminalTaskIdsRef.current.add(taskKey)
-    const resolvedStatus = statusHint || latest?.status || ''
+    const resolvedStatus = statusHint || latest.status
     if (
       resolvedStatus === 'succeeded'
-      && Array.isArray(latest?.result?.cashier_urls)
+      && Array.isArray(latest.result?.cashier_urls)
       && latest.result.cashier_urls.length > 0
       && !openedCashierTaskIdsRef.current.has(taskKey)
     ) {
@@ -85,7 +87,7 @@ export default function Register() {
 
   useEffect(() => {
     Promise.all([
-      getConfig().catch(() => ({})),
+      getConfig().catch((): AppConfig => ({})),
       getPlatforms().catch(() => []),
       getConfigOptions().catch(() => null),
     ]).then(([cfg, ps, options]) => {
@@ -107,7 +109,7 @@ export default function Register() {
         setOptionsError('未加载到 provider 元数据。请重启后端后刷新页面。')
       }
       setForm(f => {
-        const nextForm: Record<string, any> = {
+        const nextForm: RegistrationForm = {
           ...f,
           executor_type: cfg.default_executor || f.executor_type,
           captcha_solver: 'auto',
@@ -116,13 +118,13 @@ export default function Register() {
           oauth_email_hint: cfg.oauth_email_hint || f.oauth_email_hint,
           chrome_user_data_dir: cfg.chrome_user_data_dir || f.chrome_user_data_dir,
           chrome_cdp_url: cfg.chrome_cdp_url || f.chrome_cdp_url,
-          mail_provider: getDefaultProviderKey((options?.mailbox_settings as ProviderSetting[]) || []) || f.mail_provider,
-          sms_provider: getDefaultProviderKey((options?.sms_settings as ProviderSetting[]) || []) || f.sms_provider,
+          mail_provider: getDefaultProviderKey(options?.mailbox_settings) || f.mail_provider,
+          sms_provider: getDefaultProviderKey(options?.sms_settings) || f.sms_provider,
         }
         const providerFieldKeys = listProviderFieldKeys([
-          ...((options?.mailbox_providers as ProviderOption[]) || []),
-          ...((options?.captcha_providers as ProviderOption[]) || []),
-          ...((options?.sms_providers as ProviderOption[]) || []),
+          ...(options?.mailbox_providers || []),
+          ...(options?.captcha_providers || []),
+          ...(options?.sms_providers || []),
         ])
         providerFieldKeys.forEach(fieldKey => {
           nextForm[fieldKey] = cfg[fieldKey] || f[fieldKey] || ''
@@ -132,14 +134,15 @@ export default function Register() {
     })
   }, [])
 
-  const currentPlatform = platforms.find((p: any) => p.name === form.platform) || null
-  const platformOptions = platforms.map((p: any) => [p.name, p.display_name])
-  const supportedExecutors = currentPlatform?.supported_executors || []
+  const currentPlatform = platforms.find(p => p.name === form.platform) || null
+  const platformOptions = platforms.map(p => [p.name, p.display_name] as const)
+  const supportedExecutors = useMemo(() => currentPlatform?.supported_executors || [], [currentPlatform])
   const registrationOptions = buildRegistrationOptions(currentPlatform)
+  const reusableBrowser = hasReusableOAuthBrowser(form)
   const executorOptions = buildExecutorOptions(
     form.identity_provider,
     supportedExecutors,
-    hasReusableOAuthBrowser(form),
+    reusableBrowser,
     currentPlatform?.supported_executor_options || [],
   )
   const mailboxProviderOptions = getProviderSelectOptions(configOptions.mailbox_providers || [])
@@ -207,7 +210,7 @@ export default function Register() {
   }, [form.sms_provider, currentSmsProvider, currentSmsSetting])
 
   useEffect(() => {
-    if (!platforms.some((p: any) => p.name === form.platform)) {
+    if (!platforms.some(p => p.name === form.platform)) {
       const fallback = platforms[0]?.name || ''
       if (fallback !== form.platform) {
         set('platform', fallback)
@@ -235,14 +238,14 @@ export default function Register() {
     if (validExecutors.length === 0) return
     if (!validExecutors.some(option => option.value === form.executor_type)) {
       const nextExecutor = form.identity_provider === 'oauth_browser'
-        ? pickOAuthExecutor(supportedExecutors, form.executor_type, hasReusableOAuthBrowser(form))
+        ? pickOAuthExecutor(supportedExecutors, form.executor_type, reusableBrowser)
         : ((supportedExecutors.includes(form.executor_type) && form.executor_type) ? form.executor_type : supportedExecutors[0] || '')
       set('executor_type', validExecutors.find(option => option.value === nextExecutor)?.value || validExecutors[0].value)
     }
-  }, [executorOptions, supportedExecutors, form.executor_type, form.identity_provider, form.chrome_user_data_dir, form.chrome_cdp_url])
+  }, [executorOptions, supportedExecutors, form.executor_type, form.identity_provider, reusableBrowser])
 
   const submit = async () => {
-    const extra: Record<string, any> = {
+    const extra: Record<string, string | number | undefined> = {
       identity_provider: form.identity_provider,
       oauth_provider: form.oauth_provider,
       oauth_email_hint: form.oauth_email_hint,
@@ -260,7 +263,7 @@ export default function Register() {
         extra[fieldKey] = form[fieldKey]
       }
     })
-    const res = await apiFetch('/tasks/register', {
+    const res: TaskSnapshot = await apiFetch('/tasks/register', {
       method: 'POST',
       body: JSON.stringify({
         platform: form.platform,
@@ -284,7 +287,7 @@ export default function Register() {
       return
     }
     try {
-      const latest = await apiFetch(`/tasks/${task.task_id}`)
+      const latest: TaskSnapshot = await apiFetch(`/tasks/${task.task_id}`)
       applyTerminalTask(latest, status)
     } finally {
       setPolling(false)
@@ -301,7 +304,7 @@ export default function Register() {
     const interval = window.setInterval(async () => {
       if (document.visibilityState !== 'visible') return
       try {
-        const latest = await apiFetch(`/tasks/${task.task_id}`)
+        const latest: TaskSnapshot = await apiFetch(`/tasks/${task.task_id}`)
         setTask(latest)
         if (isTerminalTaskStatus(latest.status)) {
           window.clearInterval(interval)
@@ -315,12 +318,12 @@ export default function Register() {
     return () => window.clearInterval(interval)
   }, [applyTerminalTask, task?.task_id, task?.status])
 
-  const Input = ({ label, k, type = 'text', placeholder = '' }: any) => (
+  const Input = ({ label, k, type = 'text', placeholder = '' }: { label: string; k: string; type?: string; placeholder?: string }) => (
     <div>
       <label className="block text-xs text-[var(--text-muted)] mb-1">{label}</label>
       <input
         type={type}
-        value={(form as any)[k]}
+        value={form[k]}
         onChange={e => set(k, type === 'number' ? Number(e.target.value) : e.target.value)}
         placeholder={placeholder}
         className="control-surface"
@@ -328,20 +331,20 @@ export default function Register() {
     </div>
   )
 
-  const Select = ({ label, k, options }: any) => (
+  const Select = ({ label, k, options }: { label: string; k: string; options: (readonly [string, string])[] }) => (
     <div>
       <label className="block text-xs text-[var(--text-muted)] mb-1">{label}</label>
       <select
-        value={(form as any)[k]}
+        value={form[k]}
         onChange={e => set(k, e.target.value)}
         className="control-surface appearance-none"
       >
-        {options.map(([v, l]: any) => <option key={v} value={v}>{l}</option>)}
+        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
     </div>
   )
 
-  const renderProviderField = (field: any) => (
+  const renderProviderField = (field: ProviderField) => (
     <Input
       key={field.key}
       label={field.label}

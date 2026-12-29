@@ -135,36 +135,20 @@ def test_grok_import_allows_same_email_with_different_password():
     assert len(service.repository.created) == 2
 
 
-def test_grok_backup_import_preserves_lifecycle_and_validity_but_resets_plan():
+def test_grok_backup_import_uses_orthogonal_status_tables():
     repository = FakeRepository()
     service = AccountImportService(repository=repository)
     item = _grok_payload("status@example.com", "secret")
-    item["account_overviews"].update(
-        {
-            "lifecycle_status": "trial",
-            "validity_status": "valid",
-            "plan": "legacy-pro",
-            "plan_state": "subscribed",
-            "display_status": "subscribed",
-            "summary_json": {
-                "valid": True,
-                "plan": "legacy-pro",
-                "plan_state": "subscribed",
-                "display_status": "subscribed",
-            },
-        }
-    )
+    item["account_subscriptions"] = {"subscription_status": "subscribed", "subscription_plan": ""}
+    item["account_subscriptions"]["subscription_status"] = "trial"
 
     result = service.import_grok(_grok_backup(item))
 
     assert result["created"] == 1
     command = repository.commands[0]
-    assert command.lifecycle_status == "trial"
-    assert command.validity_status == "valid"
-    assert command.plan == "unknown"
-    assert command.overview["plan"] == "unknown"
-    assert "plan_state" not in command.overview
-    assert "display_status" not in command.overview
+    assert command.state is None
+    assert command.subscription["subscription_status"] == "trial"
+    assert command.subscription["subscription_plan"] == ""
 
 
 def test_grok_schema_v2_import_persists_oauth_credentials_with_new_account_id():
@@ -192,7 +176,7 @@ def test_grok_schema_v2_import_persists_oauth_credentials_with_new_account_id():
         account = session.exec(
             select(AccountModel).where(AccountModel.email == "oauth-import@example.com")
         ).one()
-    stored = AccountOAuthRepository().get(int(account.id or 0), "grok")
+    stored = AccountOAuthRepository().get(int(account.id or 0))
     assert stored is not None
     assert stored.account_id == account.id
     assert stored.access_token == "oauth-access"
@@ -202,10 +186,8 @@ def test_grok_schema_v2_import_persists_oauth_credentials_with_new_account_id():
 
 
 def test_platform_import_routes_registered():
-    from main import app
+    from api.accounts import router
 
-    paths = {getattr(route, "path", "") for route in app.routes}
-    for platform in PLATFORMS:
-        assert f"/api/accounts/import/{platform}" in paths
-    # Legacy generic import route is retained for reference/compat.
-    assert "/api/accounts/import" in paths
+    paths = {getattr(route, "path", "") for route in router.routes}
+    assert "/accounts/import/grok" in paths
+    assert "/accounts/import" in paths

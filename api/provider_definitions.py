@@ -16,14 +16,12 @@ class ProviderDefinitionUpsertRequest(BaseModel):
     label: str
     description: str = ""
     driver_type: str
-    enabled: bool = True
-    default_auth_mode: str = ""
     metadata: dict = Field(default_factory=dict)
 
 
 @router.get("")
-def list_provider_definitions(provider_type: str, enabled_only: bool = False):
-    return service.list_definitions(provider_type, enabled_only=enabled_only)
+def list_provider_definitions(provider_type: str):
+    return service.list_definitions(provider_type)
 
 
 @router.get("/drivers")
@@ -43,10 +41,7 @@ def create_provider_definition(body: ProviderDefinitionUpsertRequest):
 
 @router.delete("/{definition_id}")
 def delete_provider_definition(definition_id: int):
-    try:
-        result = service.delete_definition(definition_id)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
+    result = service.delete_definition(definition_id)
     if not result["ok"]:
         raise HTTPException(404, "provider definition 不存在")
     return result
