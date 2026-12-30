@@ -3,8 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from application.proxies import ProxiesService
-from domain.proxies import ProxyBulkCreateCommand, ProxyCreateCommand
+from application.proxies import ProxiesService, ProxyBulkCreateCommand, ProxyCreateCommand
 
 router = APIRouter(prefix="/proxies", tags=["proxies"])
 service = ProxiesService()

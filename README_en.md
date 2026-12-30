@@ -287,9 +287,8 @@ any-auto-register/
 │   ├── health.py                # health check
 │   └── system.py                # system settings / Solver
 ├── application/            # application services
-├── domain/                 # domain models
 ├── infrastructure/         # repositories + runtime adapters
-├── core/                   # base classes (platform / mailbox / captcha / SMS)
+├── core/                   # base classes and shared data models (schemas.py)
 ├── platforms/              # platform plugins
 ├── providers/              # provider plugins (mailbox / captcha / SMS / proxy)
 ├── services/               # background services (Solver process / task runner)

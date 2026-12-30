@@ -1095,14 +1095,7 @@ def _execute_platform_action_task(payload: dict[str, Any], logger: TaskLogger) -
     action_id = str(payload.get("action_id", ""))
     params = dict(payload.get("params") or {})
     runtime = PlatformRuntime()
-    result = runtime.execute_action(
-        type("Command", (), {
-            "platform": command_platform,
-            "account_id": account_id,
-            "action_id": action_id,
-            "params": params,
-        })()
-    )
+    result = runtime.execute_action(command_platform, account_id, action_id, params)
     if not result.ok:
         logger.record_error(result.error)
         logger.finish(TASK_STATUS_FAILED, error=result.error)

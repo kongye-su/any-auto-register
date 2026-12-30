@@ -3,7 +3,7 @@ from __future__ import annotations
 from sqlmodel import Session, select
 
 from core.db import ProxyModel, engine
-from domain.proxies import ProxyCreateCommand, ProxyRecord
+from core.schemas import ProxyRecord
 
 
 def _to_record(model: ProxyModel) -> ProxyRecord:
@@ -23,12 +23,12 @@ class ProxiesRepository:
             items = session.exec(select(ProxyModel)).all()
         return [_to_record(item) for item in items]
 
-    def create(self, command: ProxyCreateCommand) -> ProxyRecord | None:
+    def create(self, url: str) -> ProxyRecord | None:
         with Session(engine) as session:
-            existing = session.exec(select(ProxyModel).where(ProxyModel.url == command.url)).first()
+            existing = session.exec(select(ProxyModel).where(ProxyModel.url == url)).first()
             if existing:
                 return None
-            model = ProxyModel(url=command.url)
+            model = ProxyModel(url=url)
             session.add(model)
             session.commit()
             session.refresh(model)

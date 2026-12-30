@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from application.grok_oauth import GrokOAuthService
-from domain.accounts import AccountRecord
+from core.schemas import AccountRecord
 
 
 NOW = datetime(2026, 7, 13, 8, 0, tzinfo=timezone.utc)

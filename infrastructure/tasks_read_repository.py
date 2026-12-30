@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from application.tasks import get_task, list_task_events, list_tasks
 from core.datetime_utils import ensure_utc_datetime
-from domain.tasks import TaskEvent, TaskProgress, TaskSummary
+from core.schemas import TaskEvent, TaskProgress, TaskSummary
 
 
 def _to_task_summary(data: dict) -> TaskSummary:

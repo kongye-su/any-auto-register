@@ -287,9 +287,8 @@ any-auto-register/
 │   ├── health.py                # health check
 │   └── system.py                # cài đặt hệ thống / Solver
 ├── application/            # application services
-├── domain/                 # domain models
 ├── infrastructure/         # repositories + runtime adapters
-├── core/                   # base classes (platform / mailbox / captcha / SMS)
+├── core/                   # lớp cơ sở và mô hình dữ liệu dùng chung (schemas.py)
 ├── platforms/              # platform plugins
 ├── providers/              # provider plugins
 ├── services/               # dịch vụ nền (Solver / task runner)

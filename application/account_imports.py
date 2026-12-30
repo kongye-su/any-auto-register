@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 """Platform-specific account import service.
 
 Mirrors AccountExportsService: each platform has a dedicated import entrypoint.
@@ -7,10 +5,13 @@ Grok supports full 6-table backup import produced by /export/grok.
 Other platforms remain placeholders until their formats are implemented.
 """
 
+from __future__ import annotations
+
 import json
+from dataclasses import asdict
 from typing import Any
 
-from domain.accounts import AccountCreateCommand
+from application.accounts import AccountCreateCommand
 from infrastructure.accounts_repository import AccountsRepository
 
 GROK_PLATFORM = "grok"
@@ -81,7 +82,7 @@ class AccountImportService:
                 duplicate_skipped += 1
                 continue
             seen.add(identity)
-            self.repository.create(command)
+            self.repository.create(**asdict(command))
             created += 1
 
         return {

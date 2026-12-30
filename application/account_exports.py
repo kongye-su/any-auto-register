@@ -5,12 +5,13 @@ import csv
 import io
 import json
 import zipfile
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+from application.accounts import AccountExportSelection
 from core.datetime_utils import ensure_utc_datetime, serialize_datetime
-from domain.accounts import AccountExportSelection, AccountRecord
+from core.schemas import AccountRecord
 from infrastructure.account_oauth_repository import AccountOAuthRepository
 from infrastructure.accounts_repository import AccountsRepository
 
@@ -626,7 +627,7 @@ class AccountExportsService:
         selection.platform = selection.platform or CHATGPT_PLATFORM
         if selection.platform != CHATGPT_PLATFORM:
             raise ValueError("仅支持 ChatGPT 账号导出")
-        return self.repository.select_for_export(selection)
+        return self.repository.select_for_export(**asdict(selection))
 
     # ------------------------------------------------------------------
     # Kiro → Kiro-Go CLI Proxy export
@@ -635,7 +636,7 @@ class AccountExportsService:
     def export_kiro_go(self, selection: AccountExportSelection) -> ExportArtifact:
         """导出 Kiro 账号为 Kiro-Go CLI Proxy 兼容的 config.json 格式。"""
         selection.platform = "kiro"
-        items = self.repository.select_for_export(selection)
+        items = self.repository.select_for_export(**asdict(selection))
         accounts = [_make_kiro_go_account(item) for item in items]
         config = {
             "password": "changeme",
@@ -656,7 +657,7 @@ class AccountExportsService:
 
         支持多平台：Kiro → kiroAccounts, Grok → grokTokens, Cursor/Blink/ChatGPT → 对应 config。
         """
-        items = self.repository.select_for_export(selection)
+        items = self.repository.select_for_export(**asdict(selection))
         admin_config = _build_any2api_admin_config(items)
         content = json.dumps(admin_config, ensure_ascii=False, indent=2)
         return ExportArtifact(
@@ -669,7 +670,7 @@ class AccountExportsService:
         selection.platform = selection.platform or GROK_PLATFORM
         if selection.platform != GROK_PLATFORM:
             raise ValueError("Only Grok accounts can be exported as SSO")
-        items = self.repository.select_for_export(selection)
+        items = self.repository.select_for_export(**asdict(selection))
         content = "\n".join(
             sso
             for item in items
@@ -685,7 +686,7 @@ class AccountExportsService:
         selection.platform = selection.platform or GROK_PLATFORM
         if selection.platform != GROK_PLATFORM:
             raise ValueError("Only Grok accounts can be exported as CPA files")
-        items = self.repository.select_for_export(selection)
+        items = self.repository.select_for_export(**asdict(selection))
         oauth_by_account = {
             int(credential.account_id): credential
             for credential in self.oauth_repository.list_for_account_ids([item.id for item in items])
@@ -724,7 +725,7 @@ class AccountExportsService:
 
     def export_grok(self, selection: AccountExportSelection) -> ExportArtifact:
         selection.platform = GROK_PLATFORM
-        items = self.repository.select_for_export(selection)
+        items = self.repository.select_for_export(**asdict(selection))
         oauth_by_account: dict[int, list] = {}
         for credential in self.oauth_repository.list_for_account_ids([item.id for item in items]):
             oauth_by_account.setdefault(int(credential.account_id), []).append(credential)

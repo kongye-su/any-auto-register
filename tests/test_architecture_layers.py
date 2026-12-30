@@ -20,14 +20,6 @@ ALLOWED_IMPORTS = {
 }
 
 BASELINE_EXEMPTIONS = {
-    ("api/lifecycle.py", "core.lifecycle"),
-    ("api/provider_settings.py", "core.base_mailbox"),
-    ("api/provider_settings.py", "infrastructure.provider_definitions_repository"),
-    ("api/provider_settings.py", "providers.registry"),
-    ("api/sms.py", "core.base_sms"),
-    ("api/sms.py", "infrastructure.provider_settings_repository"),
-    ("api/stats.py", "core.db"),
-    ("api/system.py", "core.version"),
     ("application/account_checks.py", "services.task_runtime"),
     ("application/account_exports.py", "platforms.chatgpt.cpa_upload"),
     ("application/account_exports.py", "platforms.grok.protocol_mailbox"),
@@ -62,22 +54,6 @@ BASELINE_EXEMPTIONS = {
     ("infrastructure/tasks_read_repository.py", "application.tasks"),
     ("platforms/tavily/plugin.py", "infrastructure.provider_definitions_repository"),
     ("platforms/tavily/plugin.py", "services.solver_manager"),
-    # Remove these entries as phase 3 retires domain/.
-    ("api/accounts.py", "domain.accounts"),
-    ("api/actions.py", "domain.actions"),
-    ("api/proxies.py", "domain.proxies"),
-    ("application/account_exports.py", "domain.accounts"),
-    ("application/account_imports.py", "domain.accounts"),
-    ("application/accounts.py", "domain.accounts"),
-    ("application/actions.py", "domain.actions"),
-    ("application/grok_oauth.py", "domain.accounts"),
-    ("application/proxies.py", "domain.proxies"),
-    ("infrastructure/accounts_repository.py", "domain.accounts"),
-    ("infrastructure/platform_runtime.py", "domain.actions"),
-    ("infrastructure/platform_runtime.py", "domain.platforms"),
-    ("infrastructure/proxies_repository.py", "domain.proxies"),
-    ("infrastructure/task_logs_repository.py", "domain.task_logs"),
-    ("infrastructure/tasks_read_repository.py", "domain.tasks"),
 }
 
 

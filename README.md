@@ -287,9 +287,8 @@ any-auto-register/
 │   ├── health.py                # 健康检查
 │   └── system.py                # 系统设置 / Solver 管理
 ├── application/            # 应用服务层
-├── domain/                 # 领域模型
 ├── infrastructure/         # 仓储与运行时适配
-├── core/                   # 基础能力(平台 / 邮箱 / 验证码 / 接码 基类)
+├── core/                   # 基类与共享数据模型（schemas.py）
 ├── platforms/              # 平台插件层
 ├── providers/              # Provider 插件层
 │   ├── mailbox/

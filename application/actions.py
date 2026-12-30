@@ -1,9 +1,19 @@
 from __future__ import annotations
 
-from domain.actions import ActionExecutionCommand
+from dataclasses import dataclass, field
+from typing import Any
+
 from application.tasks import create_platform_action_task
 from services.task_runtime import task_runtime
 from infrastructure.platform_runtime import PlatformRuntime
+
+
+@dataclass(slots=True)
+class ActionExecutionCommand:
+    platform: str
+    account_id: int
+    action_id: str
+    params: dict[str, Any] = field(default_factory=dict)
 
 
 class ActionsService:
@@ -41,7 +51,7 @@ class ActionsService:
 
     def execute_action(self, command: ActionExecutionCommand) -> dict:
         if self._is_sync_action(command.platform, command.action_id):
-            result = self.runtime.execute_action(command)
+            result = self.runtime.execute_action(command.platform, command.account_id, command.action_id, command.params)
             return {"sync": True, "ok": result.ok, "data": result.data, "error": result.error}
         task = create_platform_action_task(
             {

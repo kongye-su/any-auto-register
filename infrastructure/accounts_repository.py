@@ -16,32 +16,24 @@ from core.db import (
     AccountSubscriptionModel,
     engine,
 )
-from domain.accounts import (
-    AccountCreateCommand,
-    AccountExportSelection,
-    AccountImportLine,
-    AccountQuery,
-    AccountRecord,
-    AccountStats,
-    AccountUpdateCommand,
-)
+from core.schemas import AccountRecord, AccountStats
 
 
-def _filters(query):
+def _filters(platform: str, filters: dict):
     conditions = []
-    if query.platform:
-        conditions.append(AccountModel.platform == query.platform)
-    if getattr(query, "account_type", ""):
-        conditions.append(AccountModel.account_type == query.account_type)
-    if getattr(query, "email", ""):
-        conditions.append(AccountModel.email.contains(query.email))
-    after = ensure_utc_datetime(getattr(query, "created_after", "") or None)
-    before = ensure_utc_datetime(getattr(query, "created_before", "") or None)
+    if platform:
+        conditions.append(AccountModel.platform == platform)
+    if filters.get("account_type"):
+        conditions.append(AccountModel.account_type == filters["account_type"])
+    if filters.get("email"):
+        conditions.append(AccountModel.email.contains(filters["email"]))
+    after = ensure_utc_datetime(filters.get("created_after") or None)
+    before = ensure_utc_datetime(filters.get("created_before") or None)
     if after:
         conditions.append(AccountModel.created_at >= after)
     if before:
         conditions.append(AccountModel.created_at <= before)
-    account_status = getattr(query, "account_status", "")
+    account_status = filters.get("account_status")
     if account_status == "unchecked":
         conditions.append(AccountStateModel.account_id.is_(None))
     elif account_status:
@@ -52,7 +44,7 @@ def _filters(query):
         ("credential_status", AccountCredentialModel.status),
         ("oauth_status", AccountOAuthCredentialModel.status),
     ):
-        value = getattr(query, field, "")
+        value = filters.get(field)
         if value:
             conditions.append(column == value)
     return conditions
@@ -124,11 +116,15 @@ class AccountsRepository:
                 AccountModel.platform == platform, AccountModel.email == email, AccountModel.password == password
             )).first() is not None
 
-    def list(self, query: AccountQuery) -> tuple[int, list[AccountRecord]]:
-        page, page_size = max(query.page, 1), max(query.page_size, 1)
-        statement = self._joined_statement().where(*_filters(query))
-        sort_column = AccountModel.email if query.sort_by == "email" else AccountModel.created_at
-        ordering = (sort_column.asc(), AccountModel.id.asc()) if query.sort_order == "asc" else (sort_column.desc(), AccountModel.id.desc())
+    def list(
+        self, *, platform: str = "", page: int = 1, page_size: int = 20,
+        sort_by: str = "created_at", sort_order: str = "desc", **filters,
+    ) -> tuple[int, list[AccountRecord]]:
+        page, page_size = max(page, 1), max(page_size, 1)
+        conditions = _filters(platform, filters)
+        statement = self._joined_statement().where(*conditions)
+        sort_column = AccountModel.email if sort_by == "email" else AccountModel.created_at
+        ordering = (sort_column.asc(), AccountModel.id.asc()) if sort_order == "asc" else (sort_column.desc(), AccountModel.id.desc())
         count_statement = select(func.count(func.distinct(AccountModel.id))).select_from(AccountModel)
         for model, column in (
             (AccountStateModel, AccountStateModel.account_id),
@@ -138,7 +134,7 @@ class AccountsRepository:
         ):
             count_statement = count_statement.outerjoin(model, column == AccountModel.id)
         with Session(engine) as session:
-            total = int(session.exec(count_statement.where(*_filters(query))).one() or 0)
+            total = int(session.exec(count_statement.where(*conditions)).one() or 0)
             rows = session.exec(statement.order_by(*ordering).offset((page - 1) * page_size).limit(page_size)).all()
             ids = [row[0].id for row in rows]
             resources = session.exec(select(AccountProviderResourceModel).where(AccountProviderResourceModel.account_id.in_(ids)).order_by(AccountProviderResourceModel.id)).all() if ids else []
@@ -159,12 +155,12 @@ class AccountsRepository:
                 statement = statement.where(AccountModel.id.in_(account_ids))
             return [int(value) for value in session.exec(statement).all()]
 
-    def select_for_export(self, selection: AccountExportSelection) -> list[AccountRecord]:
-        conditions = _filters(selection) if selection.select_all else []
-        if selection.platform:
-            conditions.append(AccountModel.platform == selection.platform)
-        if selection.ids and not selection.select_all:
-            conditions.append(AccountModel.id.in_(selection.ids))
+    def select_for_export(
+        self, *, platform: str = "", ids: list[int] | None = None, select_all: bool = False, **filters,
+    ) -> list[AccountRecord]:
+        conditions = _filters(platform, filters if select_all else {})
+        if ids and not select_all:
+            conditions.append(AccountModel.id.in_(ids))
         with Session(engine) as session:
             rows = session.exec(self._joined_statement().where(*conditions).order_by(AccountModel.created_at.desc(), AccountModel.id.desc())).all()
             ids = [row[0].id for row in rows]
@@ -175,9 +171,13 @@ class AccountsRepository:
             return [self._record(session, row, grouped.get(row[0].id, [])) for row in rows]
 
     @staticmethod
-    def _write_children(session: Session, model: AccountModel, command) -> None:
-        if command.state is not None:
-            data = command.state
+    def _write_children(
+        session: Session, model: AccountModel, *, state: dict | None = None,
+        subscription: dict | None = None, credentials: dict | None = None,
+        oauth: dict | None = None, provider_resources: list[dict] | None = None,
+    ) -> None:
+        if state is not None:
+            data = state
             state = session.get(AccountStateModel, model.id) or AccountStateModel(account_id=model.id, account_status="valid")
             state.account_status = data.get("account_status", state.account_status)
             actual_email = data.get("actual_email", state.actual_email)
@@ -185,8 +185,8 @@ class AccountsRepository:
             state.checked_at = ensure_utc_datetime(data.get("checked_at")) or state.checked_at
             state.check_error = str(data.get("check_error") or "")
             session.add(state)
-        if command.subscription is not None:
-            data = command.subscription
+        if subscription is not None:
+            data = subscription
             status = data.get("subscription_status", "free")
             if status not in {"free", "trial", "subscribed", "expired"}:
                 raise ValueError("invalid subscription_status")
@@ -197,8 +197,8 @@ class AccountsRepository:
             allowed = {"chatgpt_usage", "remaining_credits", "usage_total", "plan_credits", "days_until_reset", "next_reset_at", "usage_models", "usage_breakdowns", "quota_note"}
             subscription.set_usage({key: value for key, value in dict(data.get("usage") or {}).items() if key in allowed})
             session.add(subscription)
-        if command.credentials is not None:
-            data = command.credentials
+        if credentials is not None:
+            data = credentials
             credential_values = dict(data.get("data") or {key: value for key, value in data.items() if key not in {"status", "checked_at", "check_error"}})
             if credential_values or data.get("status") is not None:
                 credentials = session.get(AccountCredentialModel, model.id) or AccountCredentialModel(account_id=model.id)
@@ -208,8 +208,8 @@ class AccountsRepository:
                 credentials.check_error = str(data.get("check_error") or "")
                 model.account_type = "with_credentials"
                 session.add(credentials)
-        if command.oauth is not None:
-            data = command.oauth
+        if oauth is not None:
+            data = oauth
             if data.get("access_token") or data.get("refresh_token") or data.get("extra") or data.get("status") is not None:
                 oauth = session.get(AccountOAuthCredentialModel, model.id) or AccountOAuthCredentialModel(account_id=model.id)
                 oauth.access_token = str(data.get("access_token") or "")
@@ -222,10 +222,10 @@ class AccountsRepository:
                 oauth.check_error = str(data.get("check_error") or "")
                 model.account_type = "with_credentials"
                 session.add(oauth)
-        if command.provider_resources is not None:
+        if provider_resources is not None:
             for old in session.exec(select(AccountProviderResourceModel).where(AccountProviderResourceModel.account_id == model.id)).all():
                 session.delete(old)
-            for data in command.provider_resources:
+            for data in provider_resources:
                 resource = AccountProviderResourceModel(
                     account_id=model.id, provider_type=data["provider_type"], provider_key=data["provider_key"],
                     resource_id=str(data.get("resource_id") or ""), resource_value=str(data.get("resource_value") or ""),
@@ -233,30 +233,36 @@ class AccountsRepository:
                 resource.set_credentials(dict(data.get("credentials") or {}))
                 session.add(resource)
 
-    def create(self, command: AccountCreateCommand) -> AccountRecord:
+    def create(
+        self, *, platform: str, email: str, password: str, account_type: str = "account_only",
+        extra: dict | None = None, **children,
+    ) -> AccountRecord:
         with Session(engine) as session:
-            model = AccountModel(platform=command.platform, email=command.email, password=command.password, account_type=command.account_type)
-            model.set_extra(dict(command.extra or {}))
+            model = AccountModel(platform=platform, email=email, password=password, account_type=account_type)
+            model.set_extra(dict(extra or {}))
             session.add(model)
             session.flush()
-            self._write_children(session, model, command)
+            self._write_children(session, model, **children)
             session.commit()
             row = session.exec(self._joined_statement().where(AccountModel.id == model.id)).first()
             return self._record(session, row)
 
-    def update(self, account_id: int, command: AccountUpdateCommand) -> AccountRecord | None:
+    def update(
+        self, account_id: int, *, password: str | None = None, account_type: str | None = None,
+        extra: dict | None = None, **children,
+    ) -> AccountRecord | None:
         with Session(engine) as session:
             model = session.get(AccountModel, account_id)
             if model is None:
                 return None
-            if command.password is not None:
-                model.password = command.password
-            if command.account_type is not None:
-                model.account_type = command.account_type
-            if command.extra is not None:
-                model.set_extra(command.extra)
+            if password is not None:
+                model.password = password
+            if account_type is not None:
+                model.account_type = account_type
+            if extra is not None:
+                model.set_extra(extra)
             session.add(model)
-            self._write_children(session, model, command)
+            self._write_children(session, model, **children)
             session.commit()
             row = session.exec(self._joined_statement().where(AccountModel.id == model.id)).first()
             return self._record(session, row)
@@ -272,13 +278,13 @@ class AccountsRepository:
             session.commit()
             return len(models)
 
-    def import_lines(self, platform: str, lines: list[AccountImportLine]) -> int:
+    def import_lines(self, platform: str, lines: list[tuple[str, str]]) -> int:
         count = 0
         with Session(engine) as session:
-            for line in lines:
-                exists = session.exec(select(AccountModel.id).where(AccountModel.platform == platform, AccountModel.email == line.email, AccountModel.password == line.password)).first()
-                if line.email and not exists:
-                    session.add(AccountModel(platform=platform, email=line.email, password=line.password))
+            for email, password in lines:
+                exists = session.exec(select(AccountModel.id).where(AccountModel.platform == platform, AccountModel.email == email, AccountModel.password == password)).first()
+                if email and not exists:
+                    session.add(AccountModel(platform=platform, email=email, password=password))
                     count += 1
             session.commit()
         return count
@@ -295,9 +301,8 @@ class AccountsRepository:
             by_oauth = dict(session.exec(select(AccountOAuthCredentialModel.status, func.count()).where(AccountOAuthCredentialModel.status.is_not(None)).group_by(AccountOAuthCredentialModel.status)).all())
             return AccountStats(total, by_platform, by_type, by_status, by_subscription, by_plan, by_credential, by_oauth)
 
-    def export_csv(self, query: AccountQuery) -> str:
-        query.page, query.page_size = 1, 100000
-        _, items = self.list(query)
+    def export_csv(self, **query) -> str:
+        _, items = self.list(**{**query, "page": 1, "page_size": 100000})
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow(["platform", "email", "password", "account_type", "created_at"])

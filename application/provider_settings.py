@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from infrastructure.provider_settings_repository import ProviderSettingsRepository
+from infrastructure.provider_test_runtime import probe_provider
 
 
 class ProviderSettingsService:
@@ -27,6 +28,9 @@ class ProviderSettingsService:
 
     def delete_setting(self, definition_id: int) -> dict:
         return {"ok": self.repository.delete(definition_id)}
+
+    def test_provider(self, provider_type: str, provider_key: str, config: dict, auth: dict) -> dict:
+        return probe_provider(provider_type, provider_key, config, auth, self.repository)
 
     def get_captcha_policy(self) -> dict:
         browser_default = self.repository.get_default_provider_key("captcha")

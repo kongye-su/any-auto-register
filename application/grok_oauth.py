@@ -7,7 +7,7 @@ from sqlmodel import Session, select
 
 from core.datetime_utils import ensure_utc_datetime
 from core.db import AccountModel, engine
-from domain.accounts import AccountRecord
+from core.schemas import AccountRecord
 from infrastructure.account_oauth_repository import AccountOAuthRepository
 from platforms.grok.protocol_mailbox import GrokProtocolOauthWorker
 

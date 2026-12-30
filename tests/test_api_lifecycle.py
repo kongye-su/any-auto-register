@@ -10,6 +10,7 @@ def test_lifecycle_status(client):
     assert "check_interval_hours" in data
     assert "refresh_interval_hours" in data
     assert "warning_hours" in data
+    assert data["running"] is True
 
 
 def test_trigger_validity_check_empty(client):

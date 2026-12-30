@@ -9,13 +9,13 @@ from core.base_platform import RegisterConfig
 from core.db import AccountModel, AccountCredentialModel, AccountOAuthCredentialModel, AccountSubscriptionModel, engine
 from core.platform_accounts import build_platform_account
 from core.registry import get, list_platforms, load_all
-from domain.actions import (
-    ActionExecutionCommand,
+from core.schemas import (
     ActionExecutionResult,
     ActionParameter,
     PlatformAction,
+    PlatformCapabilities,
+    PlatformDescriptor,
 )
-from domain.platforms import PlatformCapabilities, PlatformDescriptor
 
 
 PERSISTED_ACTION_DATA_KEYS = {
@@ -254,18 +254,18 @@ class PlatformRuntime:
         instance = platform_cls(config=RegisterConfig())
         return instance.get_desktop_state() or {"available": False}
 
-    def execute_action(self, command: ActionExecutionCommand) -> ActionExecutionResult:
+    def execute_action(self, platform: str, account_id: int, action_id: str, params: dict[str, Any]) -> ActionExecutionResult:
         load_all()
         with Session(engine) as session:
-            model = session.get(AccountModel, command.account_id)
-            if not model or model.platform != command.platform:
+            model = session.get(AccountModel, account_id)
+            if not model or model.platform != platform:
                 return ActionExecutionResult(ok=False, error="账号不存在")
 
-            platform_cls = get(command.platform)
+            platform_cls = get(platform)
             instance = platform_cls(config=RegisterConfig())
             account = build_platform_account(session, model)
             try:
-                result: dict[str, Any] = instance.execute_action(command.action_id, account, command.params)
+                result: dict[str, Any] = instance.execute_action(action_id, account, params)
             except NotImplementedError as exc:
                 return ActionExecutionResult(ok=False, data={"error_type": "not_supported"}, error=str(exc))
             except Exception as exc:
@@ -281,8 +281,8 @@ class PlatformRuntime:
                     if key in PERSISTED_ACTION_DATA_KEYS and value not in (None, "")
                 }
                 summary_updates: dict[str, Any] = {}
-                if command.action_id in STATEFUL_ACTION_IDS:
-                    account_summary = _build_account_overview(command.platform, data)
+                if action_id in STATEFUL_ACTION_IDS:
+                    account_summary = _build_account_overview(platform, data)
                     if account_summary:
                         summary_updates.update(account_summary)
                         needs_save = True

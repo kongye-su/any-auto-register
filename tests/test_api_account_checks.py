@@ -11,7 +11,6 @@ from application import account_checks as account_checks_app
 from application import tasks
 from application.account_checks import AccountChecksService
 from core.db import AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, engine
-from domain.accounts import AccountCreateCommand
 from infrastructure.accounts_repository import AccountsRepository
 from sqlmodel import Session
 
@@ -24,11 +23,9 @@ def _client() -> TestClient:
 
 def _create_account(platform: str, email: str) -> int:
     account = AccountsRepository().create(
-        AccountCreateCommand(
-            platform=platform,
-            email=email,
-            password="secret",
-        )
+        platform=platform,
+        email=email,
+        password="secret",
     )
     return account.id
 
@@ -292,15 +289,13 @@ def test_real_grok_web_check_persists_normalized_state_without_changing_oauth(
     old_checked_at = datetime(2020, 1, 1, tzinfo=timezone.utc)
 
     account = AccountsRepository().create(
-        AccountCreateCommand(
-            platform="grok",
-            email=f"grok-{web_status}@example.com",
-            password="secret",
-            credentials={"data": {"sso": "sso-token", "sso_rw": "rw-token"}},
-            oauth={"access_token": "access-token", "refresh_token": "refresh-token"},
-            state={"account_status": "valid"},
-            subscription={"subscription_status": "subscribed", "subscription_plan": "heavy"},
-        )
+        platform="grok",
+        email=f"grok-{web_status}@example.com",
+        password="secret",
+        credentials={"data": {"sso": "sso-token", "sso_rw": "rw-token"}},
+        oauth={"access_token": "access-token", "refresh_token": "refresh-token"},
+        state={"account_status": "valid"},
+        subscription={"subscription_status": "subscribed", "subscription_plan": "heavy"},
     )
     with Session(engine) as session:
         state = session.get(AccountStateModel, account.id)

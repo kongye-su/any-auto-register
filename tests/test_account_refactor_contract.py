@@ -7,7 +7,6 @@ from core.db import (
     AccountProviderResourceModel, AccountStateModel, AccountSubscriptionModel, engine, save_account,
 )
 from core.base_platform import Account
-from domain.accounts import AccountCreateCommand, AccountUpdateCommand
 from infrastructure.accounts_repository import AccountsRepository
 
 
@@ -45,14 +44,14 @@ def test_save_account_writes_children_only_when_present_and_drops_cashier_url():
 
 def test_account_and_credential_status_updates_are_orthogonal():
     repository = AccountsRepository()
-    account = repository.create(AccountCreateCommand(
+    account = repository.create(
         platform="fixture", email="orthogonal@example.test", password="pw",
         state={"account_status": "valid"},
         subscription={"subscription_status": "subscribed"},
         credentials={"data": {"api_key": "key"}, "status": "invalid", "check_error": "rejected"},
         oauth={"access_token": "token", "status": "expired", "check_error": "expired"},
-    ))
-    repository.update(account.id, AccountUpdateCommand(state={"account_status": "valid"}))
+    )
+    repository.update(account.id, state={"account_status": "valid"})
     with Session(engine) as session:
         assert session.get(AccountStateModel, account.id).account_status == "valid"
         assert session.get(AccountCredentialModel, account.id).status == "invalid"

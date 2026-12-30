@@ -446,6 +446,14 @@ class LifecycleManager:
         self._last_refresh = 0.0
         self._last_cpa_sync = 0.0
 
+    def get_status(self) -> dict:
+        return {
+            "running": self._running,
+            "check_interval_hours": self.check_interval / 3600,
+            "refresh_interval_hours": self.refresh_interval / 3600,
+            "warning_hours": self.warning_hours,
+        }
+
     def start(self):
         if self._running:
             return

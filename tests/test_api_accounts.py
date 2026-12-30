@@ -10,8 +10,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from application.account_exports import AccountExportsService
+from application.accounts import AccountExportSelection
 from core.db import AccountModel, engine
-from domain.accounts import AccountCreateCommand, AccountExportSelection, AccountQuery
 from infrastructure.account_oauth_repository import AccountOAuthRepository
 from infrastructure.accounts_repository import AccountsRepository
 from sqlmodel import Session
@@ -258,7 +258,7 @@ def test_accounts_repository_loads_only_requested_page_models(client, monkeypatc
 
     monkeypatch.setattr(AccountsRepository, "_load_records", staticmethod(capture_loaded_models))
 
-    total, items = AccountsRepository().list(AccountQuery(platform="grok", page=1, page_size=100))
+    total, items = AccountsRepository().list(platform="grok", page=1, page_size=100)
 
     assert total == 105
     assert len(items) == 100
@@ -383,24 +383,24 @@ def test_account_filters_use_strict_and_semantics(client):
 
 def test_export_filters_apply_only_to_select_all():
     repository = AccountsRepository()
-    first = repository.create(AccountCreateCommand(platform="grok", email="selected@grok.test", password="x"))
-    second = repository.create(AccountCreateCommand(platform="grok", email="filtered@grok.test", password="x"))
+    first = repository.create(platform="grok", email="selected@grok.test", password="x")
+    second = repository.create(platform="grok", email="filtered@grok.test", password="x")
     _set_account_statuses(first.id, lifecycle="registered", validity="valid")
     _set_account_statuses(second.id, lifecycle="invalid", validity="invalid")
 
-    selected = repository.select_for_export(AccountExportSelection(
+    selected = repository.select_for_export(
         platform="grok",
         ids=[first.id],
         select_all=False,
         account_status="invalid", email="does-not-match",
-    ))
+    )
     assert [item.id for item in selected] == [first.id]
 
-    filtered = repository.select_for_export(AccountExportSelection(
+    filtered = repository.select_for_export(
         platform="grok",
         select_all=True,
         account_status="invalid", email="filtered",
-    ))
+    )
     assert [item.id for item in filtered] == [second.id]
 
 
@@ -543,12 +543,10 @@ def test_export_grok_includes_registration_fields(client):
 def test_export_grok_cpa_returns_zip_with_compact_file_per_valid_account():
     repository = AccountsRepository()
     account = repository.create(
-        AccountCreateCommand(
-            platform="grok",
-            email="cpa export@grok.test",
-            password="secret",
-            credentials={"sso": "sso-token", "sso_rw": "rw-token"},
-        )
+        platform="grok",
+        email="cpa export@grok.test",
+        password="secret",
+        credentials={"sso": "sso-token", "sso_rw": "rw-token"},
     )
     access_token = _make_jwt({"sub": "grok-sub", "exp": 1777166030})
     AccountOAuthRepository().save(
@@ -602,12 +600,10 @@ def test_export_grok_cpa_returns_zip_with_compact_file_per_valid_account():
 def test_export_grok_cpa_rejects_selection_without_valid_oauth_tokens():
     repository = AccountsRepository()
     account = repository.create(
-        AccountCreateCommand(
-            platform="grok",
-            email="missing-oauth@grok.test",
-            password="secret",
-            credentials={"sso": "sso-token"},
-        )
+        platform="grok",
+        email="missing-oauth@grok.test",
+        password="secret",
+        credentials={"sso": "sso-token"},
     )
 
     with pytest.raises(ValueError, match="没有可导出的 Grok CPA 账号"):
@@ -619,20 +615,16 @@ def test_export_grok_cpa_rejects_selection_without_valid_oauth_tokens():
 def test_export_grok_cpa_skips_accounts_without_complete_oauth_tokens():
     repository = AccountsRepository()
     valid = repository.create(
-        AccountCreateCommand(
-            platform="grok",
-            email="valid-cpa@grok.test",
-            password="secret",
-            credentials={"sso": "valid-sso"},
-        )
+        platform="grok",
+        email="valid-cpa@grok.test",
+        password="secret",
+        credentials={"sso": "valid-sso"},
     )
     invalid = repository.create(
-        AccountCreateCommand(
-            platform="grok",
-            email="invalid-cpa@grok.test",
-            password="secret",
-            credentials={"sso": "invalid-sso"},
-        )
+        platform="grok",
+        email="invalid-cpa@grok.test",
+        password="secret",
+        credentials={"sso": "invalid-sso"},
     )
     AccountOAuthRepository().save(
         account_id=valid.id,
@@ -703,17 +695,15 @@ def test_export_cpa_uses_standard_payload_schema():
     })
     repository = AccountsRepository()
     repository.create(
-        AccountCreateCommand(
-            platform="chatgpt",
-            email="cpa@test.com",
-            password="TestPass123!",
-            extra={"user_id": "acct-standard"},
-            credentials={
-                "access_token": access_token,
-                "refresh_token": "rt_standard",
-                "id_token": id_token,
-            },
-        )
+        platform="chatgpt",
+        email="cpa@test.com",
+        password="TestPass123!",
+        extra={"user_id": "acct-standard"},
+        credentials={
+            "access_token": access_token,
+            "refresh_token": "rt_standard",
+            "id_token": id_token,
+        },
     )
     service = AccountExportsService(repository)
 
@@ -742,16 +732,14 @@ def test_export_cpa_uses_standard_payload_schema():
 def test_export_cpa_falls_back_to_stored_user_id_for_account_id():
     repository = AccountsRepository()
     repository.create(
-        AccountCreateCommand(
-            platform="chatgpt",
-            email="fallback@test.com",
-            password="TestPass123!",
-            extra={"user_id": "acct-from-user-id"},
-            credentials={
-                "access_token": _make_jwt({"exp": 1777166030}),
-                "refresh_token": "rt_fallback",
-            },
-        )
+        platform="chatgpt",
+        email="fallback@test.com",
+        password="TestPass123!",
+        extra={"user_id": "acct-from-user-id"},
+        credentials={
+            "access_token": _make_jwt({"exp": 1777166030}),
+            "refresh_token": "rt_fallback",
+        },
     )
     service = AccountExportsService(repository)
 

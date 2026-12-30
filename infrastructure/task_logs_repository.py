@@ -5,7 +5,7 @@ import json
 from sqlmodel import Session, select, func
 
 from core.db import TaskLog, engine
-from domain.task_logs import TaskLogRecord
+from core.schemas import TaskLogRecord
 
 
 def _to_record(model: TaskLog) -> TaskLogRecord:

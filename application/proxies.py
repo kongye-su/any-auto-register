@@ -1,10 +1,21 @@
 from __future__ import annotations
 
 import threading
+from dataclasses import dataclass
 
 from core.proxy_pool import proxy_pool
-from domain.proxies import ProxyBulkCreateCommand, ProxyCreateCommand, ProxyRecord
+from core.schemas import ProxyRecord
 from infrastructure.proxies_repository import ProxiesRepository
+
+
+@dataclass(slots=True)
+class ProxyCreateCommand:
+    url: str
+
+
+@dataclass(slots=True)
+class ProxyBulkCreateCommand:
+    proxies: list[str]
 
 
 class ProxiesService:
@@ -15,7 +26,7 @@ class ProxiesService:
         return [self._serialize(item) for item in self.repository.list()]
 
     def create_proxy(self, command: ProxyCreateCommand) -> dict | None:
-        item = self.repository.create(command)
+        item = self.repository.create(command.url)
         return self._serialize(item) if item else None
 
     def bulk_create_proxies(self, command: ProxyBulkCreateCommand) -> dict:

@@ -29,17 +29,16 @@ class FakeRepository:
     def __init__(self, existing: set[tuple[str, str, str]] | None = None):
         self.existing = set(existing or set())
         self.created: list[tuple[str, str, str]] = []
-        self.commands = []
+        self.create_kwargs = []
 
     def has_account_identity(self, platform: str, email: str, password: str) -> bool:
         return (platform, email, password) in self.existing
 
-    def create(self, command):
-        identity = (command.platform, command.email, command.password)
-        self.commands.append(command)
+    def create(self, **fields):
+        identity = (fields["platform"], fields["email"], fields["password"])
+        self.create_kwargs.append(fields)
         self.created.append(identity)
         self.existing.add(identity)
-        return command
 
 
 def _grok_payload(email: str, password: str, *, user_id: str = "") -> dict:
@@ -145,10 +144,10 @@ def test_grok_backup_import_uses_orthogonal_status_tables():
     result = service.import_grok(_grok_backup(item))
 
     assert result["created"] == 1
-    command = repository.commands[0]
-    assert command.state is None
-    assert command.subscription["subscription_status"] == "trial"
-    assert command.subscription["subscription_plan"] == ""
+    fields = repository.create_kwargs[0]
+    assert fields["state"] is None
+    assert fields["subscription"]["subscription_status"] == "trial"
+    assert fields["subscription"]["subscription_plan"] == ""
 
 
 def test_grok_schema_v2_import_persists_oauth_credentials_with_new_account_id():
