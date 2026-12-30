@@ -3,6 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from core.base_platform import Account, RegisterConfig
+from infrastructure.platform_runtime import PlatformRuntime
 from infrastructure.provider_settings_repository import ProviderSettingsRepository
 from providers.captcha.local_solver import LocalSolverCaptcha
 from platforms.windsurf.plugin import WindsurfPlatform
@@ -199,7 +200,7 @@ def test_protocol_captcha_candidates_include_local_solver_default(monkeypatch):
         lambda self, solver_name: solver_name in {"local_solver", "yescaptcha", "2captcha"},
     )
 
-    platform = WindsurfPlatform(RegisterConfig(executor_type="protocol"))
+    platform = WindsurfPlatform(PlatformRuntime.registration_config(executor_type="protocol"))
 
     assert platform._get_captcha_solver_candidates() == ["local_solver", "yescaptcha", "2captcha"]
 

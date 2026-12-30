@@ -110,6 +110,14 @@ class SmsActivateProvider(BaseSmsProvider):
 
     BASE_URL = "https://api.sms-activate.guru/stubs/handler_api.php"
 
+    @classmethod
+    def from_config(cls, config: dict) -> "SmsActivateProvider":
+        return cls(
+            api_key=str(config.get("sms_activate_api_key") or "").strip(),
+            default_country=config.get("sms_activate_country", config.get("sms_activate_default_country", "")),
+            proxy=config.get("sms_proxy") or config.get("proxy") or None,
+        )
+
     def __init__(self, api_key: str, *, default_country: str = "", proxy: str = None):
         self.api_key = api_key
         self.default_country = default_country or "ru"
@@ -329,7 +337,21 @@ class HeroSmsProvider(BaseSmsProvider):
     """HeroSMS provider with resend, SMS event dedupe, and short-lived phone reuse."""
 
     BASE_URL = "https://hero-sms.com/stubs/handler_api.php"
+    config_prefix = "herosms"
     auto_report_success_on_code = False
+
+    @classmethod
+    def from_config(cls, config: dict) -> "HeroSmsProvider":
+        prefix = cls.config_prefix
+        return cls(
+            api_key=str(config.get(f"{prefix}_api_key") or "").strip(),
+            default_service=str(config.get("sms_service") or config.get(f"{prefix}_service") or config.get(f"{prefix}_default_service") or HERO_SMS_DEFAULT_SERVICE),
+            default_country=str(config.get("sms_country") or config.get(f"{prefix}_country") or config.get(f"{prefix}_default_country") or HERO_SMS_DEFAULT_COUNTRY),
+            max_price=_safe_float(config.get(f"{prefix}_max_price"), -1),
+            proxy=str(config.get("sms_proxy") or config.get("proxy") or "") or None,
+            reuse_phone_to_max=_safe_bool(config.get("register_reuse_phone_to_max"), True),
+            phone_success_max=max(0, _safe_int(config.get("register_phone_extra_max") or config.get("register_phone_success_max"), 3)),
+        )
 
     def __init__(
         self,
@@ -1029,6 +1051,7 @@ class SmsBowerProvider(HeroSmsProvider):
     """SMSBower provider — API 兼容 HeroSMS，仅 base URL 不同。"""
 
     BASE_URL = "https://smsbower.page/stubs/handler_api.php"
+    config_prefix = "smsbower"
 
     def _request(self, params: dict, *, needs_key: bool = True, timeout: int = 30) -> requests.Response:
         # SMSBower 所有接口都需要 api_key（包括 getServicesList、getCountries）
@@ -1040,71 +1063,15 @@ class SmsBowerProvider(HeroSmsProvider):
         return resp
 
 
-def is_herosms_phone_cache_alive(config: dict | None = None) -> tuple[bool, dict]:
-    """Return whether the current HeroSMS cache is reusable for scheduling."""
-    config = dict(config or {})
-    api_key = str(config.get("herosms_api_key") or "").strip()
-    if not api_key:
-        return False, {"alive": False}
-    provider = HeroSmsProvider(
-        api_key,
-        default_service=str(config.get("sms_service") or HERO_SMS_DEFAULT_SERVICE),
-        default_country=str(config.get("sms_country") or config.get("herosms_country") or HERO_SMS_DEFAULT_COUNTRY),
-        phone_success_max=max(0, _safe_int(config.get("register_phone_success_max"), 3)),
-    )
-    info = provider.get_reuse_info()
-    return bool(info.get("alive")), info
-
-
-# ---------------------------------------------------------------------------
-# Factory and browser callback adapter
-# ---------------------------------------------------------------------------
-
-def create_sms_provider(provider_key: str, config: dict) -> BaseSmsProvider:
-    """Create an SMS provider instance from config."""
-    if provider_key in ("sms_activate", "sms_activate_api"):
-        api_key = config.get("sms_activate_api_key", "")
-        if not api_key:
-            raise RuntimeError("SMS-Activate 未配置 API Key")
-        return SmsActivateProvider(
-            api_key=api_key,
-            default_country=config.get("sms_activate_country", config.get("sms_activate_default_country", "")),
-            proxy=config.get("sms_proxy") or config.get("proxy") or None,
-        )
-    if provider_key in ("herosms", "herosms_api"):
-        api_key = str(config.get("herosms_api_key", "") or "").strip()
-        if not api_key:
-            raise RuntimeError("HeroSMS 未配置 API Key")
-        return HeroSmsProvider(
-            api_key=api_key,
-            default_service=str(config.get("sms_service") or config.get("herosms_service") or config.get("herosms_default_service") or HERO_SMS_DEFAULT_SERVICE),
-            default_country=str(config.get("sms_country") or config.get("herosms_country") or config.get("herosms_default_country") or HERO_SMS_DEFAULT_COUNTRY),
-            max_price=_safe_float(config.get("herosms_max_price"), -1),
-            proxy=str(config.get("sms_proxy") or config.get("proxy") or "") or None,
-            reuse_phone_to_max=_safe_bool(config.get("register_reuse_phone_to_max"), True),
-            phone_success_max=max(0, _safe_int(config.get("register_phone_extra_max") or config.get("register_phone_success_max"), 3)),
-        )
-    if provider_key in ("smsbower", "smsbower_api"):
-        api_key = str(config.get("smsbower_api_key", "") or "").strip()
-        if not api_key:
-            raise RuntimeError("SMSBower 未配置 API Key")
-        return SmsBowerProvider(
-            api_key=api_key,
-            default_service=str(config.get("sms_service") or config.get("smsbower_service") or config.get("smsbower_default_service") or HERO_SMS_DEFAULT_SERVICE),
-            default_country=str(config.get("sms_country") or config.get("smsbower_country") or config.get("smsbower_default_country") or HERO_SMS_DEFAULT_COUNTRY),
-            max_price=_safe_float(config.get("smsbower_max_price"), -1),
-            proxy=str(config.get("sms_proxy") or config.get("proxy") or "") or None,
-            reuse_phone_to_max=_safe_bool(config.get("register_reuse_phone_to_max"), True),
-            phone_success_max=max(0, _safe_int(config.get("register_phone_extra_max") or config.get("register_phone_success_max"), 3)),
-        )
-    raise RuntimeError(f"未知的接码服务: {provider_key}")
-
-
 class PhoneCallbackController:
     """Callable phone callback with optional lifecycle hooks for advanced providers."""
 
-    def __init__(self, provider_key: str, config: dict, *, service: str, country: str = "", log_fn=None):
+    def __init__(
+        self, provider_key: str, config: dict, *, provider_factory: Callable[[], BaseSmsProvider],
+        service: str, country: str = "", log_fn=None,
+    ):
         self.provider_key = provider_key
+        self.provider_factory = provider_factory
         self.config = dict(config or {})
         self.service = service
         self.country = country
@@ -1118,13 +1085,13 @@ class PhoneCallbackController:
 
     def _provider(self) -> BaseSmsProvider:
         if self.provider is None:
-            self.provider = create_sms_provider(self.provider_key, self.config)
+            self.provider = self.provider_factory()
         return self.provider
 
     def __call__(self) -> str:
         provider = self._provider()
         if self.phase == "need_number":
-            if self.provider_key == "herosms" and not self._verify_lock_acquired:
+            if self.provider_key == "herosms_api" and not self._verify_lock_acquired:
                 _HERO_SMS_VERIFY_LOCK.acquire()
                 self._verify_lock_acquired = True
 
@@ -1244,22 +1211,3 @@ class PhoneCallbackController:
         if self._verify_lock_acquired:
             _HERO_SMS_VERIFY_LOCK.release()
             self._verify_lock_acquired = False
-
-
-def create_phone_callbacks(
-    provider_key: str,
-    config: dict,
-    *,
-    service: str,
-    country: str = "",
-    log_fn=None,
-) -> tuple:
-    """Create (phone_callback, cleanup) tuple for browser registration."""
-    controller = PhoneCallbackController(
-        provider_key,
-        config,
-        service=service,
-        country=country,
-        log_fn=log_fn,
-    )
-    return controller, controller.cleanup

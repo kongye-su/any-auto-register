@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from core.base_mailbox import create_mailbox
+from infrastructure.provider_factory import create_mailbox
 from core.outlook_email_mailbox import OutlookEmailMailbox
 from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
 

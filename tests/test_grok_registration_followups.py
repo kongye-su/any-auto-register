@@ -127,7 +127,6 @@ def test_collector_records_only_saved_grok_protocol_accounts_and_proxy_usage():
 def test_register_task_enqueues_one_oauth_followup_for_saved_protocol_account(monkeypatch):
     import application.registration_followups as followups
     from application.task_handlers import register
-    import core.base_mailbox as base_mailbox
 
     account = SimpleNamespace(
         platform="grok",
@@ -139,19 +138,40 @@ def test_register_task_enqueues_one_oauth_followup_for_saved_protocol_account(mo
             "sso_rw": "write-cookie",
         },
     )
-    platform = SimpleNamespace(register=lambda **_kwargs: account)
+    platform = SimpleNamespace(register=lambda **_kwargs: account, set_logger=lambda _log: None)
     followup_calls = []
+    registration_events = []
 
-    monkeypatch.setattr(register, "_resolve_sms_provider_for_task", lambda _extra: ("", {}))
+    monkeypatch.setattr(register, "resolve_sms_provider", lambda _extra: (None, {}))
     monkeypatch.setattr(register, "get", lambda _platform: object())
-    monkeypatch.setattr(base_mailbox, "create_mailbox", lambda **_kwargs: object())
-    monkeypatch.setattr(register, "_build_platform_instance", lambda *_args, **_kwargs: platform)
-    monkeypatch.setattr(register.AccountsRepository, "save_registered_account", lambda _self, _account: 7)
+    shared_mailbox = object()
+    monkeypatch.setattr(register, "default_mailbox_key", lambda: "default-mailbox")
+
+    def create_mailbox(*, provider, extra, proxy):
+        assert provider == "default-mailbox"
+        return shared_mailbox
+
+    def create_platform(_self, platform_name, config, *, mailbox):
+        assert platform_name == "grok"
+        assert config.extra["mail_provider"] == "default-mailbox"
+        assert mailbox is shared_mailbox
+        return platform
+
+    def save_registered_account(_self, saved_account):
+        registration_events.append(("saved", saved_account))
+        return 7
+
+    monkeypatch.setattr(register, "create_mailbox", create_mailbox)
+    monkeypatch.setattr(register.PlatformRuntime, "create_registration_platform", create_platform)
+    monkeypatch.setattr(register.AccountsRepository, "save_registered_account", save_registered_account)
     monkeypatch.setattr(register.proxy_pool, "get_next", lambda: None)
     monkeypatch.setattr(register, "_mark_outlook_mailbox_event", lambda *_args: None)
     monkeypatch.setattr(register, "_auto_followup_windsurf_payment", lambda **_kwargs: None)
     monkeypatch.setattr(register.TaskLogsRepository, "append", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(register, "_auto_upload_cpa", lambda *_args: None)
+    monkeypatch.setattr(
+        register.PlatformRuntime, "on_registered",
+        lambda _self, registered_account, _log: registration_events.append(("hook", registered_account)),
+    )
     monkeypatch.setattr(register, "_auto_push_any2api", lambda *_args: None)
     monkeypatch.setattr(
         followups,
@@ -191,9 +211,10 @@ def test_register_task_enqueues_one_oauth_followup_for_saved_protocol_account(mo
             "executor_type": "protocol",
             "count": 1,
             "concurrency": 1,
-            "extra": {"identity_provider": "mailbox", "mail_provider": "fake"},
+            "extra": {"identity_provider": "mailbox"},
         },
         FakeLogger(),
     )
 
+    assert registration_events == [("saved", account), ("hook", account)]
     assert followup_calls == [([7], {"concurrency": 1, "use_proxy": False})]

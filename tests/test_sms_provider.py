@@ -6,12 +6,12 @@ from core.base_sms import (
     HeroSmsProvider,
     SmsActivation,
     SmsActivateProvider,
-    create_sms_provider,
-    create_phone_callbacks,
+    PhoneCallbackController,
     SMS_ACTIVATE_SERVICES,
     SMS_ACTIVATE_COUNTRIES,
 )
 import core.base_sms as sms_module
+from infrastructure.provider_factory import create_sms_driver
 
 
 class TestSmsActivateServiceMapping:
@@ -39,26 +39,22 @@ class TestSmsActivateCountryMapping:
         assert "default" in SMS_ACTIVATE_COUNTRIES
 
 
-class TestCreateSmsProvider:
+class TestCreateSmsDriver:
     def test_sms_activate(self):
-        provider = create_sms_provider("sms_activate", {"sms_activate_api_key": "test123"})
+        provider = create_sms_driver("sms_activate_api", {"sms_activate_api_key": "test123"})
         assert isinstance(provider, SmsActivateProvider)
         assert provider.api_key == "test123"
 
-    def test_sms_activate_missing_key(self):
-        with pytest.raises(RuntimeError, match="未配置"):
-            create_sms_provider("sms_activate", {})
-
     def test_herosms(self):
-        provider = create_sms_provider("herosms", {"herosms_api_key": "hero123"})
+        provider = create_sms_driver("herosms_api", {"herosms_api_key": "hero123"})
         assert isinstance(provider, HeroSmsProvider)
         assert provider.api_key == "hero123"
         assert provider.default_service == "dr"
         assert provider.default_country == "187"
 
     def test_herosms_reuse_flag_parses_string_false(self):
-        provider = create_sms_provider(
-            "herosms",
+        provider = create_sms_driver(
+            "herosms_api",
             {
                 "herosms_api_key": "hero123",
                 "register_reuse_phone_to_max": "false",
@@ -67,27 +63,13 @@ class TestCreateSmsProvider:
         assert isinstance(provider, HeroSmsProvider)
         assert provider.reuse_phone_to_max is False
 
-    def test_herosms_missing_key(self):
-        with pytest.raises(RuntimeError, match="HeroSMS 未配置"):
-            create_sms_provider("herosms", {})
-
     def test_unknown_provider(self):
-        with pytest.raises(RuntimeError, match="未知"):
-            create_sms_provider("unknown", {})
+        with pytest.raises(ValueError, match="未注册"):
+            create_sms_driver("unknown", {})
 
 
-class TestCreatePhoneCallbacks:
-    def test_returns_tuple(self):
-        # This will fail on actual API call, but we can test the structure
-        callback, cleanup = create_phone_callbacks(
-            "sms_activate",
-            {"sms_activate_api_key": "test"},
-            service="cursor",
-        )
-        assert callable(callback)
-        assert callable(cleanup)
-
-    def test_provider_is_created_lazily_and_cleanup_cancels_pending_activation(self, monkeypatch):
+class TestPhoneCallbackController:
+    def test_provider_is_created_lazily_and_cleanup_cancels_pending_activation(self):
         events = []
         logs = []
 
@@ -108,11 +90,14 @@ class TestCreatePhoneCallbacks:
                 events.append(("report_success", activation_id))
                 return True
 
-        monkeypatch.setattr("core.base_sms.create_sms_provider", lambda provider_key, config: FakeProvider())
+        def create_provider():
+            events.append(("create_provider",))
+            return FakeProvider()
 
-        callback, cleanup = create_phone_callbacks(
-            "sms_activate",
+        callback = PhoneCallbackController(
+            "sms_activate_api",
             {"sms_activate_api_key": "test"},
+            provider_factory=create_provider,
             service="chatgpt",
             country="us",
             log_fn=logs.append,
@@ -120,14 +105,14 @@ class TestCreatePhoneCallbacks:
 
         assert events == []
         assert callback() == "+15551234567"
-        cleanup()
-        assert ("get_number", "chatgpt", "us") in events
+        callback.cleanup()
+        assert events[:2] == [("create_provider",), ("get_number", "chatgpt", "us")]
         assert ("cancel", "act_1") in events
         assert any("准备租用手机号" in item for item in logs)
         assert any("已成功租到号码" in item for item in logs)
         assert any("已释放未使用号码" in item for item in logs)
 
-    def test_cleanup_does_not_cancel_after_success(self, monkeypatch):
+    def test_cleanup_does_not_cancel_after_success(self):
         events = []
         logs = []
 
@@ -148,24 +133,23 @@ class TestCreatePhoneCallbacks:
                 events.append(("report_success", activation_id))
                 return True
 
-        monkeypatch.setattr("core.base_sms.create_sms_provider", lambda provider_key, config: FakeProvider())
-
-        callback, cleanup = create_phone_callbacks(
-            "sms_activate",
+        callback = PhoneCallbackController(
+            "sms_activate_api",
             {"sms_activate_api_key": "test"},
+            provider_factory=lambda: FakeProvider(),
             service="chatgpt",
             log_fn=logs.append,
         )
 
         assert callback() == "+15557654321"
         assert callback() == "123456"
-        cleanup()
+        callback.cleanup()
         assert ("report_success", "act_2") in events
         assert ("cancel", "act_2") not in events
         assert any("等待短信验证码" in item for item in logs)
         assert any("短信验证成功" in item for item in logs)
 
-    def test_deferred_success_provider_reports_on_cleanup_for_legacy_callers(self, monkeypatch):
+    def test_deferred_success_provider_reports_on_cleanup_for_legacy_callers(self):
         events = []
 
         class FakeProvider:
@@ -187,21 +171,20 @@ class TestCreatePhoneCallbacks:
                 events.append(("report_success", activation_id))
                 return True
 
-        monkeypatch.setattr("core.base_sms.create_sms_provider", lambda provider_key, config: FakeProvider())
-
-        callback, cleanup = create_phone_callbacks(
-            "herosms",
+        callback = PhoneCallbackController(
+            "herosms_api",
             {"herosms_api_key": "test"},
+            provider_factory=lambda: FakeProvider(),
             service="cursor",
         )
 
         assert callback() == "+15550001111"
         assert callback() == "111222"
-        cleanup()
+        callback.cleanup()
         assert ("report_success", "act_deferred") in events
         assert ("cancel", "act_deferred") not in events
 
-    def test_first_number_fetch_failure_does_not_poison_future_retries(self, monkeypatch):
+    def test_first_number_fetch_failure_does_not_poison_future_retries(self):
         events = []
 
         class FakeProvider:
@@ -228,11 +211,10 @@ class TestCreatePhoneCallbacks:
                 return True
 
         provider = FakeProvider()
-        monkeypatch.setattr("core.base_sms.create_sms_provider", lambda provider_key, config: provider)
-
-        callback, cleanup = create_phone_callbacks(
-            "sms_activate",
+        callback = PhoneCallbackController(
+            "sms_activate_api",
             {"sms_activate_api_key": "test"},
+            provider_factory=lambda: provider,
             service="chatgpt",
             country="th",
         )
@@ -242,19 +224,18 @@ class TestCreatePhoneCallbacks:
 
         assert callback() == "+66123456789"
         assert callback() == "654321"
-        cleanup()
+        callback.cleanup()
         assert ("report_success", "act_retry") in events
 
-    def test_herosms_number_fetch_failure_releases_verify_lock(self, monkeypatch):
+    def test_herosms_number_fetch_failure_releases_verify_lock(self):
         class FakeProvider:
             def get_number(self, *, service: str, country: str = ""):
                 raise RuntimeError("temporary failure")
 
-        monkeypatch.setattr("core.base_sms.create_sms_provider", lambda provider_key, config: FakeProvider())
-
-        callback, cleanup = create_phone_callbacks(
-            "herosms",
+        callback = PhoneCallbackController(
+            "herosms_api",
             {"herosms_api_key": "test"},
+            provider_factory=lambda: FakeProvider(),
             service="chatgpt",
         )
 
@@ -262,9 +243,9 @@ class TestCreatePhoneCallbacks:
             callback()
 
         assert callback._verify_lock_acquired is False
-        cleanup()
+        callback.cleanup()
 
-    def test_mark_send_succeeded_delegates_to_provider(self, monkeypatch):
+    def test_mark_send_succeeded_delegates_to_provider(self):
         events = []
 
         class FakeProvider:
@@ -278,17 +259,16 @@ class TestCreatePhoneCallbacks:
                 events.append(("cancel", activation_id))
                 return True
 
-        monkeypatch.setattr("core.base_sms.create_sms_provider", lambda provider_key, config: FakeProvider())
-
-        callback, cleanup = create_phone_callbacks(
-            "herosms",
+        callback = PhoneCallbackController(
+            "herosms_api",
             {"herosms_api_key": "test"},
+            provider_factory=lambda: FakeProvider(),
             service="chatgpt",
         )
 
         assert callback() == "+15551234567"
         callback.mark_send_succeeded()
-        cleanup()
+        callback.cleanup()
         assert ("mark_send_succeeded", "act_sent") in events
 
 

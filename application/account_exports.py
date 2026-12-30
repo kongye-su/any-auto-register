@@ -7,13 +7,13 @@ import json
 import zipfile
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from types import SimpleNamespace
 
 from application.accounts import AccountExportSelection
-from core.datetime_utils import ensure_utc_datetime, serialize_datetime
+from core.datetime_utils import serialize_datetime
 from core.schemas import AccountRecord
 from infrastructure.account_oauth_repository import AccountOAuthRepository
 from infrastructure.accounts_repository import AccountsRepository
+from infrastructure.platform_runtime import PlatformRuntime
 
 
 CHATGPT_PLATFORM = "chatgpt"
@@ -133,39 +133,6 @@ def _chatgpt_export_payload(item: AccountRecord) -> dict:
         "plan": (item.subscription or {}).get("subscription_plan", ""),
         "expires_at_unix": int(expires_at.timestamp()) if expires_at else 0,
     }
-
-
-def _to_cpa_account(item: AccountRecord) -> SimpleNamespace:
-    payload = _chatgpt_export_payload(item)
-    return SimpleNamespace(
-        email=payload["email"],
-        access_token=payload["access_token"],
-        refresh_token=payload["refresh_token"],
-        id_token=payload["id_token"],
-        session_token=payload["session_token"],
-        account_id=payload["account_id"],
-        user_id=payload["account_id"],
-        expired=payload["expires_at"],
-        last_refresh=payload["last_refresh"],
-        client_id=payload["client_id"],
-        cookies=payload["cookies"],
-        credentials={
-            "access_token": payload["access_token"],
-            "refresh_token": payload["refresh_token"],
-            "id_token": payload["id_token"],
-            "session_token": payload["session_token"],
-            "account_id": payload["account_id"],
-            "chatgpt_account_id": payload["account_id"],
-            "client_id": payload["client_id"],
-            "cookies": payload["cookies"],
-        },
-    )
-
-
-def _generate_cpa_token_json(item: AccountRecord) -> dict:
-    from platforms.chatgpt.cpa_upload import generate_token_json
-
-    return generate_token_json(_to_cpa_account(item))
 
 
 def _make_sub2api_json(item: AccountRecord) -> dict:
@@ -317,62 +284,11 @@ def _grok_export_payload(item: AccountRecord, oauth_credentials: list | None = N
     }
 
 
-def _format_grok_cpa_timestamp(value: datetime | str | None) -> str:
-    normalized = ensure_utc_datetime(value)
-    if normalized is None:
-        return ""
-    return normalized.replace(microsecond=0).isoformat().replace("+00:00", "Z")
-
-
 def _safe_filename_part(value: str) -> str:
     return "".join(
         character if character.isalnum() or character in "._@+-" else "_"
         for character in str(value or "").strip()
     )
-
-
-def _grok_cpa_payload(item: AccountRecord, oauth_credential) -> dict:
-    from platforms.grok.protocol_mailbox import (
-        GROK_OAUTH_BASE_URL,
-        GROK_OAUTH_REDIRECT_URI,
-        GROK_OAUTH_TOKEN_URL,
-        GROK_OAUTH_VERSION,
-        GROK_TOKEN_UA,
-        GROK_OAUTH_VERSION
-    )
-
-    access_token = str(oauth_credential.access_token or "").strip()
-    access_payload = _decode_jwt_payload(access_token)
-    sub = str(access_payload.get("sub") or access_payload.get("principal_id") or "").strip()
-    expires_at = oauth_credential.expires_at
-    if expires_at is None:
-        exp = access_payload.get("exp")
-        if isinstance(exp, (int, float)) and exp > 0:
-            expires_at = datetime.fromtimestamp(exp, tz=timezone.utc)
-    return {
-        "type": "xai",
-        "auth_kind": "oauth",
-        "access_token": access_token,
-        "refresh_token": str(oauth_credential.refresh_token or "").strip(),
-        "token_type": "Bearer",
-        "expired": _format_grok_cpa_timestamp(expires_at),
-        "last_refresh": _format_grok_cpa_timestamp(oauth_credential.last_refresh_at),
-        "email": item.email,
-        "sub": sub,
-        "base_url": GROK_OAUTH_BASE_URL,
-        "token_endpoint": GROK_OAUTH_TOKEN_URL,
-        "redirect_uri": GROK_OAUTH_REDIRECT_URI,
-        "disabled": False,
-        "headers": {
-            "x-grok-client-version": GROK_OAUTH_VERSION,
-            "x-xai-token-auth": "xai-grok-cli",
-            "x-authenticateresponse": "authenticate-response",
-            "x-grok-client-identifier": "grok-pager",
-            "User-Agent": GROK_TOKEN_UA,
-            "x-grok-client-version": GROK_OAUTH_VERSION,
-        },
-        "sso": _credential_value(item, "sso") or _credential_value(item, "sso_rw"),
-    }
 
 
 def _platform_export_placeholder(platform: str) -> dict:
@@ -447,6 +363,7 @@ class AccountExportsService:
     ):
         self.repository = repository or AccountsRepository()
         self.oauth_repository = oauth_repository or AccountOAuthRepository()
+        self.platforms = PlatformRuntime()
 
     def _export_platform_placeholder(self, platform: str) -> ExportArtifact:
         content = json.dumps(_platform_export_placeholder(platform), ensure_ascii=False, indent=2)
@@ -602,7 +519,7 @@ class AccountExportsService:
         items = self._load_chatgpt_items(selection)
         if len(items) == 1:
             item = items[0]
-            content = json.dumps(_generate_cpa_token_json(item), ensure_ascii=False, indent=2)
+            content = json.dumps(self.platforms.export_cpa(item.platform, _chatgpt_export_payload(item)), ensure_ascii=False, indent=2)
             return ExportArtifact(
                 filename=f"{item.email}.json",
                 media_type="application/json",
@@ -614,7 +531,7 @@ class AccountExportsService:
             for item in items:
                 archive.writestr(
                     f"{item.email}.json",
-                    json.dumps(_generate_cpa_token_json(item), ensure_ascii=False, indent=2),
+                    json.dumps(self.platforms.export_cpa(item.platform, _chatgpt_export_payload(item)), ensure_ascii=False, indent=2),
                 )
         buffer.seek(0)
         return ExportArtifact(
@@ -708,7 +625,14 @@ class AccountExportsService:
         used_names: dict[str, int] = {}
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
             for item, credential in exportable:
-                payload = _grok_cpa_payload(item, credential)
+                payload = self.platforms.export_cpa(item.platform, {
+                    "email": item.email,
+                    "access_token": str(credential.access_token or "").strip(),
+                    "refresh_token": str(credential.refresh_token or "").strip(),
+                    "expires_at": credential.expires_at,
+                    "last_refresh_at": credential.last_refresh_at,
+                    "sso": _credential_value(item, "sso", "sso_rw"),
+                })
                 stem = f"xai-{_safe_filename_part(item.email)}"
                 used_names[stem] = used_names.get(stem, 0) + 1
                 suffix = "" if used_names[stem] == 1 else f"-{used_names[stem]}"

@@ -82,6 +82,14 @@ class GenericHttpMailbox(BaseMailbox):
     当 pipeline_config 为空时，自动从 settings 的 flat 字段构建管道。
     """
 
+    @classmethod
+    def from_config(cls, config: dict) -> "GenericHttpMailbox":
+        return cls(
+            pipeline_config=config.get("pipeline_config") or {},
+            settings=config,
+            proxy=config.get("proxy"),
+        )
+
     def __init__(
         self,
         pipeline_config: dict,

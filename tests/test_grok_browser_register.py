@@ -1,15 +1,7 @@
 from __future__ import annotations
 
 import unittest
-import sys
-import types
 from unittest.mock import patch
-
-camoufox_module = types.ModuleType("camoufox")
-camoufox_sync_api = types.ModuleType("camoufox.sync_api")
-camoufox_sync_api.Camoufox = object
-sys.modules.setdefault("camoufox", camoufox_module)
-sys.modules.setdefault("camoufox.sync_api", camoufox_sync_api)
 
 from platforms.grok import browser_register
 

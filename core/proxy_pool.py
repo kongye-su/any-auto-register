@@ -1,5 +1,5 @@
 """代理池 - 从数据库读取代理并轮询。"""
-from typing import Optional
+from typing import Callable, Optional
 from sqlmodel import Session, select
 from .db import ProxyModel, engine
 import threading
@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 
 
 class ProxyPool:
-    def __init__(self):
+    def __init__(self, get_dynamic_proxy: Callable[[], str | None]):
+        self._get_dynamic_proxy = get_dynamic_proxy
         self._index = 0
         self._lock = threading.Lock()
 
@@ -20,8 +21,7 @@ class ProxyPool:
         """
         # 1. 尝试动态代理
         try:
-            from core.proxy_providers import get_dynamic_proxy
-            dynamic = get_dynamic_proxy()
+            dynamic = self._get_dynamic_proxy()
             if dynamic:
                 return dynamic
         except Exception:
@@ -82,6 +82,3 @@ class ProxyPool:
             self.report_fail(p.url)
             results["fail"] += 1
         return results
-
-
-proxy_pool = ProxyPool()

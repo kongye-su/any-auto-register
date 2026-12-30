@@ -30,7 +30,7 @@ class ProviderSettingsService:
         return {"ok": self.repository.delete(definition_id)}
 
     def test_provider(self, provider_type: str, provider_key: str, config: dict, auth: dict) -> dict:
-        return probe_provider(provider_type, provider_key, config, auth, self.repository)
+        return probe_provider(provider_type, provider_key, config, auth)
 
     def get_captcha_policy(self) -> dict:
         browser_default = self.repository.get_default_provider_key("captcha")

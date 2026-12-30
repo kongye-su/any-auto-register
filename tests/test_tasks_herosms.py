@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from application.task_handlers.register import _resolve_sms_provider_for_task
+from infrastructure.provider_factory import resolve_sms_provider
 from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
 from infrastructure.provider_settings_repository import ProviderSettingsRepository
 
@@ -23,20 +23,21 @@ def test_resolve_sms_provider_for_task_uses_saved_herosms_default():
         auth={"herosms_api_key": "hero123"},
     )
 
-    provider_key, settings = _resolve_sms_provider_for_task({})
+    definition, settings = resolve_sms_provider({})
 
-    assert provider_key == "herosms"
+    assert definition.provider_key == "herosms"
     assert settings["herosms_api_key"] == "hero123"
     assert settings["sms_service"] == "dr"
 
 
 def test_resolve_sms_provider_for_task_allows_inline_override():
-    provider_key, settings = _resolve_sms_provider_for_task({
+    ProviderDefinitionsRepository().ensure_seeded()
+    definition, settings = resolve_sms_provider({
         "sms_provider": "herosms",
         "herosms_api_key": "inline",
         "sms_country": "52",
     })
 
-    assert provider_key == "herosms"
+    assert definition.provider_key == "herosms"
     assert settings["herosms_api_key"] == "inline"
     assert settings["sms_country"] == "52"

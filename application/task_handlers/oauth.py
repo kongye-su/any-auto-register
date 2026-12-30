@@ -5,8 +5,8 @@ from typing import Any
 
 from application.task_logger import TaskLogger
 from application.grok_oauth import GrokOAuthService
-from core.proxy_pool import proxy_pool
 from core.schemas import TASK_STATUS_CANCELLED, TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED
+from infrastructure.provider_factory import proxy_pool
 from infrastructure.accounts_repository import AccountsRepository
 
 

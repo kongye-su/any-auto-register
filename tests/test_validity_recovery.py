@@ -11,7 +11,7 @@ from application.task_handlers.account_check import _run_single_account_check
 from core.base_platform import RegisterConfig
 from core.db import AccountCredentialModel, AccountModel, AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, engine
 from core.config_store import config_store
-from core.proxy_pool import proxy_pool
+from infrastructure.provider_factory import proxy_pool
 from platforms.chatgpt.plugin import ChatGPTPlatform
 from platforms.chatgpt.token_refresh import TokenRefreshManager, TokenRefreshResult
 
@@ -259,7 +259,7 @@ def test_chatgpt_check_valid_uses_proxy_pool_before_direct(monkeypatch):
     monkeypatch.setattr(proxy_pool, "report_fail", lambda url: proxy_events.append(("fail", url)))
 
     plugin = ChatGPTPlatform.__new__(ChatGPTPlatform)
-    plugin.config = RegisterConfig()
+    plugin.config = RegisterConfig(proxy_pool=proxy_pool)
     plugin.mailbox = None
     account = type(
         "AccountStub",

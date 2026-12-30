@@ -20,27 +20,8 @@ ALLOWED_IMPORTS = {
 }
 
 BASELINE_EXEMPTIONS = {
-    ("application/account_exports.py", "platforms.chatgpt.cpa_upload"),
-    ("application/account_exports.py", "platforms.grok.protocol_mailbox"),
-    ("application/grok_oauth.py", "platforms.grok.protocol_mailbox"),
-    ("application/task_handlers/register.py", "platforms.chatgpt.cpa_upload"),
-    ("core/base_captcha.py", "infrastructure.provider_definitions_repository"),
-    ("core/base_captcha.py", "infrastructure.provider_settings_repository"),
-    ("core/base_captcha.py", "providers.captcha.local_solver"),
-    ("core/base_captcha.py", "providers.captcha.manual"),
-    ("core/base_captcha.py", "providers.captcha.twocaptcha"),
-    ("core/base_captcha.py", "providers.captcha.yescaptcha"),
-    ("core/base_mailbox.py", "infrastructure.provider_definitions_repository"),
-    ("core/base_mailbox.py", "infrastructure.provider_settings_repository"),
-    ("core/base_platform.py", "infrastructure.provider_settings_repository"),
-    ("core/base_vision.py", "infrastructure.provider_definitions_repository"),
-    ("core/base_vision.py", "infrastructure.provider_settings_repository"),
-    ("core/base_vision.py", "providers.registry"),
     # Tracked by the separate refactor-db-and-platform-registry change.
     ("core/db.py", "infrastructure.provider_definitions_repository"),
-    ("core/proxy_providers.py", "infrastructure.provider_settings_repository"),
-    ("core/registration/helpers.py", "infrastructure.provider_definitions_repository"),
-    ("core/registration/helpers.py", "infrastructure.provider_settings_repository"),
     ("core/registry.py", "platforms"),
 }
 

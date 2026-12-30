@@ -2,25 +2,23 @@ from __future__ import annotations
 
 import traceback
 
-from core.base_mailbox import MAILBOX_FACTORY_REGISTRY
+from core.db import ProviderDefinitionModel
+from infrastructure.provider_factory import create_configured_provider
 from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
-from infrastructure.provider_settings_repository import ProviderSettingsRepository
-from providers.registry import create_provider, load_all
 
 
 def probe_provider(
-    provider_type: str, provider_key: str, config: dict, auth: dict, repository: ProviderSettingsRepository,
+    provider_type: str, provider_key: str, config: dict, auth: dict,
 ) -> dict:
     definition = ProviderDefinitionsRepository().get_by_key(provider_type, provider_key)
     if not definition:
         return {"ok": False, "error": f"未找到 provider 定义: {provider_key}"}
 
-    extra = repository.with_field_defaults(definition, {**config, **auth})
-    driver_type = definition.driver_type or provider_key
+    extra = {**config, **auth}
     if provider_type == "mailbox":
-        return _test_mailbox(driver_type, extra, definition)
+        return _test_mailbox(definition, extra)
     if provider_type == "proxy":
-        return _test_proxy(driver_type, extra)
+        return _test_proxy(definition, extra)
 
     messages = {
         "captcha": "验证码服务暂不支持在线测试，请在注册任务中验证",
@@ -32,10 +30,9 @@ def probe_provider(
     return {"ok": False, "error": f"不支持测试的 provider 类型: {provider_type}"}
 
 
-def _test_proxy(driver_type: str, extra: dict) -> dict:
+def _test_proxy(definition: ProviderDefinitionModel, extra: dict) -> dict:
     try:
-        load_all()
-        provider = create_provider("proxy", driver_type, extra)
+        provider = create_configured_provider(definition, extra)
         proxy_url = provider.get_proxy()
         if not proxy_url:
             return {"ok": False, "error": "代理配置有效，但未返回可用代理"}
@@ -44,18 +41,9 @@ def _test_proxy(driver_type: str, extra: dict) -> dict:
         return {"ok": False, "error": str(exc)}
 
 
-def _test_mailbox(driver_type: str, extra: dict, definition) -> dict:
-    """尝试用给定配置创建一个邮箱，验证配置是否正确。"""
-    factory = MAILBOX_FACTORY_REGISTRY.get(driver_type)
-    if not factory:
-        return {"ok": False, "error": f"未找到邮箱驱动: {driver_type}"}
-
+def _test_mailbox(definition: ProviderDefinitionModel, extra: dict) -> dict:
     try:
-        if driver_type in ("generic_http_mailbox", "generic_http"):
-            pipeline_config = definition.get_metadata()
-            mailbox = factory(extra, None, pipeline_config=pipeline_config)
-        else:
-            mailbox = factory(extra, None)
+        mailbox = create_configured_provider(definition, extra)
 
         if hasattr(mailbox, "peek_email"):
             email = mailbox.peek_email()

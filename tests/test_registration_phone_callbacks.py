@@ -3,18 +3,20 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from core.base_platform import RegisterConfig
+from core.base_sms import HeroSmsProvider, SmsActivation
 from core.registration import BrowserRegistrationAdapter, BrowserRegistrationFlow, RegistrationContext, RegistrationResult
-import core.registration.flows as flows_module
+from infrastructure.platform_runtime import PlatformRuntime
+from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
+from infrastructure.provider_settings_repository import ProviderSettingsRepository
 
 
-def test_browser_flow_wires_phone_callback_and_runs_cleanup(monkeypatch):
+def test_browser_flow_wires_phone_callback_and_runs_cleanup():
     events = []
 
-    def fake_build_phone_callbacks(ctx, *, service=None):
+    def fake_build_phone_callbacks(ctx):
+        service = ctx.platform_name
         events.append(("build", service))
         return (lambda: "18885551234", lambda: events.append(("cleanup", service)))
-
-    monkeypatch.setattr(flows_module, "build_phone_callbacks", fake_build_phone_callbacks)
 
     ctx = RegistrationContext(
         platform_name="chatgpt",
@@ -25,7 +27,7 @@ def test_browser_flow_wires_phone_callback_and_runs_cleanup(monkeypatch):
             has_mailbox=True,
             identity_provider="mailbox",
         ),
-        config=RegisterConfig(executor_type="headless", extra={}),
+        config=RegisterConfig(executor_type="headless", phone_callbacks=fake_build_phone_callbacks),
         email="user@example.com",
         password="Secret123!",
         log_fn=lambda message: None,
@@ -51,3 +53,41 @@ def test_browser_flow_wires_phone_callback_and_runs_cleanup(monkeypatch):
     assert ("build", "chatgpt") in events
     assert ("callback", "18885551234") in events
     assert ("cleanup", "chatgpt") in events
+
+
+def test_registration_phone_factory_loads_saved_auth_and_uses_task_proxy(monkeypatch):
+    definitions = ProviderDefinitionsRepository()
+    definition = definitions.save(
+        definition_id=None, provider_type="sms", provider_key="custom-sms",
+        label="Custom SMS", description="", driver_type="herosms_api",
+    )
+    ProviderSettingsRepository().save(
+        definition_id=definition.id, display_name="Custom SMS", enabled=True,
+        is_default=True, config={"sms_service": "fixture", "sms_country": "187"},
+        auth={"herosms_api_key": "fixture-key"},
+    )
+    config = PlatformRuntime.registration_config(
+        proxy="http://proxy.example.test:8080", extra={"sms_country": "52"},
+    )
+    ctx = RegistrationContext(
+        platform_name="chatgpt", platform_display_name="ChatGPT", platform=None,
+        identity=None, config=config, email=None, password=None, log_fn=lambda _message: None,
+    )
+    allocations = []
+
+    def allocate(provider, *, service, country):
+        assert provider.api_key == "fixture-key"
+        assert provider.proxies == {"http": config.proxy, "https": config.proxy}
+        allocations.append((service, country))
+        return SmsActivation(activation_id="fixture", phone_number="+15551234567")
+
+    monkeypatch.setattr(HeroSmsProvider, "get_number", allocate)
+    monkeypatch.setattr(HeroSmsProvider, "cancel", lambda _self, _activation_id: True)
+    callback, cleanup = config.phone_callbacks(ctx)
+    assert callback.provider is None
+    assert allocations == []
+    try:
+        assert callback() == "+15551234567"
+        assert allocations == [("fixture", "52")]
+    finally:
+        cleanup()

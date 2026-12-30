@@ -4,10 +4,19 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from typing import Any
 
 from application.task_logger import TaskLogger
-from core.base_platform import RegisterConfig
-from core.proxy_pool import proxy_pool
+from core.base_identity import normalize_identity_provider
+from core.base_mailbox import MailboxAccount
 from core.registry import get
 from core.schemas import TASK_STATUS_CANCELLED, TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED
+from infrastructure.platform_runtime import PlatformRuntime
+from infrastructure.provider_factory import (
+    create_mailbox,
+    create_saved_mailbox,
+    default_mailbox_key,
+    is_herosms_phone_cache_alive,
+    proxy_pool,
+    resolve_sms_provider,
+)
 from infrastructure.accounts_repository import AccountsRepository
 from infrastructure.task_logs_repository import TaskLogsRepository
 
@@ -19,37 +28,6 @@ def _auto_push_any2api(task_logger: TaskLogger, account) -> None:
         push_account_to_any2api(account, log_fn=task_logger.log)
     except Exception as exc:
         task_logger.log(f"  [Any2API] 自动推送异常: {exc}", level="warning")
-
-
-def _auto_upload_cpa(task_logger: TaskLogger, account) -> None:
-    if getattr(account, "platform", "") != "chatgpt":
-        return
-    try:
-        from core.config_store import config_store
-
-        cpa_url = config_store.get("cpa_api_url", "")
-        if cpa_url:
-            from platforms.chatgpt.cpa_upload import generate_token_json, upload_to_cpa
-
-            class _AccountProxy:
-                pass
-
-            target = _AccountProxy()
-            target.email = account.email
-            extra = account.extra or {}
-            target.access_token = extra.get("access_token") or account.token
-            target.refresh_token = extra.get("refresh_token", "")
-            target.id_token = extra.get("id_token", "")
-            target.session_token = extra.get("session_token", "")
-            target.user_id = account.user_id or ""
-            target.account_id = account.user_id or ""
-            target.cookies = extra.get("cookies", "")
-
-            token_data = generate_token_json(target)
-            ok, msg = upload_to_cpa(token_data)
-            task_logger.log(f"  [CPA] {'✓ ' + msg if ok else '✗ ' + msg}")
-    except Exception as exc:
-        task_logger.log(f"  [CPA] 自动上传异常: {exc}", level="warning")
 
 
 def _outlook_mailbox_account_from_platform_account(account) -> Any | None:
@@ -68,8 +46,6 @@ def _outlook_mailbox_account_from_platform_account(account) -> Any | None:
         resource_id = str(item.get("resource_identifier") or item.get("account_id") or "").strip()
         if not handle:
             continue
-        from core.base_mailbox import MailboxAccount
-
         return MailboxAccount(
             email=handle,
             account_id=resource_id,
@@ -92,15 +68,9 @@ def _resolve_outlook_mailbox_for_tagging(shared_mailbox, mailbox_account):
                 pass
 
     try:
-        from core.outlook_email_mailbox import OutlookEmailMailbox
-        from infrastructure.provider_settings_repository import ProviderSettingsRepository
-
-        settings = ProviderSettingsRepository().resolve_runtime_settings("mailbox", "outlook_email_api", {})
-        if settings.get("outlook_email_api_url") and settings.get("outlook_email_api_key"):
-            return OutlookEmailMailbox.from_config(settings)
+        return create_saved_mailbox("outlook_email_api")
     except Exception:
         return None
-    return None
 
 
 def _mark_outlook_mailbox_event(shared_mailbox, account, event: str, logger: TaskLogger) -> None:
@@ -123,60 +93,6 @@ def _mark_outlook_mailbox_event(shared_mailbox, account, event: str, logger: Tas
             logger.log(f"outlookEmail {label}后已打标签: {', '.join(applied)}")
     except Exception as exc:
         logger.log(f"outlookEmail 自动打标签失败（忽略）: {exc}", level="warning")
-
-
-def _build_platform_instance(platform_name: str, payload: dict[str, Any], logger: TaskLogger, resolved_proxy: str | None = None, shared_mailbox=None):
-    from core.base_identity import normalize_identity_provider
-    from core.base_mailbox import create_mailbox
-
-    executor_type = str(payload.get("executor_type", "default") or "default")
-    captcha_solver = str(payload.get("captcha_solver", "auto") or "auto")
-    extra = dict(payload.get("extra") or {})
-    config = RegisterConfig(
-        executor_type=executor_type,
-        captcha_solver=captcha_solver,
-        proxy=resolved_proxy,
-        extra=extra,
-    )
-    identity_provider = normalize_identity_provider(extra.get("identity_provider", "mailbox"))
-    mailbox = shared_mailbox
-    if mailbox is None and identity_provider == "mailbox":
-        if not extra.get("mail_provider"):
-            from infrastructure.provider_settings_repository import ProviderSettingsRepository
-
-            extra["mail_provider"] = ProviderSettingsRepository().get_default_provider_key("mailbox")
-        mailbox = create_mailbox(
-            provider=extra.get("mail_provider", ""),
-            extra=extra,
-            proxy=resolved_proxy,
-        )
-
-    platform_cls = get(platform_name)
-    platform = platform_cls(config=config, mailbox=mailbox)
-    if hasattr(platform, "set_logger"):
-        platform.set_logger(logger.log)
-    else:
-        platform._log_fn = logger.log
-    return platform
-
-
-def _resolve_sms_provider_for_task(extra: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
-    from infrastructure.provider_settings_repository import ProviderSettingsRepository
-
-    settings_repo = ProviderSettingsRepository()
-    definitions_repo = ProviderDefinitionsRepository()
-    provider_key = str(
-        extra.get("sms_provider")
-        or extra.get("phone_provider")
-        or settings_repo.get_default_provider_key("sms")
-        or ""
-    ).strip()
-    if not provider_key:
-        provider_key = "sms_activate" if extra.get("sms_activate_api_key") else ""
-    definition = definitions_repo.get_by_key("sms", provider_key) if provider_key else None
-    settings = settings_repo.resolve_runtime_settings("sms", provider_key, extra) if definition else dict(extra)
-    return provider_key, settings
 
 
 def _bool_config(value: Any, default: bool) -> bool:
@@ -261,8 +177,18 @@ def execute_register_task(platform_name: str, payload: dict[str, Any], logger: T
     password = payload.get("password") or None
     proxy = payload.get("proxy") or None
     extra = dict(payload.get("extra") or {})
-    sms_provider_key, sms_settings = _resolve_sms_provider_for_task(extra)
-    herosms_enabled = sms_provider_key == "herosms" and bool(str(sms_settings.get("herosms_api_key") or "").strip())
+    try:
+        sms_definition, sms_settings = resolve_sms_provider(extra)
+    except RuntimeError as exc:
+        logger.log(str(exc), level="error")
+        logger.finish(TASK_STATUS_FAILED, error=str(exc))
+        return
+    herosms_enabled = (
+        sms_definition is not None
+        and sms_definition.driver_type == "herosms_api"
+        and bool(str(sms_settings.get("herosms_api_key") or "").strip())
+    )
+    platforms = PlatformRuntime()
     hero_extra_max = max(_int_config(sms_settings.get("register_phone_extra_max"), 3), 0) if herosms_enabled else 0
     hero_reuse_to_max = _bool_config(sms_settings.get("register_reuse_phone_to_max"), True) if herosms_enabled else False
     target_success = count
@@ -322,16 +248,11 @@ def execute_register_task(platform_name: str, payload: dict[str, Any], logger: T
     # multiple provider accounts simultaneously).
     shared_mailbox = None
     try:
-        from core.base_identity import normalize_identity_provider
-        from core.base_mailbox import create_mailbox
-
         identity_provider = normalize_identity_provider(extra.get("identity_provider", "mailbox"))
         if identity_provider == "mailbox":
-            if not extra.get("mail_provider"):
-                from infrastructure.provider_settings_repository import ProviderSettingsRepository
-                extra["mail_provider"] = ProviderSettingsRepository().get_default_provider_key("mailbox")
+            extra["mail_provider"] = extra.get("mail_provider") or default_mailbox_key()
             shared_mailbox = create_mailbox(
-                provider=extra.get("mail_provider", ""),
+                provider=extra["mail_provider"],
                 extra=extra,
                 proxy=proxy or None,
             )
@@ -347,8 +268,15 @@ def execute_register_task(platform_name: str, payload: dict[str, Any], logger: T
         if logger.is_cancel_requested():
             return "__cancel_requested__"
         resolved_proxy = proxy or proxy_pool.get_next()
-        platform = _build_platform_instance(platform_name, payload, logger, resolved_proxy=resolved_proxy, shared_mailbox=shared_mailbox)
         try:
+            config = platforms.registration_config(
+                executor_type=str(payload.get("executor_type") or "default"),
+                captcha_solver=str(payload.get("captcha_solver") or "auto"),
+                proxy=resolved_proxy,
+                extra=dict(extra),
+            )
+            platform = platforms.create_registration_platform(platform_name, config, mailbox=shared_mailbox)
+            platform.set_logger(logger.log)
             logger.log(f"开始注册第 {index + 1}/{count} 个账号")
             if resolved_proxy:
                 logger.log(f"使用代理: {resolved_proxy}")
@@ -374,11 +302,14 @@ def execute_register_task(platform_name: str, payload: dict[str, Any], logger: T
             logger.record_success()
             logger.log(f"✓ 注册成功: {account.email}")
             task_logs.append(platform_name, account.email, "success")
-            _auto_upload_cpa(logger, account)
+            try:
+                platforms.on_registered(account, logger.log)
+            except Exception as exc:
+                logger.log(f"平台注册后续操作失败: {exc}", level="warning")
             _auto_push_any2api(logger, account)
-            extra = dict(account.extra or {})
-            overview = dict(extra.get("account_overview") or {})
-            cashier_url = str(extra.get("cashier_url") or overview.get("cashier_url") or "")
+            account_extra = account.extra or {}
+            overview = account_extra.get("account_overview") or {}
+            cashier_url = str(account_extra.get("cashier_url") or overview.get("cashier_url") or "")
             if cashier_url:
                 logger.log(f"  [升级链接] {cashier_url}")
                 logger.add_cashier_url(cashier_url)
@@ -402,7 +333,6 @@ def execute_register_task(platform_name: str, payload: dict[str, Any], logger: T
             if not (herosms_enabled and hero_reuse_to_max):
                 return False
             try:
-                from core.base_sms import is_herosms_phone_cache_alive
                 alive, info = is_herosms_phone_cache_alive(sms_settings)
                 if alive:
                     logger.log(

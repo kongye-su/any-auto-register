@@ -3,8 +3,8 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass
 
-from core.proxy_pool import proxy_pool
 from core.schemas import ProxyRecord
+from infrastructure.provider_factory import proxy_pool
 from infrastructure.proxies_repository import ProxiesRepository
 
 

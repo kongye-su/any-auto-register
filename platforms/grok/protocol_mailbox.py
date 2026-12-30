@@ -13,7 +13,7 @@ from typing import Callable, Optional
 from curl_cffi import requests as cffi_requests
 
 from core.config_store import config_store
-from platforms.grok.core import GrokRegister, _rand_name, _rand_password
+from platforms.grok.core import _rand_name, _rand_password
 from platforms.grok.errors import CredentialRejected, TemporaryUpstreamError
 
 

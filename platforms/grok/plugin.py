@@ -1,3 +1,6 @@
+from datetime import datetime, timezone
+
+from core.datetime_utils import ensure_utc_datetime
 from core.base_platform import BasePlatform, Account, AccountStatus, RegisterConfig
 from core.base_mailbox import BaseMailbox
 from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
@@ -5,6 +8,13 @@ from core.registration.helpers import resolve_timeout
 from core.registry import register
 from platforms.grok.account_status import GrokWebStatusClient
 from platforms.grok.errors import TemporaryUpstreamError
+
+
+def _format_grok_cpa_timestamp(value: datetime | str | None) -> str:
+    normalized = ensure_utc_datetime(value)
+    if normalized is None:
+        return ""
+    return normalized.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 @register
@@ -22,6 +32,56 @@ class GrokPlatform(BasePlatform):
         super().__init__(config)
         self.mailbox = mailbox
         self._last_check_overview: dict = {}
+
+    @classmethod
+    def create_oauth_worker(cls, log, proxy):
+        from .protocol_mailbox import GrokProtocolOauthWorker
+
+        return GrokProtocolOauthWorker(log_fn=log, proxy=proxy)
+
+    @classmethod
+    def export_cpa(cls, credentials: dict) -> dict:
+        from .protocol_mailbox import (
+            GROK_OAUTH_BASE_URL,
+            GROK_OAUTH_REDIRECT_URI,
+            GROK_OAUTH_TOKEN_URL,
+            GROK_OAUTH_VERSION,
+            GROK_TOKEN_UA,
+        )
+
+        from .protocol_signup.sso import _decode_jwt_payload
+
+        access_token = credentials["access_token"]
+        access_payload = _decode_jwt_payload(access_token) or {}
+        sub = str(access_payload.get("sub") or access_payload.get("principal_id") or "").strip()
+        expires_at = credentials["expires_at"]
+        if expires_at is None:
+            exp = access_payload.get("exp")
+            if isinstance(exp, (int, float)) and exp > 0:
+                expires_at = datetime.fromtimestamp(exp, tz=timezone.utc)
+        return {
+            "type": "xai",
+            "auth_kind": "oauth",
+            "access_token": access_token,
+            "refresh_token": credentials["refresh_token"],
+            "token_type": "Bearer",
+            "expired": _format_grok_cpa_timestamp(expires_at),
+            "last_refresh": _format_grok_cpa_timestamp(credentials["last_refresh_at"]),
+            "email": credentials["email"],
+            "sub": sub,
+            "base_url": GROK_OAUTH_BASE_URL,
+            "token_endpoint": GROK_OAUTH_TOKEN_URL,
+            "redirect_uri": GROK_OAUTH_REDIRECT_URI,
+            "disabled": False,
+            "headers": {
+                "x-grok-client-version": GROK_OAUTH_VERSION,
+                "x-xai-token-auth": "xai-grok-cli",
+                "x-authenticateresponse": "authenticate-response",
+                "x-grok-client-identifier": "grok-pager",
+                "User-Agent": GROK_TOKEN_UA,
+            },
+            "sso": credentials["sso"],
+        }
 
     def _map_grok_result(self, result: dict, *, password: str = "") -> RegistrationResult:
         return RegistrationResult(

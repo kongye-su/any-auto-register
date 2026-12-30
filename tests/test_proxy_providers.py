@@ -5,11 +5,14 @@ import json
 from unittest.mock import patch, MagicMock
 
 import pytest
-from core.proxy_providers import (
-    ApiExtractProvider,
-    RotatingProxyProvider,
-    create_proxy_provider,
-)
+from sqlmodel import Session
+
+from core.db import engine
+from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
+from infrastructure.provider_factory import create_proxy_provider, get_dynamic_proxy
+from infrastructure.provider_settings_repository import ProviderSettingsRepository
+from providers.proxy.api_extract import ApiExtractProvider
+from providers.proxy.rotating_gateway import RotatingProxyProvider
 
 
 class TestApiExtractProvider:
@@ -21,7 +24,7 @@ class TestApiExtractProvider:
         mock_resp.status_code = 200
         mock_resp.raise_for_status = lambda: None
 
-        with patch("core.proxy_providers.requests.get", return_value=mock_resp):
+        with patch("providers.proxy.api_extract.requests.get", return_value=mock_resp):
             proxy = provider.get_proxy()
             assert proxy == "http://1.2.3.4:8080"
             proxy2 = provider.get_proxy()
@@ -38,7 +41,7 @@ class TestApiExtractProvider:
         mock_resp.status_code = 200
         mock_resp.raise_for_status = lambda: None
 
-        with patch("core.proxy_providers.requests.get", return_value=mock_resp):
+        with patch("providers.proxy.api_extract.requests.get", return_value=mock_resp):
             proxy = provider.get_proxy()
             assert "10.0.0.1:1080" in proxy
 
@@ -49,7 +52,7 @@ class TestApiExtractProvider:
         mock_resp.status_code = 200
         mock_resp.raise_for_status = lambda: None
 
-        with patch("core.proxy_providers.requests.get", return_value=mock_resp):
+        with patch("providers.proxy.api_extract.requests.get", return_value=mock_resp):
             proxy = provider.get_proxy()
             assert "10.0.0.1:8080" in proxy
 
@@ -64,7 +67,7 @@ class TestApiExtractProvider:
         mock_resp.status_code = 200
         mock_resp.raise_for_status = lambda: None
 
-        with patch("core.proxy_providers.requests.get", return_value=mock_resp):
+        with patch("providers.proxy.api_extract.requests.get", return_value=mock_resp):
             proxy = provider.get_proxy()
             assert proxy == "http://user:pass@1.2.3.4:8080"
 
@@ -78,7 +81,7 @@ class TestApiExtractProvider:
         mock_resp.status_code = 200
         mock_resp.raise_for_status = lambda: None
 
-        with patch("core.proxy_providers.requests.get", return_value=mock_resp):
+        with patch("providers.proxy.api_extract.requests.get", return_value=mock_resp):
             proxy = provider.get_proxy()
             assert proxy == "socks5://1.2.3.4:1080"
 
@@ -89,13 +92,13 @@ class TestApiExtractProvider:
         mock_resp.status_code = 200
         mock_resp.raise_for_status = lambda: None
 
-        with patch("core.proxy_providers.requests.get", return_value=mock_resp):
+        with patch("providers.proxy.api_extract.requests.get", return_value=mock_resp):
             proxy = provider.get_proxy()
             assert proxy == "socks5://1.2.3.4:1080"
 
     def test_api_failure_returns_none(self):
         provider = ApiExtractProvider(api_url="http://fake")
-        with patch("core.proxy_providers.requests.get", side_effect=Exception("timeout")):
+        with patch("providers.proxy.api_extract.requests.get", side_effect=Exception("timeout")):
             proxy = provider.get_proxy()
             assert proxy is None
 
@@ -113,6 +116,10 @@ class TestRotatingProxyProvider:
 
 
 class TestCreateProxyProvider:
+    @pytest.fixture(autouse=True)
+    def seed_definitions(self):
+        ProviderDefinitionsRepository().ensure_seeded()
+
     def test_api_extract(self):
         provider = create_proxy_provider("api_extract", {"proxy_api_url": "http://api.test/get"})
         assert isinstance(provider, ApiExtractProvider)
@@ -128,6 +135,29 @@ class TestCreateProxyProvider:
     def test_rotating_missing_gateway(self):
         with pytest.raises(RuntimeError, match="未配置"):
             create_proxy_provider("rotating_gateway", {})
+
+    def test_custom_key_uses_driver_defaults_and_saved_settings(self):
+        definition = ProviderDefinitionsRepository().save(
+            definition_id=None, provider_type="proxy", provider_key="custom-proxy",
+            label="Custom proxy", description="", driver_type="rotating_gateway",
+        )
+        fields = definition.get_fields()
+        fields[0]["default_value"] = "http://default.example.test:8080"
+        definition.set_fields(fields)
+        with Session(engine) as session:
+            session.add(definition)
+            session.commit()
+            session.refresh(definition)
+        settings = ProviderSettingsRepository()
+        settings.save(
+            definition_id=definition.id, display_name="Custom proxy", is_default=True,
+            enabled=True, config={}, auth={},
+        )
+
+        assert get_dynamic_proxy() == "http://default.example.test:8080"
+        provider = create_proxy_provider("custom-proxy", {"proxy_gateway_url": "http://override.example.test:8080"})
+        assert isinstance(provider, RotatingProxyProvider)
+        assert provider.get_proxy() == "http://override.example.test:8080"
 
     def test_unknown_provider(self):
         with pytest.raises(RuntimeError, match="未知"):

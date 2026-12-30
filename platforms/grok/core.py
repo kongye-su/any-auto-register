@@ -44,9 +44,8 @@ def _rand_password(n=12):
 
 
 class GrokRegister:
-    def __init__(self, captcha_solver=None, yescaptcha_key='', proxy=None, log_fn=print):
+    def __init__(self, captcha_solver, proxy=None, log_fn=print):
         self.captcha_solver = captcha_solver
-        self.key = yescaptcha_key
         self.log = log_fn
         self.s = cffi_requests.Session(impersonate="chrome131")
         if proxy:
@@ -64,11 +63,8 @@ class GrokRegister:
 
     def _solve_turnstile(self) -> str:
         self.log("获取 Turnstile token...")
-        solver = self.captcha_solver
-        if not solver:
-            from core.base_captcha import YesCaptcha
-            solver = YesCaptcha(self.key)
-        token = solver.solve_turnstile('https://accounts.x.ai/sign-up', TURNSTILE_SITEKEY)
+        self.captcha_solver.ensure_ready()
+        token = self.captcha_solver.solve_turnstile('https://accounts.x.ai/sign-up', TURNSTILE_SITEKEY)
         self.log(f"  Turnstile: {token[:40]}...")
         return token
 

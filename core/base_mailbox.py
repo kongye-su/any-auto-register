@@ -160,241 +160,16 @@ def _normalize_api_base_url(value: str | None, *, default: str, label: str) -> s
     return raw.rstrip("/")
 
 
-def _create_tempmail(extra: dict, proxy: str | None) -> 'BaseMailbox':
-    return TempMailLolMailbox(proxy=proxy)
-
-
-def _create_tempmail_web(extra: dict, proxy: str | None) -> 'BaseMailbox':
-    return TempMailWebMailbox(
-        base_url=extra.get("tempmail_web_base_url", ""),
-        proxy=proxy,
-    )
-
-
-def _create_instant_mail(extra: dict, proxy: str | None) -> 'BaseMailbox':
-    return InstantMailMailbox(
-        domain=extra.get("instant_mail_domain", ""),
-        app_key=extra.get("instant_mail_app_key", ""),
-        proxy=proxy,
-    )
-
-
-def _create_duckmail(extra: dict, proxy: str | None) -> 'BaseMailbox':
-    return DuckMailMailbox(
-        api_url=extra.get("duckmail_api_url", ""),
-        provider_url=extra.get("duckmail_provider_url", ""),
-        bearer=extra.get("duckmail_bearer", ""),
-        proxy=proxy,
-    )
-
-
-def _create_ddg_email(extra: dict, proxy: str | None) -> 'BaseMailbox':
-    return DDGEmailMailbox(
-        bearer=extra.get("ddg_bearer", ""),
-        imap_host=extra.get("ddg_imap_host", ""),
-        imap_user=extra.get("ddg_imap_user", ""),
-        imap_pass=extra.get("ddg_imap_pass", ""),
-        use_cfworker=extra.get("ddg_use_cfworker", "") == "true",
-        cfworker_api_url=extra.get("ddg_cfworker_api_url", ""),
-        cfworker_admin_token=extra.get("ddg_cfworker_admin_token", ""),
-        cfworker_email=extra.get("ddg_cfworker_email", ""),
-        proxy=proxy,
-    )
-
-
-def _create_freemail(extra: dict, proxy: str | None) -> 'BaseMailbox':
-    return FreemailMailbox(
-        api_url=extra.get("freemail_api_url", ""),
-        admin_token=extra.get("freemail_admin_token", ""),
-        username=extra.get("freemail_username", ""),
-        password=extra.get("freemail_password", ""),
-        proxy=proxy,
-    )
-
-
-def _create_moemail(extra: dict, proxy: str | None) -> 'BaseMailbox':
-    return MoeMailMailbox(
-        api_url=extra.get("moemail_api_url"),
-        username=extra.get("moemail_username", ""),
-        password=extra.get("moemail_password", ""),
-        session_token=extra.get("moemail_session_token", ""),
-        proxy=proxy,
-    )
-
-
-def _create_cfworker(extra: dict, proxy: str | None) -> 'BaseMailbox':
-    return CFWorkerMailbox(
-        api_url=extra.get("cfworker_api_url", ""),
-        admin_token=extra.get("cfworker_admin_token", ""),
-        domain=extra.get("cfworker_domain", ""),
-        fingerprint=extra.get("cfworker_fingerprint", ""),
-        proxy=proxy,
-    )
-
-
-def _create_testmail(extra: dict, proxy: str | None) -> 'BaseMailbox':
-    return TestmailMailbox(
-        api_url=extra.get("testmail_api_url", ""),
-        api_key=extra.get("testmail_api_key", ""),
-        namespace=extra.get("testmail_namespace", ""),
-        tag_prefix=extra.get("testmail_tag_prefix", ""),
-        proxy=proxy,
-    )
-
-
-def _create_outlook_email(extra: dict, proxy: str | None) -> 'BaseMailbox':
-    from core.outlook_email_mailbox import OutlookEmailMailbox
-
-    return OutlookEmailMailbox(
-        api_url=extra.get("outlook_email_api_url", ""),
-        api_key=extra.get("outlook_email_api_key", ""),
-        admin_password=extra.get("outlook_email_admin_password", ""),
-        fixed_email=extra.get("outlook_email_fixed_email", ""),
-        group_id=extra.get("outlook_email_group_id", ""),
-        account_limit=extra.get("outlook_email_account_limit", ""),
-        account_offset=extra.get("outlook_email_account_offset", ""),
-        account_sort_by=extra.get("outlook_email_account_sort_by", ""),
-        account_sort_order=extra.get("outlook_email_account_sort_order", ""),
-        account_tag_ids=extra.get("outlook_email_account_tag_ids", ""),
-        account_include_untagged=extra.get("outlook_email_account_include_untagged", ""),
-        use_aliases_only=extra.get("outlook_email_use_aliases_only", ""),
-        email_folder=extra.get("outlook_email_folder", ""),
-        email_top=extra.get("outlook_email_top", ""),
-        email_subject_contains=extra.get("outlook_email_subject_contains", ""),
-        email_from_contains=extra.get("outlook_email_from_contains", ""),
-        email_keyword=extra.get("outlook_email_keyword", ""),
-        poll_interval=extra.get("outlook_email_poll_interval", ""),
-        skip_tag_names=extra.get("outlook_email_skip_tag_names", ""),
-        reserve_tag_names=extra.get("outlook_email_reserve_tag_names", ""),
-        register_success_tag_names=extra.get("outlook_email_register_success_tag_names", ""),
-        plus_success_tag_names=extra.get("outlook_email_plus_success_tag_names", ""),
-        proxy=proxy,
-    )
-
-
-def _create_local_ms_pool(extra: dict, proxy: str | None) -> 'BaseMailbox':
-    from core.local_ms_mailbox import LocalMicrosoftMailboxPool
-
-    return LocalMicrosoftMailboxPool(
-        pool_text=extra.get("local_ms_pool_text", ""),
-        pool_file=extra.get("local_ms_pool_file", ""),
-        state_file=extra.get("local_ms_pool_state_file", ""),
-        graph_scope=extra.get("local_ms_graph_scope", ""),
-        allow_reuse=str(extra.get("local_ms_pool_allow_reuse", "")).strip().lower() in {"1", "true", "yes", "on"},
-        proxy=proxy,
-    )
-
-
-def _create_laoudo(extra: dict, proxy: str | None) -> 'BaseMailbox':
-    return LaoudoMailbox(
-        auth_token=extra.get("laoudo_auth", ""),
-        email=extra.get("laoudo_email", ""),
-        account_id=extra.get("laoudo_account_id", ""),
-    )
-
-
-def _create_generic_http(extra: dict, proxy: str | None, *, pipeline_config: dict | None = None) -> 'BaseMailbox':
-    from core.generic_http_mailbox import GenericHttpMailbox
-    return GenericHttpMailbox(
-        pipeline_config=pipeline_config or {},
-        settings=extra,
-        proxy=proxy,
-    )
-
-
-MAILBOX_FACTORY_REGISTRY = {
-    "generic_http_mailbox": _create_generic_http,
-    "tempmail_lol_api": _create_tempmail,
-    "tempmail_web_api": _create_tempmail_web,
-    "instant_mail_api": _create_instant_mail,
-    "duckmail_api": _create_duckmail,
-    "ddg_email": _create_ddg_email,
-    "ddg_email_api": _create_ddg_email,
-    "freemail_api": _create_freemail,
-    "moemail_api": _create_moemail,
-    "cfworker_admin_api": _create_cfworker,
-    "testmail_api": _create_testmail,
-    "outlook_email_api": _create_outlook_email,
-    "local_ms_pool": _create_local_ms_pool,
-    "laoudo_api": _create_laoudo,
-    # backward-compat fallback
-    "generic_http": _create_generic_http,
-    "tempmail_lol": _create_tempmail,
-    "tempmail_web": _create_tempmail_web,
-    "instant_mail": _create_instant_mail,
-    "duckmail": _create_duckmail,
-    "freemail": _create_freemail,
-    "moemail": _create_moemail,
-    "cfworker": _create_cfworker,
-    "testmail": _create_testmail,
-    "outlook_email": _create_outlook_email,
-    "local_ms": _create_local_ms_pool,
-    "laoudo": _create_laoudo,
-}
-
-
-def create_mailbox(provider: str, extra: dict = None, proxy: str = None) -> 'BaseMailbox':
-    """工厂方法：根据 provider 创建对应的 mailbox 实例"""
-    from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
-    from infrastructure.provider_settings_repository import ProviderSettingsRepository
-
-    definitions_repo = ProviderDefinitionsRepository()
-    settings_repo = ProviderSettingsRepository()
-    provider_key = str(provider or "").strip()
-    if not provider_key:
-        raise RuntimeError("未选择邮箱 provider，请先在设置页配置并启用默认邮箱 provider")
-    definition = definitions_repo.get_by_key("mailbox", provider_key)
-    if definition is None:
-        raise RuntimeError(f"邮箱 provider 不存在: {provider_key}")
-    base_extra = dict(extra or {})
-
-    raw_fallbacks = base_extra.get("mail_provider_fallbacks")
-    explicit_fallbacks: list[str] = []
-    if isinstance(raw_fallbacks, str):
-        explicit_fallbacks = [item.strip() for item in raw_fallbacks.split(",") if item.strip()]
-    elif isinstance(raw_fallbacks, (list, tuple, set)):
-        explicit_fallbacks = [str(item or "").strip() for item in raw_fallbacks if str(item or "").strip()]
-
-    enabled_keys = [definition.provider_key for _, definition in settings_repo.list_enabled("mailbox")]
-    ordered_keys: list[str] = [provider_key]
-    for key in explicit_fallbacks:
-        if key not in ordered_keys:
-            ordered_keys.append(key)
-    for key in enabled_keys:
-        if key == provider_key or key == "laoudo" or key in ordered_keys:
-            continue
-        ordered_keys.append(key)
-
-    providers: list[tuple[str, BaseMailbox]] = []
-    for key in ordered_keys:
-        current_definition = definitions_repo.get_by_key("mailbox", key)
-        if current_definition is None:
-            continue
-        resolved_extra = settings_repo.resolve_runtime_settings("mailbox", key, base_extra)
-        lookup_key = current_definition.driver_type if current_definition else key
-        factory = MAILBOX_FACTORY_REGISTRY.get(lookup_key)
-        if not factory:
-            continue
-        try:
-            if lookup_key in ("generic_http_mailbox", "generic_http"):
-                pipeline_config = current_definition.get_metadata() if current_definition else {}
-                providers.append((key, factory(resolved_extra, proxy, pipeline_config=pipeline_config)))
-            else:
-                providers.append((key, factory(resolved_extra, proxy)))
-        except Exception as exc:
-            if key == provider_key:
-                raise RuntimeError(f"邮箱 provider {key} 初始化失败: {exc}") from exc
-            logger.warning("邮箱 provider %s 初始化失败，已跳过: %s", key, exc)
-
-    if not providers:
-        raise RuntimeError("没有可用的邮箱 provider 实例")
-    if len(providers) == 1:
-        return providers[0][1]
-    return FallbackMailbox(providers)
-
-
 class LaoudoMailbox(BaseMailbox):
     """laoudo.com 邮箱服务"""
+    @classmethod
+    def from_config(cls, config: dict) -> "LaoudoMailbox":
+        return cls(
+            auth_token=config.get("laoudo_auth", ""),
+            email=config.get("laoudo_email", ""),
+            account_id=config.get("laoudo_account_id", ""),
+        )
+
     def __init__(self, auth_token: str, email: str, account_id: str, api_url: str = ""):
         self.auth = auth_token
         self._email = email
@@ -521,6 +296,10 @@ class LaoudoMailbox(BaseMailbox):
 
 class AitreMailbox(BaseMailbox):
     """mail.aitre.cc 临时邮箱"""
+    @classmethod
+    def from_config(cls, config: dict) -> "AitreMailbox":
+        return cls(email=config.get("aitre_email", ""), api_url=config.get("aitre_api_url", ""))
+
     def __init__(self, email: str, api_url: str = ""):
         self._email = email
         self.api = (api_url or DEFAULT_AITRE_API_URL).rstrip("/")
@@ -602,6 +381,10 @@ class AitreMailbox(BaseMailbox):
 
 class TempMailLolMailbox(BaseMailbox):
     """tempmail.lol 免费临时邮箱（无需注册，自动生成）"""
+
+    @classmethod
+    def from_config(cls, config: dict) -> "TempMailLolMailbox":
+        return cls(proxy=config.get("proxy"))
 
     def __init__(self, proxy: str = None, api_url: str = ""):
         self.api = (api_url or DEFAULT_TEMPMAIL_LOL_API_URL).rstrip("/")
@@ -708,6 +491,14 @@ class InstantMailMailbox(BaseMailbox):
         "HD_GMAIL": {"api": "https://mail-server-2.1timetech.com/api", "domains": "gmail.com"},
     }
     ENCRYPT_KEY = "ao-sq" + "-=x-5b-4*-Bz"
+
+    @classmethod
+    def from_config(cls, config: dict) -> "InstantMailMailbox":
+        return cls(
+            domain=config.get("instant_mail_domain", ""),
+            app_key=config.get("instant_mail_app_key", ""),
+            proxy=config.get("proxy"),
+        )
 
     def __init__(self, domain: str = "", app_key: str = "", proxy: str = None):
         raw_domain = str(domain or "").strip().lstrip("@")
@@ -1000,6 +791,13 @@ class InstantMailMailbox(BaseMailbox):
 class TempMailWebMailbox(BaseMailbox):
     """参考项目同款 Temp-Mail Web API。"""
 
+    @classmethod
+    def from_config(cls, config: dict) -> "TempMailWebMailbox":
+        return cls(
+            base_url=config.get("tempmail_web_base_url", ""),
+            proxy=config.get("proxy"),
+        )
+
     def __init__(self, base_url: str = "", proxy: str = None):
         self.base_url = _normalize_api_base_url(
             base_url,
@@ -1265,6 +1063,15 @@ class TempMailWebMailbox(BaseMailbox):
 class DuckMailMailbox(BaseMailbox):
     """DuckMail 自动生成邮箱（随机创建账号）"""
 
+    @classmethod
+    def from_config(cls, config: dict) -> "DuckMailMailbox":
+        return cls(
+            api_url=config.get("duckmail_api_url", ""),
+            provider_url=config.get("duckmail_provider_url", ""),
+            bearer=config.get("duckmail_bearer", ""),
+            proxy=config.get("proxy"),
+        )
+
     def __init__(self, api_url: str = "",
                  provider_url: str = "",
                  bearer: str = "",
@@ -1417,6 +1224,16 @@ class DuckMailMailbox(BaseMailbox):
 class CFWorkerMailbox(BaseMailbox):
     """Cloudflare Worker 自建临时邮箱服务"""
 
+    @classmethod
+    def from_config(cls, config: dict) -> "CFWorkerMailbox":
+        return cls(
+            api_url=config.get("cfworker_api_url", ""),
+            admin_token=config.get("cfworker_admin_token", ""),
+            domain=config.get("cfworker_domain", ""),
+            fingerprint=config.get("cfworker_fingerprint", ""),
+            proxy=config.get("proxy"),
+        )
+
     def __init__(self, api_url: str, admin_token: str = "", domain: str = "",
                  fingerprint: str = "", proxy: str = None):
         self.api = api_url.rstrip("/")
@@ -1545,6 +1362,16 @@ class CFWorkerMailbox(BaseMailbox):
 
 class MoeMailMailbox(BaseMailbox):
     """MoeMail (sall.cc) 邮箱服务 - 自动注册账号并生成临时邮箱"""
+
+    @classmethod
+    def from_config(cls, config: dict) -> "MoeMailMailbox":
+        return cls(
+            api_url=config.get("moemail_api_url"),
+            username=config.get("moemail_username", ""),
+            password=config.get("moemail_password", ""),
+            session_token=config.get("moemail_session_token", ""),
+            proxy=config.get("proxy"),
+        )
 
     def __init__(
         self,
@@ -1840,6 +1667,16 @@ class FreemailMailbox(BaseMailbox):
     支持管理员令牌或账号密码两种认证方式
     """
 
+    @classmethod
+    def from_config(cls, config: dict) -> "FreemailMailbox":
+        return cls(
+            api_url=config.get("freemail_api_url", ""),
+            admin_token=config.get("freemail_admin_token", ""),
+            username=config.get("freemail_username", ""),
+            password=config.get("freemail_password", ""),
+            proxy=config.get("proxy"),
+        )
+
     def __init__(self, api_url: str, admin_token: str = "",
                  username: str = "", password: str = "",
                  proxy: str = None):
@@ -1973,6 +1810,16 @@ class FreemailMailbox(BaseMailbox):
 
 class TestmailMailbox(BaseMailbox):
     """testmail.app 邮箱服务，地址格式为 {namespace}.{tag}@inbox.testmail.app。"""
+
+    @classmethod
+    def from_config(cls, config: dict) -> "TestmailMailbox":
+        return cls(
+            api_url=config.get("testmail_api_url", ""),
+            api_key=config.get("testmail_api_key", ""),
+            namespace=config.get("testmail_namespace", ""),
+            tag_prefix=config.get("testmail_tag_prefix", ""),
+            proxy=config.get("proxy"),
+        )
 
     def __init__(
         self,
@@ -2170,6 +2017,20 @@ class DDGEmailMailbox(BaseMailbox):
         "hotmail.com": "imap-mail.outlook.com",
         "yahoo.com": "imap.mail.yahoo.com",
     }
+
+    @classmethod
+    def from_config(cls, config: dict) -> "DDGEmailMailbox":
+        return cls(
+            bearer=config.get("ddg_bearer", ""),
+            imap_host=config.get("ddg_imap_host", ""),
+            imap_user=config.get("ddg_imap_user", ""),
+            imap_pass=config.get("ddg_imap_pass", ""),
+            use_cfworker=config.get("ddg_use_cfworker", "") == "true",
+            cfworker_api_url=config.get("ddg_cfworker_api_url", ""),
+            cfworker_admin_token=config.get("ddg_cfworker_admin_token", ""),
+            cfworker_email=config.get("ddg_cfworker_email", ""),
+            proxy=config.get("proxy"),
+        )
 
     def __init__(self, bearer: str = "", imap_host: str = "",
                  imap_user: str = "", imap_pass: str = "", proxy: str = None,

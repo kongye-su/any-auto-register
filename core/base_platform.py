@@ -1,12 +1,15 @@
 """平台插件基类"""
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Callable, Optional, Protocol
 from enum import Enum
 import random
 import string
 import time
 
+from core.base_captcha import BaseCaptcha
+from core.base_vision import BaseVision
+from core.proxy_pool import ProxyPool
 from core.registration import BrowserRegistrationFlow, ProtocolMailboxFlow, ProtocolOAuthFlow, RegistrationContext, RegistrationResult
 from core.schemas import RefreshedTokens
 
@@ -33,6 +36,12 @@ class Account:
     created_at: int = field(default_factory=lambda: int(time.time()))
 
 
+class OAuthWorker(Protocol):
+    def run_with_cookies(self, *, sso: str, sso_rw: str) -> dict: ...
+
+    def refresh_with_token(self, refresh_token: str) -> dict: ...
+
+
 @dataclass
 class RegisterConfig:
     """注册任务配置"""
@@ -40,6 +49,12 @@ class RegisterConfig:
     captcha_solver: str = "auto"  # auto | <provider_key> | manual
     proxy: Optional[str] = None
     extra: dict = field(default_factory=dict)
+    captcha_factory: Callable[[str, dict], BaseCaptcha] | None = None
+    captcha_configured: Callable[[str, dict], bool] | None = None
+    captcha_keys: Callable[[], list[str]] = field(default=list)
+    phone_callbacks: Callable[[RegistrationContext], tuple] | None = None
+    vision_providers: Callable[[dict], list[BaseVision]] | None = None
+    proxy_pool: ProxyPool | None = None
 
 
 class BasePlatform(ABC):
@@ -339,19 +354,18 @@ class BasePlatform(ABC):
 
     def _make_captcha(self, **kwargs):
         """根据 config 创建验证码解决器"""
-        from .base_captcha import create_captcha_solver
-
         provider_key = str(kwargs.get("provider_key") or "").strip()
         if not provider_key:
             provider_key = self._resolve_captcha_solver()
-        solver = create_captcha_solver(provider_key, self.config.extra)
+        if self.config.captcha_factory is None:
+            raise RuntimeError("未注入验证码 provider 工厂")
+        solver = self.config.captcha_factory(provider_key, self.config.extra)
         solver.ensure_ready()
         return solver
 
     def _has_configured_captcha(self, solver_name: str) -> bool:
-        from .base_captcha import has_captcha_configured
-
-        return has_captcha_configured(solver_name, self.config.extra)
+        configured = self.config.captcha_configured
+        return bool(configured and configured(solver_name, self.config.extra))
 
     def _resolve_captcha_solver(self) -> str:
         candidates = self._get_captcha_solver_candidates()
@@ -371,9 +385,8 @@ class BasePlatform(ABC):
 
         if self.config.executor_type in {"headless", "headed"}:
             try:
-                from infrastructure.provider_settings_repository import ProviderSettingsRepository
-
-                browser_key = ProviderSettingsRepository().get_default_provider_key("captcha")
+                keys = self.config.captcha_keys()
+                browser_key = keys[0] if keys else ""
                 if browser_key and self._has_configured_captcha(browser_key):
                     return [browser_key]
             except Exception:
@@ -390,19 +403,27 @@ class BasePlatform(ABC):
                 candidates.append(normalized)
 
         try:
-            from infrastructure.provider_settings_repository import ProviderSettingsRepository
-
-            repo = ProviderSettingsRepository()
-            for _, definition in repo.list_enabled("captcha"):
-                _append_candidate(definition.provider_key)
+            for key in self.config.captcha_keys():
+                _append_candidate(key)
         except Exception:
-            for solver_name in self.protocol_captcha_order:
-                _append_candidate(solver_name)
+            pass
 
         for solver_name in self.protocol_captcha_order:
             _append_candidate(solver_name)
 
         return candidates
+
+    @classmethod
+    def on_registered(cls, account: Account, log: Callable[[str], None]) -> None:
+        """Run platform-specific follow-up after the account is saved."""
+
+    @classmethod
+    def export_cpa(cls, credentials: dict) -> dict:
+        raise NotImplementedError(f"{cls.name} does not support CPA export")
+
+    @classmethod
+    def create_oauth_worker(cls, log: Callable[[str], None], proxy: str | None) -> OAuthWorker:
+        raise NotImplementedError(f"{cls.name} does not support OAuth workers")
 
     def refresh_lifecycle_tokens(self, account: Account, *, for_cpa: bool = False) -> RefreshedTokens | None:
         """Return refreshed credentials, or None when the account cannot be refreshed."""

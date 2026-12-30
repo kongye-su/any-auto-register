@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from sqlmodel import Session
 
-from core.base_platform import Account, RegisterConfig
+from core.base_mailbox import BaseMailbox
+from core.base_platform import Account, BasePlatform, OAuthWorker, RegisterConfig
 from core.db import AccountModel, AccountCredentialModel, AccountOAuthCredentialModel, AccountSubscriptionModel, engine
 from core.platform_accounts import build_platform_account
 from core.registry import get, list_platforms, load_all
@@ -17,6 +18,8 @@ from core.schemas import (
     PlatformDescriptor,
     RefreshedTokens,
 )
+
+from infrastructure import provider_factory
 
 
 PERSISTED_ACTION_DATA_KEYS = {
@@ -200,18 +203,46 @@ def _build_account_overview(platform: str, data: dict[str, Any]) -> dict[str, An
 
 
 class PlatformRuntime:
+    @staticmethod
+    def registration_config(**kwargs) -> RegisterConfig:
+        return RegisterConfig(
+            **kwargs,
+            captcha_factory=provider_factory.create_captcha_solver,
+            captcha_configured=provider_factory.has_captcha_configured,
+            captcha_keys=provider_factory.enabled_captcha_keys,
+            phone_callbacks=provider_factory.build_phone_callbacks,
+            vision_providers=provider_factory.list_enabled_vision_providers,
+            proxy_pool=provider_factory.proxy_pool,
+        )
+
+    def create_registration_platform(
+        self, platform: str, config: RegisterConfig, *, mailbox: BaseMailbox | None,
+    ) -> BasePlatform:
+        return get(platform)(config=config, mailbox=mailbox)
+
+    def on_registered(self, account: Account, log: Callable[[str], None]) -> None:
+        get(account.platform).on_registered(account, log)
+
+    def export_cpa(self, platform: str, credentials: dict) -> dict:
+        load_all()
+        return get(platform).export_cpa(credentials)
+
+    def create_oauth_worker(self, platform: str, log: Callable[[str], None], proxy: str | None) -> OAuthWorker:
+        load_all()
+        return get(platform).create_oauth_worker(log, proxy)
+
     def check_validity(self, account: Account) -> tuple[bool, dict]:
-        plugin = get(account.platform)(config=RegisterConfig())
+        plugin = get(account.platform)(config=self.registration_config())
         valid = plugin.check_valid(account)
         overview = getattr(plugin, "get_last_check_overview", None)
         return valid, (overview() or {}) if overview else {}
 
     def refresh_tokens(self, account: Account, *, for_cpa: bool = False) -> RefreshedTokens | None:
-        plugin = get(account.platform)(config=RegisterConfig())
+        plugin = get(account.platform)(config=self.registration_config())
         return plugin.refresh_lifecycle_tokens(account, for_cpa=for_cpa)
 
     def refresh_and_sync_cpa(self, account: Account, tokens: RefreshedTokens) -> tuple[str, str]:
-        plugin = get(account.platform)(config=RegisterConfig())
+        plugin = get(account.platform)(config=self.registration_config())
         return plugin.refresh_and_sync_cpa(account, tokens)
 
     def list_platforms(self) -> list[PlatformDescriptor]:
@@ -266,7 +297,7 @@ class PlatformRuntime:
     def get_desktop_state(self, platform: str) -> dict[str, Any]:
         load_all()
         platform_cls = get(platform)
-        instance = platform_cls(config=RegisterConfig())
+        instance = platform_cls(config=self.registration_config())
         return instance.get_desktop_state() or {"available": False}
 
     def execute_action(self, platform: str, account_id: int, action_id: str, params: dict[str, Any]) -> ActionExecutionResult:
@@ -277,7 +308,7 @@ class PlatformRuntime:
                 return ActionExecutionResult(ok=False, error="账号不存在")
 
             platform_cls = get(platform)
-            instance = platform_cls(config=RegisterConfig())
+            instance = platform_cls(config=self.registration_config())
             account = build_platform_account(session, model)
             try:
                 result: dict[str, Any] = instance.execute_action(action_id, account, params)

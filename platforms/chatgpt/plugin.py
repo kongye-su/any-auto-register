@@ -72,11 +72,38 @@ class ChatGPTPlatform(BasePlatform):
         super().__init__(config)
         self.mailbox = mailbox
 
+    @classmethod
+    def on_registered(cls, account: Account, log) -> None:
+        from core.config_store import config_store
+        from .cpa_upload import upload_to_cpa
+
+        api_url = config_store.get("cpa_api_url", "")
+        if not api_url:
+            return
+        extra = account.extra or {}
+        token_data = cls.export_cpa({
+            "email": account.email,
+            "account_id": account.user_id or "",
+            "access_token": extra.get("access_token") or account.token,
+            "refresh_token": extra.get("refresh_token", ""),
+            "id_token": extra.get("id_token", ""),
+            "session_token": extra.get("session_token", ""),
+            "cookies": extra.get("cookies", ""),
+        })
+        ok, message = upload_to_cpa(token_data, api_url=api_url)
+        log(f"  [CPA] {'✓' if ok else '✗'} {message}")
+
+    @classmethod
+    def export_cpa(cls, credentials: dict) -> dict:
+        from .cpa_upload import generate_token_json
+
+        return generate_token_json(SimpleNamespace(**credentials))
+
     def check_valid(self, account: Account) -> bool:
         self._last_check_overview = {}
         try:
             from platforms.chatgpt.payment import fetch_subscription_status_details
-            from core.proxy_pool import proxy_pool
+            proxy_pool = self.config.proxy_pool
             class _A: pass
             a = _A()
             extra = account.extra or {}
@@ -89,7 +116,7 @@ class ChatGPTPlatform(BasePlatform):
             proxy_candidates: list[tuple[str | None, bool]] = []
             if configured_proxy:
                 proxy_candidates.append((configured_proxy, False))
-            else:
+            elif proxy_pool is not None:
                 pooled_proxy = proxy_pool.get_next()
                 if pooled_proxy:
                     proxy_candidates.append((pooled_proxy, True))

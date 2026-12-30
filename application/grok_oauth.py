@@ -4,11 +4,12 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from application.task_commands import TaskCommandsService
+from core.base_platform import OAuthWorker
 from core.datetime_utils import ensure_utc_datetime
 from core.schemas import AccountRecord
 from infrastructure.account_oauth_repository import AccountOAuthRepository
 from infrastructure.accounts_repository import AccountsRepository
-from platforms.grok.protocol_mailbox import GrokProtocolOauthWorker
+from infrastructure.platform_runtime import PlatformRuntime
 
 
 class GrokOAuthService:
@@ -18,13 +19,13 @@ class GrokOAuthService:
         repository: AccountOAuthRepository | None = None,
         worker_factory: Callable[
             [Callable[[str], None], str | None],
-            GrokProtocolOauthWorker,
+            OAuthWorker,
         ] | None = None,
         now_fn: Callable[[], datetime] | None = None,
     ):
         self.repository = repository or AccountOAuthRepository()
         self.worker_factory = worker_factory or (
-            lambda log_fn, proxy: GrokProtocolOauthWorker(log_fn=log_fn, proxy=proxy)
+            lambda log_fn, proxy: PlatformRuntime().create_oauth_worker("grok", log_fn, proxy)
         )
         self.now_fn = now_fn or (lambda: datetime.now(timezone.utc))
 
@@ -60,7 +61,7 @@ class GrokOAuthService:
     def _authorize(
         self,
         account: AccountRecord,
-        worker: GrokProtocolOauthWorker,
+        worker: OAuthWorker,
     ) -> dict[str, str]:
         credentials = self._credential_values(account)
         missing = [name for name in ("sso", "sso_rw") if not credentials.get(name)]
@@ -94,7 +95,7 @@ class GrokOAuthService:
             and str(stored.refresh_token or "").strip()
         )
 
-        def _create_worker() -> GrokProtocolOauthWorker:
+        def _create_worker() -> OAuthWorker:
             resolved_proxy = proxy_resolver() if proxy_resolver else proxy
             if proxy_resolver and not resolved_proxy:
                 raise RuntimeError("OAuth 已启用代理，但代理池中没有可用代理")
