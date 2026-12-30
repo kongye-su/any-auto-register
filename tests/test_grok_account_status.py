@@ -569,7 +569,8 @@ def test_grok_plugin_check_valid_maps_web_check(
     lifecycle,
     plan,
 ):
-    from core.base_platform import Account, RegisterConfig
+    from core.schemas import Account
+    from platforms.base import RegisterConfig
     from platforms.grok import plugin
 
     subject = _account_status_module()
@@ -603,7 +604,8 @@ def test_grok_plugin_check_valid_maps_web_check(
 
 
 def test_grok_plugin_check_valid_reads_sso_from_account_extra(monkeypatch):
-    from core.base_platform import Account, RegisterConfig
+    from core.schemas import Account
+    from platforms.base import RegisterConfig
     from platforms.grok import plugin
 
     subject = _account_status_module()
@@ -632,7 +634,8 @@ def test_grok_plugin_check_valid_reads_sso_from_account_extra(monkeypatch):
 
 
 def test_grok_plugin_check_valid_raises_on_unknown(monkeypatch):
-    from core.base_platform import Account, RegisterConfig
+    from core.schemas import Account
+    from platforms.base import RegisterConfig
     from platforms.grok import plugin
     from platforms.grok.errors import TemporaryUpstreamError
 
@@ -659,7 +662,7 @@ def test_grok_plugin_allows_every_structured_web_plan():
 
 
 def test_grok_plugin_supports_protocol_for_account_checks():
-    from core.base_platform import RegisterConfig
+    from platforms.base import RegisterConfig
     from platforms.grok.plugin import GrokPlatform
 
     platform = GrokPlatform(RegisterConfig())

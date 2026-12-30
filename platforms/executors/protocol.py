@@ -1,6 +1,6 @@
 """纯协议执行器 - 基于 curl_cffi"""
 from curl_cffi import requests as curl_requests
-from ..base_executor import BaseExecutor, Response
+from .base import BaseExecutor, Response
 
 
 class ProtocolExecutor(BaseExecutor):

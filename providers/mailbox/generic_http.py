@@ -16,7 +16,7 @@ from urllib.parse import urlencode
 
 import requests
 
-from core.base_mailbox import BaseMailbox, MailboxAccount
+from providers.mailbox.base import BaseMailbox, MailboxAccount
 from core.tls import mark_session_insecure, suppress_insecure_request_warning
 from providers.mailbox._utils import extract_verification_link
 from providers.registry import register_provider

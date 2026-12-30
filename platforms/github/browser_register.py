@@ -11,7 +11,6 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 from core.chromium import Chromium
-from core.config_store import config_store
 
 from platforms.github.account_status import KEY_COOKIE_NAMES, extract_session_cookie, has_key_session_cookie
 from platforms.github.errors import (
@@ -531,6 +530,7 @@ class GithubBrowserRegister:
         executor_type: str = "headed",
         keep_open_on_failure: bool = False,
         max_session_attempts: int = MAX_SESSION_ATTEMPTS,
+        browser_config: Optional[dict[str, Any]] = None,
     ):
         self.headless = bool(headless)
         self.proxy = proxy
@@ -539,6 +539,7 @@ class GithubBrowserRegister:
         self.executor_type = str(executor_type or ("headless" if headless else "headed"))
         self.keep_open_on_failure = bool(keep_open_on_failure)
         self.max_session_attempts = max(int(max_session_attempts or 1), 1)
+        self.browser_config = dict(browser_config or {})
 
     def run(self, email: str, password: str = "") -> dict:
         email = str(email or "").strip()
@@ -572,7 +573,7 @@ class GithubBrowserRegister:
             launch_options["proxy"] = proxy
 
         with sync_playwright() as playwright:
-            chromium = Chromium(config_store.get_all())
+            chromium = Chromium(self.browser_config)
             context = chromium.launch_persistent_context(playwright, **launch_options)
             page = None
             try:

@@ -1,8 +1,9 @@
 """blink.new 平台插件"""
-from core.base_mailbox import BaseMailbox
-from core.base_platform import Account, AccountStatus, BasePlatform, RegisterConfig
+from providers.mailbox.base import BaseMailbox
+from core.schemas import Account, AccountStatus
+from platforms.base import BasePlatform, RegisterConfig
 from core.registration import LinkSpec, ProtocolMailboxAdapter, RegistrationResult
-from core.registry import register
+from platforms.registry import register
 from platforms.blink.core import BLINK_BASE, BLINK_PRICE_IDS, BlinkRegister, load_blink_account_state
 
 

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from application.task_commands import TaskCommandsService
-from core.base_platform import OAuthWorker
+from platforms.base import OAuthWorker
 from core.datetime_utils import ensure_utc_datetime
 from core.schemas import AccountRecord
 from infrastructure.account_oauth_repository import AccountOAuthRepository

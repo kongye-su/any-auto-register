@@ -4,7 +4,8 @@ import pytest
 from sqlmodel import Session, select
 
 from application.task_handlers.account_check import _run_single_account_check, execute_account_check_task
-from core.base_platform import Account, BasePlatform
+from core.schemas import Account
+from platforms.base import BasePlatform
 from core.db import AccountModel, AccountStateModel, AccountSubscriptionModel, engine
 
 
@@ -96,7 +97,7 @@ def test_task_persists_overview_plan_and_lifecycle(monkeypatch):
 
     monkeypatch.setattr("infrastructure.platform_runtime.get", lambda _platform: OverviewPlatform)
     monkeypatch.setattr(
-        "core.registry.normalize_platform_plan",
+        "platforms.registry.normalize_platform_plan",
         lambda _platform, value: str(value or "unknown"),
     )
     logger = _CaptureLogger()

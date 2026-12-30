@@ -12,7 +12,6 @@ from typing import Callable, Optional
 
 from curl_cffi import requests as cffi_requests
 
-from core.config_store import config_store
 from platforms.grok.core import _rand_name, _rand_password
 from platforms.grok.errors import CredentialRejected, TemporaryUpstreamError
 
@@ -190,15 +189,30 @@ def _resolve_consent_action_id(session, consent_html: str) -> str | None:
     return None
 
 
-def _cached_consent_action_id() -> str:
-    cached = str(config_store.get(GROK_CONSENT_ACTION_CACHE_KEY) or "").strip()
-    return cached or GROK_OAUTH_NEXT_ACTION
+_in_memory_consent_action_id = ""
 
 
-def _store_consent_action_id(action_id: str) -> None:
+def _cached_consent_action_id(
+    config_getter: Callable[[str, str], str] | None = None,
+) -> str:
+    if config_getter is not None:
+        cached = str(config_getter(GROK_CONSENT_ACTION_CACHE_KEY, "") or "").strip()
+        if cached:
+            return cached
+    return _in_memory_consent_action_id or GROK_OAUTH_NEXT_ACTION
+
+
+def _store_consent_action_id(
+    action_id: str,
+    config_setter: Callable[[str, str], None] | None = None,
+) -> None:
+    global _in_memory_consent_action_id
     action_id = str(action_id or "").strip()
-    if action_id:
-        config_store.set(GROK_CONSENT_ACTION_CACHE_KEY, action_id)
+    if not action_id:
+        return
+    _in_memory_consent_action_id = action_id
+    if config_setter is not None:
+        config_setter(GROK_CONSENT_ACTION_CACHE_KEY, action_id)
 
 
 # action ID 失效时全局串行刷新：一个线程解析，其他等锁；
@@ -210,11 +224,14 @@ def _refresh_consent_action_id(
     session,
     consent_html: str,
     stale_action_id: str,
+    *,
+    config_getter: Callable[[str, str], str] | None = None,
+    config_setter: Callable[[str, str], None] | None = None,
 ) -> str:
     """失效时 single-flight 解析并缓存新的 Next-Action。"""
     stale_action_id = str(stale_action_id or "").strip()
     with _consent_action_refresh_lock:
-        cached = _cached_consent_action_id()
+        cached = _cached_consent_action_id(config_getter) if config_getter is not None else _cached_consent_action_id()
         if cached and cached != stale_action_id:
             return cached
         resolved = str(_resolve_consent_action_id(session, consent_html) or "").strip()
@@ -222,7 +239,10 @@ def _refresh_consent_action_id(
             raise RuntimeError("Grok OAuth 无法解析 consent action ID")
         if resolved != stale_action_id:
             try:
-                _store_consent_action_id(resolved)
+                if config_setter is not None:
+                    _store_consent_action_id(resolved, config_setter)
+                else:
+                    _store_consent_action_id(resolved)
             except Exception:
                 # 缓存写失败不阻断本次授权
                 pass
@@ -293,9 +313,13 @@ class GrokProtocolOauthWorker:
         *,
         proxy: str | None = None,
         log_fn: Callable[[str], None] = print,
+        config_getter: Callable[[str, str], str] | None = None,
+        config_setter: Callable[[str, str], None] | None = None,
     ):
         self.proxy = proxy
         self.log = log_fn
+        self._config_getter = config_getter
+        self._config_setter = config_setter
 
     def _new_session(self):
         session = cffi_requests.Session(impersonate="chrome131")
@@ -384,13 +408,23 @@ class GrokProtocolOauthWorker:
         found."，即 x.ai 重新部署导致构建哈希变化），则从 consent 页引用的
         JS chunk 中重新解析当前 action ID，更新缓存后重试一次。
         """
-        action_id = _cached_consent_action_id()
+        action_id = (
+            _cached_consent_action_id(self._config_getter)
+            if self._config_getter is not None
+            else _cached_consent_action_id()
+        )
         self.log("Grok OAuth: 确认授权")
         consent_response = self._post_consent(session, consent_url, flow, action_id)
 
         if _consent_action_not_found(consent_response):
             self.log("Grok OAuth: Next-Action 已失效，重新解析")
-            resolved = _refresh_consent_action_id(session, consent_html, action_id)
+            resolved = _refresh_consent_action_id(
+                session,
+                consent_html,
+                action_id,
+                config_getter=self._config_getter,
+                config_setter=self._config_setter,
+            )
             if resolved != action_id:
                 self.log(f"Grok OAuth: 已更新 Next-Action = {resolved}")
             consent_response = self._post_consent(session, consent_url, flow, resolved)

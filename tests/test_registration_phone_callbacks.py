@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from core.base_platform import RegisterConfig
-from core.base_sms import SmsActivation
+from platforms.base import RegisterConfig
+from providers.sms.base import SmsActivation
 from core.registration import BrowserRegistrationAdapter, BrowserRegistrationFlow, RegistrationContext, RegistrationResult
 from infrastructure.platform_runtime import PlatformRuntime
 from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository

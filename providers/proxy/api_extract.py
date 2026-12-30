@@ -7,7 +7,7 @@ import threading
 from typing import Optional
 
 import requests
-from core.proxy_providers import BaseProxyProvider
+from providers.proxy.base import BaseProxyProvider
 from providers.registry import register_provider
 
 logger = logging.getLogger(__name__)

@@ -11,8 +11,8 @@ IDENTITY_PROVIDER_ALIASES = {
     "mailbox": "mailbox",
     "oauth": "oauth_browser",
     "oauth_browser": "oauth_browser",
-    "oauth_manual": "oauth_browser",   # backward-compat
-    "manual_oauth": "oauth_browser",   # backward-compat
+    "oauth_manual": "oauth_browser",
+    "manual_oauth": "oauth_browser",
 }
 
 OAUTH_PROVIDER_ALIASES = {
@@ -115,10 +115,6 @@ class BrowserOAuthIdentityProvider(BaseIdentityProvider):
                 "oauth_email_hint": self.extra.get("oauth_email_hint", ""),
             },
         )
-
-
-# Backward-compat alias
-ManualOAuthIdentityProvider = BrowserOAuthIdentityProvider
 
 
 def create_identity_provider(mode: Optional[str], *, mailbox=None, extra: dict = None) -> BaseIdentityProvider:

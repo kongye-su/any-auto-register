@@ -6,8 +6,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from core.base_platform import Account, RegisterConfig
-from core.registry import get, load_all, list_platforms
+from core.schemas import Account
+from platforms.base import RegisterConfig
+from platforms.registry import get, load_all, list_platforms
 from platforms.github import account_status as github_status
 from platforms.github.account_status import GithubAccountStatusClient, extract_session_cookie, has_key_session_cookie
 from platforms.github.browser_register import (

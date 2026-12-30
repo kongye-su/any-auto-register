@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from core.base_platform import Account, RegisterConfig
+from core.schemas import Account
+from platforms.base import RegisterConfig
 from infrastructure.platform_runtime import PlatformRuntime
 from infrastructure.provider_settings_repository import ProviderSettingsRepository
 from providers.captcha.local_solver import LocalSolverCaptcha

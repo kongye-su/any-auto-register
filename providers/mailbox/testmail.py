@@ -1,5 +1,5 @@
 """TestmailMailbox email provider."""
-from core.base_mailbox import BaseMailbox, MailboxAccount
+from providers.mailbox.base import BaseMailbox, MailboxAccount
 from providers.mailbox._utils import extract_verification_link, normalize_api_base_url
 from providers.registry import register_provider
 

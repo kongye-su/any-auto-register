@@ -1,5 +1,5 @@
 """Manual captcha solver — blocks waiting for human input."""
-from core.base_captcha import BaseCaptcha
+from providers.captcha.base import BaseCaptcha
 from providers.registry import register_provider
 
 

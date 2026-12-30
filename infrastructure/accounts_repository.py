@@ -19,7 +19,7 @@ from core.db import (
     engine,
     save_account,
 )
-from core.base_platform import Account
+from core.schemas import Account
 from core.platform_accounts import build_platform_account
 from core.schemas import AccountRecord, AccountStats, RefreshedTokens
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.base_mailbox import MailboxAccount
+from providers.mailbox.base import MailboxAccount
 from providers.mailbox.ddg_email import DDGEmailMailbox
 from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
 

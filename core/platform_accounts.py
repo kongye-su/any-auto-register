@@ -4,8 +4,8 @@ from typing import Any
 
 from sqlmodel import Session, select
 
-from core.base_platform import Account as PlatformAccount
-from core.base_platform import AccountStatus
+from core.schemas import Account as PlatformAccount
+from core.schemas import AccountStatus
 from core.db import AccountModel, AccountCredentialModel, AccountOAuthCredentialModel, AccountProviderResourceModel, AccountStateModel, AccountSubscriptionModel
 
 

@@ -5,7 +5,7 @@ import base64
 import re
 from typing import Any
 
-from core.base_vision import BaseVision
+from providers.vision.base import BaseVision
 from core.tls import insecure_request
 from providers.registry import register_provider
 

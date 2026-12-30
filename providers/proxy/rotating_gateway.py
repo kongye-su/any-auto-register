@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from core.proxy_providers import BaseProxyProvider
+from providers.proxy.base import BaseProxyProvider
 from providers.registry import register_provider
 
 

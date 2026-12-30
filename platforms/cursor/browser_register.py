@@ -733,7 +733,7 @@ class CursorBrowserRegister:
             if not tok:
                 raise RuntimeError("未获取到 WorkosCursorSessionToken")
 
-            from platforms.cursor.switch import get_cursor_user_info
+            from platforms.cursor.core import get_cursor_user_info
             user_info = get_cursor_user_info(tok) or {}
             resolved_email = user_info.get("email", email)
             self.log(f"注册成功: {resolved_email}")

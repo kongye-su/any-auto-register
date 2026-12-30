@@ -1,12 +1,12 @@
 """ChatGPT / Codex CLI 平台插件"""
 import secrets
 from types import SimpleNamespace
-from core.base_platform import BasePlatform, Account, AccountStatus, RegisterConfig
-from core.base_mailbox import BaseMailbox
 from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
 from core.registration.helpers import resolve_timeout
-from core.registry import register
-from core.schemas import RefreshedTokens
+from core.schemas import Account, AccountStatus, RefreshedTokens
+from platforms.base import BasePlatform, RegisterConfig
+from platforms.registry import register
+from providers.mailbox.base import BaseMailbox
 
 
 def _result_text(result, key: str) -> str:
@@ -63,7 +63,6 @@ class ChatGPTPlatform(BasePlatform):
         "query_state",      # Query account state/quota
         "refresh_token",    # Refresh auth token
         "generate_link",    # Generate payment link
-        "switch_desktop",   # Switch to Codex desktop
         "upload_cpa",       # Upload to CPA system
         "upload_tm",        # Upload to Team Manager
     ]
@@ -73,11 +72,11 @@ class ChatGPTPlatform(BasePlatform):
         self.mailbox = mailbox
 
     @classmethod
-    def on_registered(cls, account: Account, log) -> None:
-        from core.config_store import config_store
+    def on_registered(cls, account: Account, log, *, config: dict[str, str] | None = None) -> None:
         from .cpa_upload import upload_to_cpa
 
-        api_url = config_store.get("cpa_api_url", "")
+        cfg = config or {}
+        api_url = cfg.get("cpa_api_url", "")
         if not api_url:
             return
         extra = account.extra or {}
@@ -90,7 +89,7 @@ class ChatGPTPlatform(BasePlatform):
             "session_token": extra.get("session_token", ""),
             "cookies": extra.get("cookies", ""),
         })
-        ok, message = upload_to_cpa(token_data, api_url=api_url)
+        ok, message = upload_to_cpa(token_data, api_url=api_url, api_key=cfg.get("cpa_api_key", ""))
         log(f"  [CPA] {'✓' if ok else '✗'} {message}")
 
     @classmethod
@@ -258,7 +257,6 @@ class ChatGPTPlatform(BasePlatform):
     @classmethod
     def get_platform_actions(cls) -> list:
         return [
-            {"id": "switch_account", "label": "切换到 Codex 桌面端", "params": []},
             {"id": "get_account_state", "label": "查询账号状态/订阅", "params": []},
             {"id": "refresh_token", "label": "刷新 Token", "params": []},
             {"id": "payment_link", "label": "生成支付链接",
@@ -279,11 +277,6 @@ class ChatGPTPlatform(BasePlatform):
                  {"key": "api_key", "label": "TM API Key", "type": "text"},
              ]},
         ]
-
-    def get_desktop_state(self) -> dict:
-        from platforms.chatgpt.switch import get_codex_desktop_state
-
-        return get_codex_desktop_state()
 
     def refresh_lifecycle_tokens(self, account: Account, *, for_cpa: bool = False) -> RefreshedTokens | None:
         from .token_refresh import TokenRefreshManager
@@ -311,7 +304,6 @@ class ChatGPTPlatform(BasePlatform):
         )
 
     def refresh_and_sync_cpa(self, account: Account, tokens: RefreshedTokens) -> tuple[str, str]:
-        from core.config_store import config_store
         from .cpa_upload import generate_token_json, upload_to_cpa
         from .token_refresh import TokenRefreshManager
 
@@ -321,7 +313,7 @@ class ChatGPTPlatform(BasePlatform):
         if not valid:
             return "dead", error or ""
 
-        config = config_store.get_all()
+        config = self._get_config_all()
         api_url = config.get("cpa_api_url")
         api_key = config.get("cpa_api_key")
         if not api_url or not api_key:
@@ -338,7 +330,6 @@ class ChatGPTPlatform(BasePlatform):
 
     def _execute_platform_action(self, action_id: str, account: Account, params: dict) -> dict:
         """Handle ChatGPT-specific actions."""
-        proxy = self.config.proxy if self.config else None
         extra = account.extra or {}
 
         class _A: pass
@@ -354,65 +345,23 @@ class ChatGPTPlatform(BasePlatform):
         a.user_id = account.user_id or ""
         a.account_id = account.user_id or ""
 
-        if action_id == "switch_desktop":
-            from platforms.chatgpt.switch import (
-                close_codex_app,
-                extract_session_token,
-                fetch_chatgpt_account_state,
-                get_codex_desktop_state,
-                read_current_codex_account,
-                restart_codex_app,
-                switch_codex_account,
-            )
-
-            session_token = extract_session_token(a.session_token, a.cookies)
-            if not session_token:
-                return {"ok": False, "error": "Switch to Codex desktop requires session_token"}
-
-            close_ok, close_msg = close_codex_app()
-            switch_ok, switch_data = switch_codex_account(session_token=session_token, cookies=a.cookies)
-            if not switch_ok:
-                return {"ok": False, "error": switch_data.get("error", "Switch failed")}
-
-            remote_state = fetch_chatgpt_account_state(
-                access_token=a.access_token,
-                session_token=session_token,
-                cookies=a.cookies,
-                proxy=proxy,
-            )
-            local_state = read_current_codex_account()
-            restart_ok, restart_msg = restart_codex_app()
-            message_parts = [switch_data.get("message", "Codex credentials written")]
-            if close_msg:
-                message_parts.append(close_msg)
-            if restart_msg:
-                message_parts.append(restart_msg)
-            data = {
-                "message": ".".join(part for part in message_parts if part),
-                "close": {"ok": close_ok, "message": close_msg},
-                "restart": {"ok": restart_ok, "message": restart_msg},
-                "local_app_account": local_state,
-                "desktop_app_state": get_codex_desktop_state(),
-                "remote_state": remote_state,
-                "switch_details": switch_data,
-            }
-            if remote_state.get("access_token"):
-                data["access_token"] = remote_state["access_token"]
-            if remote_state.get("refresh_token"):
-                data["refresh_token"] = remote_state["refresh_token"]
-            return {"ok": True, "data": data}
-
         if action_id == "upload_cpa":
             from platforms.chatgpt.cpa_upload import upload_to_cpa, generate_token_json
             token_data = generate_token_json(a)
-            ok, msg = upload_to_cpa(token_data, api_url=params.get("api_url"),
-                                    api_key=params.get("api_key"))
+            ok, msg = upload_to_cpa(
+                token_data,
+                api_url=params.get("api_url") or self._get_config("cpa_api_url"),
+                api_key=params.get("api_key") or self._get_config("cpa_api_key"),
+            )
             return {"ok": ok, "data": msg}
 
         if action_id == "upload_tm":
             from platforms.chatgpt.cpa_upload import upload_to_team_manager
-            ok, msg = upload_to_team_manager(a, api_url=params.get("api_url"),
-                                             api_key=params.get("api_key"))
+            ok, msg = upload_to_team_manager(
+                a,
+                api_url=params.get("api_url") or self._get_config("team_manager_url"),
+                api_key=params.get("api_key") or self._get_config("team_manager_key"),
+            )
             return {"ok": ok, "data": msg}
 
         raise NotImplementedError(f"Unknown action: {action_id}")
@@ -429,7 +378,7 @@ class ChatGPTPlatform(BasePlatform):
         a.session_token = extra.get("session_token", "")
         a.cookies = extra.get("cookies", "")
 
-        from platforms.chatgpt.switch import fetch_chatgpt_account_state, get_codex_desktop_state, read_current_codex_account
+        from platforms.chatgpt.account_status import fetch_chatgpt_account_state
 
         data = fetch_chatgpt_account_state(
             access_token=a.access_token,
@@ -437,8 +386,6 @@ class ChatGPTPlatform(BasePlatform):
             cookies=a.cookies,
             proxy=proxy,
         )
-        data["local_app_account"] = read_current_codex_account()
-        data["desktop_app_state"] = get_codex_desktop_state()
         return {"ok": True, "data": data}
 
     def _handle_refresh_token(self, account: Account, params: dict) -> dict:
@@ -459,7 +406,7 @@ class ChatGPTPlatform(BasePlatform):
         if result.success:
             data = {"access_token": result.access_token, "refresh_token": result.refresh_token}
             try:
-                from platforms.chatgpt.switch import fetch_chatgpt_account_state
+                from platforms.chatgpt.account_status import fetch_chatgpt_account_state
                 data["account_state"] = fetch_chatgpt_account_state(
                     access_token=result.access_token,
                     session_token=a.session_token,

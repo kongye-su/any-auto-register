@@ -1,10 +1,11 @@
 """anything.com 平台插件。"""
 from __future__ import annotations
 
-from core.base_mailbox import BaseMailbox
-from core.base_platform import Account, AccountStatus, BasePlatform, RegisterConfig
+from providers.mailbox.base import BaseMailbox
+from core.schemas import Account, AccountStatus
+from platforms.base import BasePlatform, RegisterConfig
 from core.registration import LinkSpec, ProtocolMailboxAdapter, RegistrationResult
-from core.registry import register
+from platforms.registry import register
 from platforms.anything.core import (
     ANYTHING_BASE,
     ANYTHING_CHECKOUT_LOOKUPS,

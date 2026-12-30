@@ -1,8 +1,9 @@
 """Cerebras Cloud 平台插件"""
-from core.base_platform import BasePlatform, Account, AccountStatus, RegisterConfig
-from core.base_mailbox import BaseMailbox
+from core.schemas import Account, AccountStatus
+from platforms.base import BasePlatform, RegisterConfig
+from providers.mailbox.base import BaseMailbox
 from core.registration import OtpSpec, ProtocolMailboxAdapter, RegistrationResult
-from core.registry import register
+from platforms.registry import register
 
 
 @register
@@ -61,7 +62,7 @@ class CerebrasPlatform(BasePlatform):
         if not api_key:
             return False
         try:
-            from core.executors.protocol import ProtocolExecutor
+            from platforms.executors.protocol import ProtocolExecutor
             ex = ProtocolExecutor(proxy=self.config.proxy if self.config else None)
             r = ex.get(
                 "https://api.cerebras.ai/v1/models",

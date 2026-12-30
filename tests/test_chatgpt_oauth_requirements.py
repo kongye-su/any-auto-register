@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.base_platform import RegisterConfig
+from platforms.base import RegisterConfig
 from platforms.chatgpt import browser_register as browser_register_module
 from platforms.chatgpt.plugin import (
     ChatGPTPlatform,

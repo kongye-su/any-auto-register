@@ -1,7 +1,7 @@
 """Trae OAuth 浏览器流程。"""
 import time
 
-from core.executors.protocol import ProtocolExecutor
+from platforms.executors.protocol import ProtocolExecutor
 from core.oauth_browser import (
     OAuthBrowser,
     browser_login_method_text,

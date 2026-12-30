@@ -4,9 +4,9 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from typing import Any
 
 from application.task_logger import TaskLogger
-from core.base_identity import normalize_identity_provider
-from core.base_mailbox import MailboxAccount
-from core.registry import get
+from core.identity import normalize_identity_provider
+from providers.mailbox.base import MailboxAccount
+from platforms.registry import get
 from core.schemas import TASK_STATUS_CANCELLED, TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED
 from infrastructure.platform_runtime import PlatformRuntime
 from infrastructure.provider_factory import (

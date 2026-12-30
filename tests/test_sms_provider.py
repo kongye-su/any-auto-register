@@ -5,7 +5,7 @@ from threading import Lock
 
 import pytest
 
-from core.base_sms import PhoneCallbackController, SmsActivation
+from providers.sms.base import PhoneCallbackController, SmsActivation
 from infrastructure.provider_factory import create_sms_driver
 from providers.sms import herosms as sms_module
 from providers.sms.herosms import HeroSmsProvider

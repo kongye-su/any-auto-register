@@ -3,7 +3,31 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import Enum
+import time
 from typing import Any, Optional
+
+
+class AccountStatus(str, Enum):
+    REGISTERED   = "registered"
+    TRIAL        = "trial"
+    SUBSCRIBED   = "subscribed"
+    EXPIRED      = "expired"
+    INVALID      = "invalid"
+
+
+@dataclass
+class Account:
+    platform: str
+    email: str
+    password: str
+    user_id: str = ""
+    region: str = ""
+    token: str = ""
+    status: AccountStatus = AccountStatus.REGISTERED
+    trial_end_time: int = 0       # unix timestamp
+    extra: dict = field(default_factory=dict)  # 平台自定义字段
+    created_at: int = field(default_factory=lambda: int(time.time()))
 
 
 @dataclass(slots=True, frozen=True)

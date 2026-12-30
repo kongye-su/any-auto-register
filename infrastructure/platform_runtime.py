@@ -5,12 +5,11 @@ from typing import Any, Callable
 
 from sqlmodel import Session
 
-from core.base_mailbox import BaseMailbox
-from core.base_platform import Account, BasePlatform, OAuthWorker, RegisterConfig
+from core.config_store import config_store
 from core.db import AccountModel, AccountCredentialModel, AccountOAuthCredentialModel, AccountSubscriptionModel, engine
 from core.platform_accounts import build_platform_account
-from core.registry import get, list_platforms, load_all
 from core.schemas import (
+    Account,
     ActionExecutionResult,
     ActionParameter,
     PlatformAction,
@@ -18,6 +17,9 @@ from core.schemas import (
     PlatformDescriptor,
     RefreshedTokens,
 )
+from platforms.base import BasePlatform, OAuthWorker, RegisterConfig
+from platforms.registry import get, list_platforms, load_all
+from providers.mailbox.base import BaseMailbox
 
 from infrastructure import provider_factory
 
@@ -46,7 +48,7 @@ PERSISTED_ACTION_DATA_KEYS = {
     "authToken",
 }
 
-STATEFUL_ACTION_IDS = {"get_account_state", "switch_account", "query_state", "switch_desktop"}
+STATEFUL_ACTION_IDS = {"get_account_state", "query_state"}
 CASHIER_URL_ACTION_IDS = {
     "payment_link",
     "payment_link_browser",
@@ -178,23 +180,6 @@ def _build_account_overview(platform: str, data: dict[str, Any]) -> dict[str, An
         if breakdowns:
             overview["usage_breakdowns"] = breakdowns
 
-    if isinstance(data.get("local_app_account"), dict):
-        overview["local_matches_target"] = bool(data["local_app_account"].get("matches_target"))
-        if data["local_app_account"].get("matches_target"):
-            overview["chips"].append("当前")
-
-    if isinstance(data.get("desktop_app_state"), dict):
-        desktop_state = data["desktop_app_state"]
-        overview["desktop_app_state"] = {
-            "app_name": desktop_state.get("app_name"),
-            "running": bool(desktop_state.get("running")),
-            "ready": bool(desktop_state.get("ready")),
-            "configured": bool(desktop_state.get("configured")),
-            "installed": bool(desktop_state.get("installed")),
-            "status_label": desktop_state.get("status_label", ""),
-            "ready_label": desktop_state.get("ready_label", ""),
-        }
-
     if data.get("quota_note"):
         overview["quota_note"] = data.get("quota_note")
 
@@ -213,6 +198,9 @@ class PlatformRuntime:
             phone_callbacks=provider_factory.build_phone_callbacks,
             vision_providers=provider_factory.list_enabled_vision_providers,
             proxy_pool=provider_factory.proxy_pool,
+            config_getter=config_store.get,
+            config_setter=config_store.set,
+            config_all=config_store.get_all,
         )
 
     def create_registration_platform(
@@ -221,7 +209,7 @@ class PlatformRuntime:
         return get(platform)(config=config, mailbox=mailbox)
 
     def on_registered(self, account: Account, log: Callable[[str], None]) -> None:
-        get(account.platform).on_registered(account, log)
+        get(account.platform).on_registered(account, log, config=config_store.get_all())
 
     def export_cpa(self, platform: str, credentials: dict) -> dict:
         load_all()
@@ -229,7 +217,12 @@ class PlatformRuntime:
 
     def create_oauth_worker(self, platform: str, log: Callable[[str], None], proxy: str | None) -> OAuthWorker:
         load_all()
-        return get(platform).create_oauth_worker(log, proxy)
+        return get(platform).create_oauth_worker(
+            log,
+            proxy,
+            config_getter=config_store.get,
+            config_setter=config_store.set,
+        )
 
     def check_validity(self, account: Account) -> tuple[bool, dict]:
         plugin = get(account.platform)(config=self.registration_config())
@@ -293,12 +286,6 @@ class PlatformRuntime:
         load_all()
         platform_cls = get(platform)
         return platform_cls.get_platform_capabilities()
-
-    def get_desktop_state(self, platform: str) -> dict[str, Any]:
-        load_all()
-        platform_cls = get(platform)
-        instance = platform_cls(config=self.registration_config())
-        return instance.get_desktop_state() or {"available": False}
 
     def execute_action(self, platform: str, account_id: int, action_id: str, params: dict[str, Any]) -> ActionExecutionResult:
         load_all()

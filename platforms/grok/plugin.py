@@ -1,13 +1,14 @@
 from datetime import datetime, timezone
 
 from core.datetime_utils import ensure_utc_datetime
-from core.base_platform import BasePlatform, Account, AccountStatus, RegisterConfig
-from core.base_mailbox import BaseMailbox
 from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
 from core.registration.helpers import resolve_timeout
-from core.registry import register
+from core.schemas import Account, AccountStatus
+from platforms.base import BasePlatform, RegisterConfig
 from platforms.grok.account_status import GrokWebStatusClient
 from platforms.grok.errors import TemporaryUpstreamError
+from platforms.registry import register
+from providers.mailbox.base import BaseMailbox
 
 
 def _format_grok_cpa_timestamp(value: datetime | str | None) -> str:
@@ -34,10 +35,15 @@ class GrokPlatform(BasePlatform):
         self._last_check_overview: dict = {}
 
     @classmethod
-    def create_oauth_worker(cls, log, proxy):
+    def create_oauth_worker(cls, log, proxy, *, config_getter=None, config_setter=None):
         from .protocol_mailbox import GrokProtocolOauthWorker
 
-        return GrokProtocolOauthWorker(log_fn=log, proxy=proxy)
+        return GrokProtocolOauthWorker(
+            log_fn=log,
+            proxy=proxy,
+            config_getter=config_getter,
+            config_setter=config_setter,
+        )
 
     @classmethod
     def export_cpa(cls, credentials: dict) -> dict:

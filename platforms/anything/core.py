@@ -9,7 +9,7 @@ from urllib.parse import unquote, urlparse
 
 from curl_cffi.requests import Session
 
-from core.base_platform import Account
+from core.schemas import Account
 
 ANYTHING_BASE = "https://www.anything.com"
 ANYTHING_GRAPHQL = f"{ANYTHING_BASE}/api/graphql"

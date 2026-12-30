@@ -7,7 +7,7 @@ from core.oauth_browser import (
     finalize_oauth_email,
     oauth_provider_label,
 )
-from platforms.cursor.switch import get_cursor_user_info
+from platforms.cursor.core import get_cursor_user_info
 
 
 def register_with_browser_oauth(

@@ -2,38 +2,27 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Callable, Optional, Protocol
-from enum import Enum
 import random
 import string
-import time
 
-from core.base_captcha import BaseCaptcha
-from core.base_vision import BaseVision
-from core.proxy_pool import ProxyPool
-from core.registration import BrowserRegistrationFlow, ProtocolMailboxFlow, ProtocolOAuthFlow, RegistrationContext, RegistrationResult
-from core.schemas import RefreshedTokens
-
-
-class AccountStatus(str, Enum):
-    REGISTERED   = "registered"
-    TRIAL        = "trial"
-    SUBSCRIBED   = "subscribed"
-    EXPIRED      = "expired"
-    INVALID      = "invalid"
+from core.registration import (
+    BrowserRegistrationFlow,
+    ProtocolMailboxFlow,
+    ProtocolOAuthFlow,
+    RegistrationContext,
+    RegistrationResult,
+)
+from core.schemas import Account, AccountStatus, RefreshedTokens
+from providers.captcha.base import BaseCaptcha
+from providers.vision.base import BaseVision
 
 
-@dataclass
-class Account:
-    platform: str
-    email: str
-    password: str
-    user_id: str = ""
-    region: str = ""
-    token: str = ""
-    status: AccountStatus = AccountStatus.REGISTERED
-    trial_end_time: int = 0       # unix timestamp
-    extra: dict = field(default_factory=dict)  # 平台自定义字段
-    created_at: int = field(default_factory=lambda: int(time.time()))
+class ProxyPoolProtocol(Protocol):
+    def get_next(self) -> Optional[str]: ...
+
+    def report_success(self, url: str) -> None: ...
+
+    def report_fail(self, url: str) -> None: ...
 
 
 class OAuthWorker(Protocol):
@@ -54,7 +43,10 @@ class RegisterConfig:
     captcha_keys: Callable[[], list[str]] = field(default=list)
     phone_callbacks: Callable[[RegistrationContext], tuple] | None = None
     vision_providers: Callable[[dict], list[BaseVision]] | None = None
-    proxy_pool: ProxyPool | None = None
+    proxy_pool: ProxyPoolProtocol | None = None
+    config_getter: Callable[[str, str], str] | None = None
+    config_setter: Callable[[str, str], None] | None = None
+    config_all: Callable[[], dict[str, str]] | None = None
 
 
 class BasePlatform(ABC):
@@ -77,13 +69,24 @@ class BasePlatform(ABC):
         self.config = config or RegisterConfig()
         self._log_fn = print
         self.config.executor_type = self._resolve_executor_type(self.config.executor_type)
-            
 
     def set_logger(self, logger):
         self._log_fn = logger or print
 
     def log(self, message: str):
         self._log_fn(message)
+
+    def _get_config(self, key: str, default: str = "") -> str:
+        getter = self.config.config_getter if self.config else None
+        if getter is not None:
+            return str(getter(key, default) or default)
+        return default
+
+    def _get_config_all(self) -> dict[str, str]:
+        loader = self.config.config_all if self.config else None
+        if loader is not None:
+            return dict(loader() or {})
+        return {}
 
     def _resolve_executor_type(self, requested: str) -> str:
         if requested == "default":
@@ -203,23 +206,15 @@ class BasePlatform(ABC):
         """
         return cls.get_capability_actions()
 
-    def get_desktop_state(self) -> dict:
-        return {
-            "available": False,
-            "message": f"{self.display_name or self.name} 暂未提供桌面应用状态探测",
-        }
-
     def execute_action(self, action_id: str, account: Account, params: dict) -> dict:
         """
         Execute platform-specific action, return {"ok": bool, "data": any, "error": str}
         """
-        # Try to handle as standard capability first
         if action_id in self.capabilities:
             return self._handle_capability(action_id, account, params)
-        
-        # Fallback to platform-specific implementation
+
         raise NotImplementedError(f"Platform {self.name} does not support action: {action_id}")
-    
+
     def _handle_capability(self, capability_id: str, account: Account, params: dict) -> dict:
         """Handle standard capabilities with default implementations."""
         try:
@@ -229,8 +224,6 @@ class BasePlatform(ABC):
                 return self._handle_refresh_token(account, params)
             elif capability_id == "generate_link":
                 return self._handle_generate_link(account, params)
-            elif capability_id == "switch_desktop":
-                return self._handle_switch_desktop(account, params)
             elif capability_id == "upload_cpa":
                 return self._handle_upload_cpa(account, params)
             elif capability_id == "upload_tm":
@@ -246,78 +239,68 @@ class BasePlatform(ABC):
             elif capability_id == "create_api_key":
                 return self._handle_create_api_key(account, params)
             else:
-                # Fall back to platform-specific implementation
                 return self._execute_platform_action(capability_id, account, params)
         except NotImplementedError:
-            # If platform doesn't implement the capability, return error
             return {"ok": False, "error": f"Capability {capability_id} not implemented for {self.display_name}"}
-    
+
     def _execute_platform_action(self, action_id: str, account: Account, params: dict) -> dict:
         """Override this method in platform classes for custom actions."""
         raise NotImplementedError(f"Platform {self.name} does not implement action: {action_id}")
-    
-    # Default handlers for standard capabilities
+
     def _handle_query_state(self, account: Account, params: dict) -> dict:
         """Default query_state handler - calls get_quota or returns basic state."""
         quota_data = self.get_quota(account)
         if quota_data:
             return {"ok": True, "data": quota_data}
         return {
-            "ok": True, 
+            "ok": True,
             "data": {
                 "status": account.status.value,
                 "user_id": account.user_id,
                 "email": account.email,
                 "platform": account.platform,
-            }
+            },
         }
-    
+
     def _handle_refresh_token(self, account: Account, params: dict) -> dict:
         """Default refresh_token handler - platform should override."""
         raise NotImplementedError(f"Token refresh not implemented for {self.display_name}")
-    
+
     def _handle_generate_link(self, account: Account, params: dict) -> dict:
         """Default generate_link handler - calls get_trial_url."""
         trial_url = self.get_trial_url(account)
         if trial_url:
             return {"ok": True, "data": {"url": trial_url, "message": "Trial link generated"}}
         raise NotImplementedError(f"Link generation not implemented for {self.display_name}")
-    
-    def _handle_switch_desktop(self, account: Account, params: dict) -> dict:
-        """Default switch_desktop handler - platform should override."""
-        raise NotImplementedError(f"Desktop switch not implemented for {self.display_name}")
-    
+
     def _handle_upload_cpa(self, account: Account, params: dict) -> dict:
         """Default upload_cpa handler - platform should override."""
         raise NotImplementedError(f"CPA upload not implemented for {self.display_name}")
-    
+
     def _handle_upload_tm(self, account: Account, params: dict) -> dict:
         """Default upload_tm handler - platform should override."""
         raise NotImplementedError(f"Team Manager upload not implemented for {self.display_name}")
-    
+
     def _handle_check_trial(self, account: Account, params: dict) -> dict:
         """Default check_trial handler - platform should override."""
         raise NotImplementedError(f"Trial check not implemented for {self.display_name}")
-    
+
     def _handle_generate_link_browser(self, account: Account, params: dict) -> dict:
         """Default generate_link_browser handler - platform should override."""
         raise NotImplementedError(f"Browser link generation not implemented for {self.display_name}")
-    
+
     def _handle_create_api_key(self, account: Account, params: dict) -> dict:
         """Default create_api_key handler - platform should override."""
         raise NotImplementedError(f"API key creation not implemented for {self.display_name}")
-    
+
     @classmethod
     def get_platform_capabilities(cls) -> list:
         return list(cls.capabilities)
 
     @classmethod
     def get_capability_actions(cls) -> list:
-        """
-        Return actions list for backward compatibility.
-        Maps capabilities to action definitions, with per-platform overrides.
-        """
-        from .capability_registry import CapabilityRegistry
+        """Map declared capabilities to action definitions with per-platform overrides."""
+        from core.capability_registry import CapabilityRegistry
 
         overrides = getattr(cls, "capability_overrides", {}) or {}
         actions = []
@@ -414,7 +397,13 @@ class BasePlatform(ABC):
         return candidates
 
     @classmethod
-    def on_registered(cls, account: Account, log: Callable[[str], None]) -> None:
+    def on_registered(
+        cls,
+        account: Account,
+        log: Callable[[str], None],
+        *,
+        config: dict[str, str] | None = None,
+    ) -> None:
         """Run platform-specific follow-up after the account is saved."""
 
     @classmethod
@@ -422,7 +411,14 @@ class BasePlatform(ABC):
         raise NotImplementedError(f"{cls.name} does not support CPA export")
 
     @classmethod
-    def create_oauth_worker(cls, log: Callable[[str], None], proxy: str | None) -> OAuthWorker:
+    def create_oauth_worker(
+        cls,
+        log: Callable[[str], None],
+        proxy: str | None,
+        *,
+        config_getter: Callable[[str, str], str] | None = None,
+        config_setter: Callable[[str, str], None] | None = None,
+    ) -> OAuthWorker:
         raise NotImplementedError(f"{cls.name} does not support OAuth workers")
 
     def refresh_lifecycle_tokens(self, account: Account, *, for_cpa: bool = False) -> RefreshedTokens | None:
@@ -454,11 +450,11 @@ class BasePlatform(ABC):
         raise RuntimeError("；".join(errors))
 
     def _get_identity_provider_name(self) -> str:
-        from .base_identity import normalize_identity_provider
+        from core.identity import normalize_identity_provider
         return normalize_identity_provider(self.config.extra.get("identity_provider", "mailbox"))
 
     def _get_identity_provider(self):
-        from .base_identity import create_identity_provider
+        from core.identity import create_identity_provider
 
         mode = self._get_identity_provider_name()
         if mode not in self.supported_identity_modes:

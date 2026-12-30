@@ -38,8 +38,10 @@ from api.system import router as system_router
 from api.task_commands import router as task_commands_router
 from api.task_logs import router as task_logs_router
 from api.tasks import router as tasks_router
+from core.config_store import config_store
 from core.db import init_db
-from core.registry import load_all
+from platforms.registry import list_platforms, load_all
+from providers.captcha import solver_manager
 from providers.registry import load_all as load_providers
 from providers.registry import shutdown_all, startup_all
 from services.lifecycle_worker import lifecycle_worker
@@ -52,10 +54,9 @@ async def lifespan(app: FastAPI):
     load_all()
     load_providers()
     print("[OK] 数据库初始化完成")
-    from core.registry import list_platforms
     print(f"[OK] 已加载平台: {[p['name'] for p in list_platforms()]}")
     try:
-        startup_all()
+        startup_all(autostart_solver=config_store.get(solver_manager.AUTOSTART_KEY) == "true")
         task_runtime.start()
         lifecycle_worker.start()
         yield

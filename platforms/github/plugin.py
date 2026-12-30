@@ -5,12 +5,13 @@ import json
 import secrets
 import string
 
-from core.base_mailbox import BaseMailbox
-from core.base_platform import Account, AccountStatus, BasePlatform, RegisterConfig
 from core.registration import BrowserRegistrationAdapter, OtpSpec, RegistrationResult
-from core.registry import register
+from core.schemas import Account, AccountStatus
+from platforms.base import BasePlatform, RegisterConfig
 from platforms.github.account_status import GithubAccountStatusClient, extract_session_cookie
 from platforms.github.errors import TemporaryUpstreamError
+from platforms.registry import register
+from providers.mailbox.base import BaseMailbox
 
 
 def generate_github_password(length: int = 16) -> str:
@@ -118,6 +119,7 @@ class GithubPlatform(BasePlatform):
                 executor_type=ctx.executor_type,
                 keep_open_on_failure=bool((ctx.extra or {}).get("keep_browser_on_failure")),
                 max_session_attempts=int((ctx.extra or {}).get("github_max_sessions", 8) or 8),
+                browser_config=self._get_config_all(),
             ),
             browser_register_runner=lambda worker, ctx, artifacts: worker.run(
                 email=ctx.identity.email or "",

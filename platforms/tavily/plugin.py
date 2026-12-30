@@ -1,9 +1,10 @@
 """Tavily 平台插件"""
 import random, string
-from core.base_platform import BasePlatform, Account, AccountStatus, RegisterConfig
-from core.base_mailbox import BaseMailbox
+from core.schemas import Account, AccountStatus
+from platforms.base import BasePlatform, RegisterConfig
+from providers.mailbox.base import BaseMailbox
 from core.registration import BrowserRegistrationAdapter, LinkSpec, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
-from core.registry import register
+from platforms.registry import register
 
 
 @register

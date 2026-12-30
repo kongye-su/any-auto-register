@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import random
 
-from core.base_mailbox import BaseMailbox
-from core.base_platform import Account, AccountStatus, BasePlatform, RegisterConfig
 from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, RegistrationResult
 from core.registration.helpers import resolve_timeout
-from core.registry import register
+from core.schemas import Account, AccountStatus
+from platforms.base import BasePlatform, RegisterConfig
+from platforms.registry import register
 from platforms.windsurf.core import load_windsurf_account_state
+from providers.mailbox.base import BaseMailbox
 
 
 def _status_from_overview(overview: dict) -> AccountStatus:
@@ -49,7 +50,6 @@ class WindsurfPlatform(BasePlatform):
         "check_trial",              # 检查 Pro Trial 资格
         "generate_link",            # 生成 Pro Trial Stripe 链接（自动打码）
         "generate_link_browser",    # 生成 Pro Trial Stripe 链接（浏览器）
-        "switch_desktop",           # 切换到桌面应用
     ]
     capability_overrides = {
         "generate_link": {
@@ -66,9 +66,6 @@ class WindsurfPlatform(BasePlatform):
                 {"key": "headless", "label": "无头模式", "type": "text", "options": ["false", "true"]},
             ],
             "sync": False,
-        },
-        "switch_desktop": {
-            "label": "切换桌面应用（纯协议）",
         },
     }
 
@@ -173,46 +170,6 @@ class WindsurfPlatform(BasePlatform):
 
     def get_last_check_overview(self) -> dict:
         return dict(getattr(self, "_last_check_overview", {}) or {})
-
-    def get_desktop_state(self) -> dict:
-        from platforms.windsurf.switch import get_windsurf_desktop_state
-
-        return get_windsurf_desktop_state()
-
-    def _handle_switch_desktop(self, account: Account, params: dict) -> dict:
-        """
-        Handle switch_desktop capability for Windsurf.
-
-        纯协议实现：
-        1. 用 session_token 调 GetOneTimeAuthToken → 获取 OTT
-        2. 通过 windsurf:// deep link 传给 Windsurf → 完成认证切换
-        """
-        from platforms.windsurf.core import extract_windsurf_account_context
-        from platforms.windsurf.switch import (
-            get_windsurf_desktop_state,
-            switch_windsurf_account,
-        )
-
-        context = extract_windsurf_account_context(account)
-        session_token = context["session_token"]
-        if not session_token:
-            return {"ok": False, "error": "账号缺少 session_token"}
-
-        self.log(f"正在切换到: {account.email}")
-        proxy = self.config.proxy if self.config else None
-        ok, msg = switch_windsurf_account(session_token=session_token, proxy=proxy)
-
-        if not ok:
-            return {"ok": False, "error": msg}
-
-        return {
-            "ok": True,
-            "data": {
-                "message": msg,
-                "email": account.email,
-                "desktop_app_state": get_windsurf_desktop_state(),
-            },
-        }
 
     def _handle_generate_link_browser(self, account: Account, params: dict) -> dict:
         """Handle generate_link_browser capability for Windsurf."""

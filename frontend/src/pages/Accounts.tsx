@@ -555,7 +555,6 @@ function ActionResultHighlights({ payload }: { payload: unknown }) {
   const stats: Array<{ label: string; value: unknown }> = []
   const usage = isJsonObject(payload.usage_summary) ? payload.usage_summary : {}
   const portal = isJsonObject(payload.portal_session) ? payload.portal_session : {}
-  const desktop = isJsonObject(payload.desktop_app_state) ? payload.desktop_app_state : {}
   if ('valid' in payload) stats.push({ label: '账号有效', value: payload.valid })
   if (payload.membership_type) stats.push({ label: '套餐', value: payload.membership_type })
   if (payload.plan) stats.push({ label: '套餐', value: payload.plan })
@@ -570,9 +569,6 @@ function ActionResultHighlights({ payload }: { payload: unknown }) {
   if ('days_until_reset' in usage) stats.push({ label: '重置倒计时', value: usage.days_until_reset })
   if (usage.next_reset_at) stats.push({ label: '下次重置', value: usage.next_reset_at })
   if ('available' in portal) stats.push({ label: 'Portal 可用', value: portal.available })
-  if (desktop.app_name) stats.push({ label: '桌面应用', value: desktop.app_name })
-  if ('running' in desktop) stats.push({ label: '桌面已打开', value: desktop.running })
-  if ('ready' in desktop) stats.push({ label: '桌面就绪', value: desktop.ready })
   if (payload.key_prefix) stats.push({ label: 'API Key 前缀', value: payload.key_prefix })
   if (payload.key_prefix && payload.name) stats.push({ label: 'Key 名称', value: payload.name })
   if (payload.key_prefix && payload.id) stats.push({ label: 'Key ID', value: payload.id })

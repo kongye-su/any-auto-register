@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from types import SimpleNamespace
 
-from core.base_platform import RegisterConfig
+from platforms.base import RegisterConfig
 from platforms.grok.plugin import GrokPlatform
 from platforms.grok.protocol_register import GrokProtocolMailboxWorker
 from platforms.grok.protocol_signup.models import ProtocolRegistrationResult

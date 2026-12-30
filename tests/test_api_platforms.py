@@ -16,7 +16,7 @@ def test_list_platforms(client):
 def test_platform_has_required_fields(client):
     resp = client.get("/api/platforms")
     data = resp.json()
-    from core.registry import get
+    from platforms.registry import get
 
     for platform in data:
         assert "name" in platform
@@ -32,7 +32,7 @@ def test_platform_has_required_fields(client):
 
 
 def test_platform_plan_normalizer_rejects_undeclared_values():
-    from core.registry import load_all, normalize_platform_plan
+    from platforms.registry import load_all, normalize_platform_plan
 
     load_all()
 

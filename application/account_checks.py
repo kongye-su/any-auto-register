@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from application.task_commands import TaskCommandsService
-from core.registry import get as get_platform, load_all as load_platforms
+from platforms.registry import get as get_platform, load_all as load_platforms
 from infrastructure.accounts_repository import AccountsRepository
 
 

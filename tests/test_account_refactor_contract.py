@@ -6,7 +6,7 @@ from core.db import (
     AccountCredentialModel, AccountModel, AccountOAuthCredentialModel,
     AccountProviderResourceModel, AccountStateModel, AccountSubscriptionModel, engine, save_account,
 )
-from core.base_platform import Account
+from core.schemas import Account
 from infrastructure.accounts_repository import AccountsRepository
 
 

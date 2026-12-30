@@ -24,7 +24,7 @@ from pathlib import Path
 
 import requests
 
-from core.base_mailbox import BaseMailbox, MailboxAccount
+from providers.mailbox.base import BaseMailbox, MailboxAccount
 from providers.mailbox._utils import extract_verification_link
 from providers.registry import register_provider
 

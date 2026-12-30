@@ -84,6 +84,8 @@ def load_all() -> None:
         for _finder, name, _ispkg in pkgutil.iter_modules(
             package.__path__, package.__name__ + "."
         ):
+            if name.endswith(".base"):
+                continue
             try:
                 importlib.import_module(name)
             except Exception as exc:  # noqa: BLE001
@@ -92,11 +94,10 @@ def load_all() -> None:
     _loaded = True
 
 
-def startup_all() -> None:
-    from core.config_store import config_store
+def startup_all(autostart_solver: bool = False) -> None:
     from providers.captcha import solver_manager
 
-    solver_manager.startup(config_store.get(solver_manager.AUTOSTART_KEY) == "true")
+    solver_manager.startup(bool(autostart_solver))
 
 
 def shutdown_all() -> None:

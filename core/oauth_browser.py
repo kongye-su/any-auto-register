@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
-from .base_identity import normalize_oauth_provider
+from .identity import normalize_oauth_provider
 
 
 OAUTH_PROVIDER_LABELS = {

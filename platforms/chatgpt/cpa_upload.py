@@ -29,14 +29,6 @@ def _decode_jwt_payload(token: str) -> dict:
         return {}
 
 
-def _get_config_value(key: str) -> str:
-    try:
-        from core.config_store import config_store
-        return config_store.get(key, "")
-    except Exception:
-        return ""
-
-
 def _extract_credential(account, key: str) -> str:
     """从 account 对象提取凭证，支持直接属性和 credentials 列表两种结构。"""
     val = getattr(account, key, None)
@@ -212,10 +204,6 @@ def upload_to_cpa(
 ) -> Tuple[bool, str]:
     """上传单个账号到 CPA 管理平台（不走代理）。"""
     if not api_url:
-        api_url = _get_config_value("cpa_api_url")
-    if not api_key:
-        api_key = _get_config_value("cpa_api_key")
-    if not api_url:
         return False, "CPA API URL 未配置"
 
     # 上传前检查 account_id
@@ -264,10 +252,6 @@ def upload_to_team_manager(
     account, api_url: str = None, api_key: str = None,
 ) -> Tuple[bool, str]:
     """上传单账号到 Team Manager（直连，不走代理）。"""
-    if not api_url:
-        api_url = _get_config_value("team_manager_url")
-    if not api_key:
-        api_key = _get_config_value("team_manager_key")
     if not api_url:
         return False, "Team Manager API URL 未配置"
     if not api_key:

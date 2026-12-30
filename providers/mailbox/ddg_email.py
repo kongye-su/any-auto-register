@@ -1,7 +1,7 @@
 """DDGEmailMailbox email provider."""
 import re
 
-from core.base_mailbox import BaseMailbox, MailboxAccount
+from providers.mailbox.base import BaseMailbox, MailboxAccount
 from core.tls import insecure_request
 from providers.mailbox.cfworker import CFWorkerMailbox
 from providers.registry import register_provider

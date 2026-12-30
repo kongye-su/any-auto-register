@@ -1,7 +1,7 @@
 """MoeMailMailbox email provider."""
 from urllib.parse import urlencode, urlparse
 
-from core.base_mailbox import BaseMailbox, MailboxAccount
+from providers.mailbox.base import BaseMailbox, MailboxAccount
 from core.tls import mark_session_insecure, suppress_insecure_request_warning
 from providers.mailbox._utils import extract_verification_link, normalize_api_base_url
 from providers.registry import register_provider

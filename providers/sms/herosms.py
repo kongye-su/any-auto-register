@@ -11,7 +11,7 @@ from typing import Callable
 
 import requests
 
-from core.base_sms import BaseSmsProvider, SmsActivation
+from providers.sms.base import BaseSmsProvider, SmsActivation
 from providers.registry import register_provider
 
 

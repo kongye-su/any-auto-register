@@ -1,9 +1,10 @@
 """Trae.ai 平台插件"""
-from core.base_platform import BasePlatform, Account, AccountStatus, RegisterConfig
-from core.base_mailbox import BaseMailbox
 from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
 from core.registration.helpers import resolve_timeout
-from core.registry import register
+from core.schemas import Account, AccountStatus
+from platforms.base import BasePlatform, RegisterConfig
+from platforms.registry import register
+from providers.mailbox.base import BaseMailbox
 
 
 @register
@@ -15,7 +16,7 @@ class TraePlatform(BasePlatform):
     supported_executors = ["protocol", "headless", "headed"]
     supported_identity_modes = ["mailbox", "oauth_browser"]
     supported_oauth_providers = ["google", "microsoft"]
-    capabilities = ["switch_account", "get_user_info", "get_cashier_url"]
+    capabilities = ["get_user_info", "get_cashier_url"]
 
     def __init__(self, config: RegisterConfig = None, mailbox: BaseMailbox = None):
         super().__init__(config)
@@ -100,43 +101,19 @@ class TraePlatform(BasePlatform):
     def get_platform_actions(cls) -> list:
         """返回平台支持的操作列表"""
         return [
-            {"id": "switch_account", "label": "切换到桌面应用", "params": []},
             {"id": "get_user_info", "label": "获取用户信息", "params": []},
             {"id": "get_cashier_url", "label": "获取升级链接", "params": []},
         ]
 
     def execute_action(self, action_id: str, account: Account, params: dict) -> dict:
         """执行平台操作"""
-        if action_id == "switch_account":
-            from platforms.trae.switch import switch_trae_account, restart_trae_ide
-            
-            token = account.token
-            user_id = account.user_id or ""
-            email = account.email or ""
-            region = account.region or ""
-            
-            if not token:
-                return {"ok": False, "error": "账号缺少 token"}
-            
-            ok, msg = switch_trae_account(token, user_id, email, region)
-            if not ok:
-                return {"ok": False, "error": msg}
-            
-            restart_ok, restart_msg = restart_trae_ide()
-            return {
-                "ok": True,
-                "data": {
-                    "message": f"{msg}。{restart_msg}" if restart_ok else msg,
-                }
-            }
-        
-        elif action_id == "get_user_info":
-            from platforms.trae.switch import get_trae_user_info
-            
+        if action_id == "get_user_info":
+            from platforms.trae.core import get_trae_user_info
+
             token = account.token
             if not token:
                 return {"ok": False, "error": "账号缺少 token"}
-            
+
             user_info = get_trae_user_info(token)
             if user_info:
                 return {"ok": True, "data": user_info}

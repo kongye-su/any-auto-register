@@ -2,7 +2,8 @@
 import importlib
 import pkgutil
 from typing import Dict, Type
-from .base_platform import BasePlatform
+
+from .base import BasePlatform
 
 _registry: Dict[str, Type[BasePlatform]] = {}
 
@@ -16,7 +17,10 @@ def register(cls: Type[BasePlatform]):
 def load_all():
     """自动扫描并加载 platforms/ 下所有插件"""
     import platforms
-    for finder, name, _ in pkgutil.iter_modules(platforms.__path__, platforms.__name__ + "."):
+
+    for _finder, name, ispkg in pkgutil.iter_modules(platforms.__path__, platforms.__name__ + "."):
+        if not ispkg or name.endswith(".executors"):
+            continue
         try:
             importlib.import_module(f"{name}.plugin")
         except ModuleNotFoundError:

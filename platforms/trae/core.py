@@ -82,3 +82,33 @@ class TraeRegister:
         except Exception as e:
             self.log(f"  create_order 失败: {e}")
             return ""
+
+
+import logging as _trae_logging
+
+_trae_logger = _trae_logging.getLogger(__name__)
+
+
+def get_trae_user_info(token: str) -> dict | None:
+    """通过 token 获取用户信息"""
+    from curl_cffi import requests as curl_req
+
+    try:
+        r = curl_req.post(
+            f"{API_SG}/cloudide/api/v3/common/GetUserToken",
+            headers={
+                "Authorization": f"Cloud-IDE-JWT {token}",
+                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                             "AppleWebKit/537.36 (KHTML, like Gecko) "
+                             "Chrome/145.0.0.0 Safari/537.36",
+            },
+            json={},
+            impersonate="chrome124",
+            timeout=15,
+        )
+        if r.status_code == 200:
+            return r.json()
+        return None
+    except Exception as e:
+        _trae_logger.error(f"获取 Trae 用户信息失败: {e}")
+        return None
