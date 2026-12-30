@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from application.tasks import _resolve_sms_provider_for_task
+from application.task_handlers.register import _resolve_sms_provider_for_task
 from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
 from infrastructure.provider_settings_repository import ProviderSettingsRepository
 

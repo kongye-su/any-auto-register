@@ -17,6 +17,7 @@ from core.db import (
     AccountStateModel,
     AccountSubscriptionModel,
     engine,
+    save_account,
 )
 from core.base_platform import Account
 from core.platform_accounts import build_platform_account
@@ -80,7 +81,10 @@ class AccountsRepository:
                 for model, state, sub, _, oauth in session.exec(query.limit(limit)).all()
             ]
 
-    def record_validity(self, account_id: int, valid: bool, overview: dict, *, error: str = "") -> None:
+    def record_validity(
+        self, account_id: int, valid: bool, overview: dict, *, error: str = "",
+        include_subscription_usage: bool = False,
+    ) -> None:
         now = datetime.now(timezone.utc)
         with Session(engine) as session:
             model = session.get(AccountModel, account_id)
@@ -97,18 +101,41 @@ class AccountsRepository:
             session.add(state)
 
             statuses = {"free", "trial", "subscribed", "expired"}
+            plan = str(overview.get("plan") or "")
             sub_status = str(overview.get("subscription_status") or overview.get("plan_state") or "").lower()
             if sub_status not in statuses:
-                sub_status = {"basic": "trial", "super": "subscribed", "heavy": "subscribed"}.get(
-                    str(overview.get("lifecycle_status") or "").lower(), "",
-                )
-            if sub_status in statuses:
-                sub = session.get(AccountSubscriptionModel, account_id) or AccountSubscriptionModel(account_id=account_id, subscription_status=sub_status)
-                sub.subscription_status = sub_status
-                sub.subscription_plan = str(overview.get("plan") or sub.subscription_plan)
+                inferred_plan = plan if include_subscription_usage else str(overview.get("lifecycle_status") or "")
+                sub_status = {"basic": "trial", "super": "subscribed", "heavy": "subscribed"}.get(inferred_plan.lower(), "")
+            sub = session.get(AccountSubscriptionModel, account_id)
+            if include_subscription_usage:
+                if not sub_status and valid and sub is None:
+                    sub_status = "free"
+                if plan.lower() == "unknown":
+                    plan = ""
+            if sub_status in statuses or (include_subscription_usage and plan):
+                sub = sub or AccountSubscriptionModel(account_id=account_id, subscription_status="free")
+                if sub_status:
+                    sub.subscription_status = sub_status
+                if plan:
+                    sub.subscription_plan = plan
+                if include_subscription_usage:
+                    usage_fields = {
+                        "chatgpt_usage", "remaining_credits", "usage_total", "plan_credits", "days_until_reset",
+                        "next_reset_at", "usage_models", "usage_breakdowns", "quota_note",
+                    }
+                    usage = {key: overview[key] for key in usage_fields if key in overview}
+                    sub.set_usage({**sub.get_usage(), **usage})
                 sub.updated_at = now
                 session.add(sub)
             session.commit()
+
+    def get_platform_account(self, account_id: int) -> Account | None:
+        with Session(engine) as session:
+            model = session.get(AccountModel, account_id)
+            return build_platform_account(session, model) if model else None
+
+    def save_registered_account(self, account: Account) -> int:
+        return int(save_account(account).id)
 
     def save_refreshed_tokens(self, account_id: int, tokens: RefreshedTokens) -> bool:
         now = datetime.now(timezone.utc)

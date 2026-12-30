@@ -3,11 +3,17 @@ from __future__ import annotations
 import threading
 import time
 
+import pytest
 from sqlmodel import Session
 
 from api import oauth as oauth_api
 from application.grok_oauth import GrokOAuthTaskService
-from application import tasks
+from application.task_commands import TaskCommandsService
+from application.task_handlers import oauth
+from application.tasks import TaskExecutionService
+from application.tasks_query import TasksQueryService
+from core.schemas import TASK_STATUS_CANCELLED, TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED
+from infrastructure.tasks_repository import TasksRepository
 from core.db import AccountModel, TaskModel, engine
 
 
@@ -91,7 +97,7 @@ def test_oauth_grok_endpoint_rejects_out_of_range_concurrency(client):
 
 
 def test_oauth_task_persists_execution_options():
-    task = tasks.create_oauth_task(
+    task = TaskCommandsService().create_oauth_task(
         "grok",
         [4, 2],
         "authorize",
@@ -102,8 +108,8 @@ def test_oauth_task_persists_execution_options():
     with Session(engine) as session:
         stored = session.get(TaskModel, task["task_id"])
         assert stored is not None
+        assert stored.platform == "grok"
         assert stored.get_payload() == {
-            "platform": "grok",
             "account_ids": [4, 2],
             "mode": "authorize",
             "concurrency": 3,
@@ -138,16 +144,21 @@ def test_oauth_task_uses_generic_type_and_persists_result_counts(monkeypatch):
         _create_model(platform="grok", email="skip@example.com"),
         _create_model(platform="grok", email="fail@example.com"),
     ]
-    monkeypatch.setattr(tasks, "GrokOAuthService", FakeOAuthService)
-    task = tasks.create_oauth_task("grok", account_ids, "refresh")
+    monkeypatch.setattr(oauth, "GrokOAuthService", FakeOAuthService)
+    task = TaskCommandsService().create_oauth_task("grok", account_ids, "refresh")
 
     assert task["type"] == "oauth"
     assert task["platform"] == "grok"
 
-    tasks.execute_task(task["task_id"])
+    with Session(engine) as session:
+        row = session.get(TaskModel, task["task_id"])
+        row.set_payload({**row.get_payload(), "platform": "ignored"})
+        session.commit()
 
-    stored = tasks.get_task(task["task_id"])
-    assert stored["status"] == tasks.TASK_STATUS_SUCCEEDED
+    TaskExecutionService().execute_task(task["task_id"])
+
+    stored = TasksQueryService().get_task(task["task_id"])
+    assert stored["status"] == TASK_STATUS_SUCCEEDED
     assert stored["success"] == 3
     assert stored["error_count"] == 1
     assert stored["result"]["data"] == {
@@ -159,21 +170,50 @@ def test_oauth_task_uses_generic_type_and_persists_result_counts(monkeypatch):
 
 
 def test_oauth_task_locks_each_account_once():
-    assert tasks._task_account_keys(
-        tasks.TASK_TYPE_OAUTH,
-        {"account_ids": [3, 1, 3]},
-    ) == ["account:1", "account:3"]
+    task = TaskCommandsService().create_oauth_task("grok", [3, 1, 3], "refresh")
+    execution = TaskExecutionService()
+    assert execution.claim_next_task(
+        running_platform_counts={"grok": 1}, busy_account_keys=set(), max_parallel_per_platform=1,
+    ) is None
+    assert execution.claim_next_task(
+        running_platform_counts={}, busy_account_keys={"account:3"}, max_parallel_per_platform=1,
+    ) is None
+    assert execution.claim_next_task(
+        running_platform_counts={}, busy_account_keys=set(), max_parallel_per_platform=1,
+    ) == {"id": task["task_id"], "platform": "grok", "account_keys": ["account:1", "account:3"]}
+
+
+def test_oauth_task_cancelled_after_claim_never_starts(monkeypatch):
+    def unexpected_service():
+        pytest.fail("a cancelled task must not start OAuth processing")
+
+    monkeypatch.setattr(oauth, "GrokOAuthService", unexpected_service)
+    commands = TaskCommandsService()
+    execution = TaskExecutionService()
+    task_id = commands.create_oauth_task("grok", [1], "authorize")["task_id"]
+    assert execution.claim_next_task(
+        running_platform_counts={}, busy_account_keys=set(), max_parallel_per_platform=1,
+    )["id"] == task_id
+
+    commands.cancel_task(task_id)
+    execution.execute_task(task_id)
+
+    task = TasksQueryService().get_task(task_id)
+    assert task["status"] == TASK_STATUS_CANCELLED
+    events = TasksRepository().list_task_events(task_id)
+    assert len(events) == 3
+    assert events[-1].get_detail()["status"] == TASK_STATUS_CANCELLED
 
 
 def test_oauth_task_fails_when_every_account_fails(monkeypatch):
     account_id = _create_model(platform="grok", email="fail-only@example.com")
-    monkeypatch.setattr(tasks, "GrokOAuthService", FakeOAuthService)
-    task = tasks.create_oauth_task("grok", [account_id], "refresh")
+    monkeypatch.setattr(oauth, "GrokOAuthService", FakeOAuthService)
+    task = TaskCommandsService().create_oauth_task("grok", [account_id], "refresh")
 
-    tasks.execute_task(task["task_id"])
+    TaskExecutionService().execute_task(task["task_id"])
 
-    stored = tasks.get_task(task["task_id"])
-    assert stored["status"] == tasks.TASK_STATUS_FAILED
+    stored = TasksQueryService().get_task(task["task_id"])
+    assert stored["status"] == TASK_STATUS_FAILED
     assert stored["result"]["data"] == {"authorized": 0, "refreshed": 0, "skipped": 0, "failed": 1}
 
 
@@ -217,11 +257,11 @@ def test_oauth_task_uses_configured_concurrency_and_proxy_pool(monkeypatch):
     ConcurrentOAuthService.proxies = []
     proxy_successes: list[str] = []
     proxy_failures: list[str] = []
-    monkeypatch.setattr(tasks, "GrokOAuthService", ConcurrentOAuthService)
-    monkeypatch.setattr(tasks.proxy_pool, "get_next", lambda: "http://proxy.example:8080")
-    monkeypatch.setattr(tasks.proxy_pool, "report_success", proxy_successes.append)
-    monkeypatch.setattr(tasks.proxy_pool, "report_fail", proxy_failures.append)
-    task = tasks.create_oauth_task(
+    monkeypatch.setattr(oauth, "GrokOAuthService", ConcurrentOAuthService)
+    monkeypatch.setattr(oauth.proxy_pool, "get_next", lambda: "http://proxy.example:8080")
+    monkeypatch.setattr(oauth.proxy_pool, "report_success", proxy_successes.append)
+    monkeypatch.setattr(oauth.proxy_pool, "report_fail", proxy_failures.append)
+    task = TaskCommandsService().create_oauth_task(
         "grok",
         account_ids,
         "authorize",
@@ -229,10 +269,10 @@ def test_oauth_task_uses_configured_concurrency_and_proxy_pool(monkeypatch):
         use_proxy=True,
     )
 
-    tasks.execute_task(task["task_id"])
+    TaskExecutionService().execute_task(task["task_id"])
 
-    stored = tasks.get_task(task["task_id"])
-    assert stored["status"] == tasks.TASK_STATUS_SUCCEEDED
+    stored = TasksQueryService().get_task(task["task_id"])
+    assert stored["status"] == TASK_STATUS_SUCCEEDED
     assert ConcurrentOAuthService.peak == 3
     assert ConcurrentOAuthService.proxies == ["http://proxy.example:8080"] * 4
     assert proxy_successes == ["http://proxy.example:8080"] * 4
@@ -241,13 +281,13 @@ def test_oauth_task_uses_configured_concurrency_and_proxy_pool(monkeypatch):
 
 def test_oauth_task_direct_mode_does_not_read_proxy_pool(monkeypatch):
     account_id = _create_model(platform="grok", email="direct@example.com")
-    monkeypatch.setattr(tasks, "GrokOAuthService", ConcurrentOAuthService)
+    monkeypatch.setattr(oauth, "GrokOAuthService", ConcurrentOAuthService)
     monkeypatch.setattr(
-        tasks.proxy_pool,
+        oauth.proxy_pool,
         "get_next",
         lambda: (_ for _ in ()).throw(AssertionError("proxy pool should not be used")),
     )
-    task = tasks.create_oauth_task(
+    task = TaskCommandsService().create_oauth_task(
         "grok",
         [account_id],
         "authorize",
@@ -255,26 +295,26 @@ def test_oauth_task_direct_mode_does_not_read_proxy_pool(monkeypatch):
         use_proxy=False,
     )
 
-    tasks.execute_task(task["task_id"])
+    TaskExecutionService().execute_task(task["task_id"])
 
-    assert tasks.get_task(task["task_id"])["status"] == tasks.TASK_STATUS_SUCCEEDED
+    assert TasksQueryService().get_task(task["task_id"])["status"] == TASK_STATUS_SUCCEEDED
 
 
 def test_oauth_task_proxy_mode_fails_when_proxy_pool_is_empty(monkeypatch):
     account_id = _create_model(platform="grok", email="missing-proxy@example.com")
-    monkeypatch.setattr(tasks, "GrokOAuthService", ConcurrentOAuthService)
-    monkeypatch.setattr(tasks.proxy_pool, "get_next", lambda: None)
-    task = tasks.create_oauth_task(
+    monkeypatch.setattr(oauth, "GrokOAuthService", ConcurrentOAuthService)
+    monkeypatch.setattr(oauth.proxy_pool, "get_next", lambda: None)
+    task = TaskCommandsService().create_oauth_task(
         "grok",
         [account_id],
         "authorize",
         use_proxy=True,
     )
 
-    tasks.execute_task(task["task_id"])
+    TaskExecutionService().execute_task(task["task_id"])
 
-    stored = tasks.get_task(task["task_id"])
-    assert stored["status"] == tasks.TASK_STATUS_FAILED
+    stored = TasksQueryService().get_task(task["task_id"])
+    assert stored["status"] == TASK_STATUS_FAILED
     assert stored["result"]["data"] == {
         "authorized": 0,
         "refreshed": 0,

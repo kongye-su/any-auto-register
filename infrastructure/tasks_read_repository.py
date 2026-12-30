@@ -1,63 +1,54 @@
 from __future__ import annotations
 
-from application.tasks import get_task, list_task_events, list_tasks
-from core.datetime_utils import ensure_utc_datetime
+from core.datetime_utils import format_local_clock
+from core.db import TaskEventModel, TaskModel
 from core.schemas import TaskEvent, TaskProgress, TaskSummary
+from infrastructure.tasks_repository import TasksRepository
 
 
-def _to_task_summary(data: dict) -> TaskSummary:
-    progress_raw = data.get("progress_detail") or {}
+def task_summary(task: TaskModel) -> TaskSummary:
     return TaskSummary(
-        id=str(data.get("task_id") or data.get("id") or ""),
-        type=data.get("type", ""),
-        platform=data.get("platform", ""),
-        status=data.get("status", ""),
-        progress=TaskProgress(
-            current=int(progress_raw.get("current", 0) or 0),
-            total=int(progress_raw.get("total", 0) or 0),
-        ),
-        success=int(data.get("success", 0) or 0),
-        error_count=int(data.get("error_count", 0) or 0),
-        error=str(data.get("error", "")),
-        created_at=ensure_utc_datetime(data.get("created_at")),
-        started_at=ensure_utc_datetime(data.get("started_at")),
-        finished_at=ensure_utc_datetime(data.get("finished_at")),
-        updated_at=ensure_utc_datetime(data.get("updated_at")),
-        result=dict(data.get("result", {}) or {}),
+        id=task.id,
+        type=task.type,
+        platform=task.platform,
+        status=task.status,
+        progress=TaskProgress(current=task.progress_current, total=task.progress_total),
+        success=task.success_count,
+        error_count=task.error_count,
+        error=task.error,
+        created_at=task.created_at,
+        started_at=task.started_at,
+        finished_at=task.finished_at,
+        result=task.get_result(),
     )
 
 
-def _to_event(data: dict) -> TaskEvent:
+def _to_event(event: TaskEventModel) -> TaskEvent:
     return TaskEvent(
-        id=int(data["id"]),
-        task_id=data["task_id"],
-        type=data.get("type", ""),
-        level=data.get("level", "info"),
-        message=data.get("message", ""),
-        line=data.get("line", ""),
-        detail=dict(data.get("detail", {}) or {}),
-        created_at=ensure_utc_datetime(data.get("created_at")),
+        id=event.id,
+        task_id=event.task_id,
+        type=event.type,
+        level=event.level,
+        message=event.message,
+        line=f"[{format_local_clock(event.created_at)}] {event.message}",
+        detail=event.get_detail(),
+        created_at=event.created_at,
     )
 
 
 class TasksReadRepository:
+    def __init__(self, repository: TasksRepository | None = None):
+        self.repository = repository or TasksRepository()
+
     def get(self, task_id: str) -> TaskSummary | None:
-        data = get_task(task_id)
-        return _to_task_summary(data) if data else None
+        task = self.repository.get_task(task_id)
+        return task_summary(task) if task else None
 
     def list(self, *, platform: str = "", status: str = "", page: int = 1, page_size: int = 50) -> tuple[int, list[TaskSummary]]:
-        data = list_tasks(platform=platform, status=status, page=page, page_size=page_size)
-        return int(data.get("total", 0) or 0), [_to_task_summary(item) for item in data.get("items", [])]
+        total, tasks = self.repository.list_tasks(platform=platform, status=status, page=page, page_size=page_size)
+        return total, [task_summary(task) for task in tasks]
 
     def list_events(
-        self,
-        task_id: str,
-        *,
-        since: int = 0,
-        before: int | None = None,
-        limit: int = 200,
+        self, task_id: str, *, since: int = 0, before: int | None = None, limit: int = 200,
     ) -> list[TaskEvent]:
-        return [
-            _to_event(item)
-            for item in list_task_events(task_id, since=since, before=before, limit=limit)
-        ]
+        return [_to_event(event) for event in self.repository.list_task_events(task_id, since=since, before=before, limit=limit)]

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 import threading
 import time
 
-from application.tasks import claim_next_runnable_task, execute_task, mark_incomplete_tasks_interrupted
+from application.tasks import TaskExecutionService
 
 
 @dataclass(slots=True)
@@ -20,6 +20,7 @@ class TaskRuntime:
         self.max_parallel_tasks = max_parallel_tasks
         self.max_parallel_per_platform = max_parallel_per_platform
         self.poll_interval = poll_interval
+        self._execution = TaskExecutionService()
         self._running = False
         self._dispatcher: threading.Thread | None = None
         self._workers: dict[str, TaskWorkerState] = {}
@@ -30,7 +31,7 @@ class TaskRuntime:
             if self._running:
                 return
             self._running = True
-            mark_incomplete_tasks_interrupted()
+            self._execution.recover_interrupted_tasks()
             self._dispatcher = threading.Thread(target=self._loop, daemon=True, name="task-runtime")
             self._dispatcher.start()
             print("[TaskRuntime] 已启动")
@@ -56,7 +57,7 @@ class TaskRuntime:
                         running_platform_counts[state.platform] = running_platform_counts.get(state.platform, 0) + 1
                     busy_account_keys.update(state.account_keys)
             while available_slots > 0 and self._running:
-                task_info = claim_next_runnable_task(
+                task_info = self._execution.claim_next_task(
                     running_platform_counts=running_platform_counts,
                     busy_account_keys=busy_account_keys,
                     max_parallel_per_platform=self.max_parallel_per_platform,
@@ -86,7 +87,7 @@ class TaskRuntime:
 
     def _run_task(self, task_id: str) -> None:
         try:
-            execute_task(task_id)
+            self._execution.execute_task(task_id)
         finally:
             with self._lock:
                 self._workers.pop(task_id, None)

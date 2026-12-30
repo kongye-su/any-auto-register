@@ -27,7 +27,7 @@ class FakeTaskService:
         self.calls.append((account_ids, mode, kwargs))
         if self.error:
             raise self.error
-        return {"id": "oauth-task"}
+        return {"task_id": "oauth-task"}
 
 
 def test_is_grok_protocol_registration_rejects_browser_accounts():
@@ -126,7 +126,7 @@ def test_collector_records_only_saved_grok_protocol_accounts_and_proxy_usage():
 
 def test_register_task_enqueues_one_oauth_followup_for_saved_protocol_account(monkeypatch):
     import application.registration_followups as followups
-    import application.tasks as task_app
+    from application.task_handlers import register
     import core.base_mailbox as base_mailbox
 
     account = SimpleNamespace(
@@ -142,17 +142,17 @@ def test_register_task_enqueues_one_oauth_followup_for_saved_protocol_account(mo
     platform = SimpleNamespace(register=lambda **_kwargs: account)
     followup_calls = []
 
-    monkeypatch.setattr(task_app, "_resolve_sms_provider_for_task", lambda _extra: ("", {}))
-    monkeypatch.setattr(task_app, "get", lambda _platform: object())
+    monkeypatch.setattr(register, "_resolve_sms_provider_for_task", lambda _extra: ("", {}))
+    monkeypatch.setattr(register, "get", lambda _platform: object())
     monkeypatch.setattr(base_mailbox, "create_mailbox", lambda **_kwargs: object())
-    monkeypatch.setattr(task_app, "_build_platform_instance", lambda *_args, **_kwargs: platform)
-    monkeypatch.setattr(task_app, "save_account", lambda _account: SimpleNamespace(id=7))
-    monkeypatch.setattr(task_app.proxy_pool, "get_next", lambda: None)
-    monkeypatch.setattr(task_app, "_mark_outlook_mailbox_event", lambda *_args: None)
-    monkeypatch.setattr(task_app, "_auto_followup_windsurf_payment", lambda **_kwargs: None)
-    monkeypatch.setattr(task_app, "_save_task_log", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(task_app, "_auto_upload_cpa", lambda *_args: None)
-    monkeypatch.setattr(task_app, "_auto_push_any2api", lambda *_args: None)
+    monkeypatch.setattr(register, "_build_platform_instance", lambda *_args, **_kwargs: platform)
+    monkeypatch.setattr(register.AccountsRepository, "save_registered_account", lambda _self, _account: 7)
+    monkeypatch.setattr(register.proxy_pool, "get_next", lambda: None)
+    monkeypatch.setattr(register, "_mark_outlook_mailbox_event", lambda *_args: None)
+    monkeypatch.setattr(register, "_auto_followup_windsurf_payment", lambda **_kwargs: None)
+    monkeypatch.setattr(register.TaskLogsRepository, "append", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(register, "_auto_upload_cpa", lambda *_args: None)
+    monkeypatch.setattr(register, "_auto_push_any2api", lambda *_args: None)
     monkeypatch.setattr(
         followups,
         "enqueue_grok_protocol_oauth",
@@ -185,9 +185,9 @@ def test_register_task_enqueues_one_oauth_followup_for_saved_protocol_account(mo
         def finish(self, *_args, **_kwargs):
             return None
 
-    task_app._execute_register_task(
+    register.execute_register_task(
+        "grok",
         {
-            "platform": "grok",
             "executor_type": "protocol",
             "count": 1,
             "concurrency": 1,

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from application.tasks import create_platform_action_task
+from application.task_commands import TaskCommandsService
 from infrastructure.platform_runtime import PlatformRuntime
 
 
@@ -52,7 +52,7 @@ class ActionsService:
         if self._is_sync_action(command.platform, command.action_id):
             result = self.runtime.execute_action(command.platform, command.account_id, command.action_id, command.params)
             return {"sync": True, "ok": result.ok, "data": result.data, "error": result.error}
-        return create_platform_action_task(
+        return TaskCommandsService().create_platform_action_task(
             {
                 "platform": command.platform,
                 "account_id": command.account_id,

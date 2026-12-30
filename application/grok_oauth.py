@@ -3,12 +3,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Callable
 
-from sqlmodel import Session, select
-
+from application.task_commands import TaskCommandsService
 from core.datetime_utils import ensure_utc_datetime
-from core.db import AccountModel, engine
 from core.schemas import AccountRecord
 from infrastructure.account_oauth_repository import AccountOAuthRepository
+from infrastructure.accounts_repository import AccountsRepository
 from platforms.grok.protocol_mailbox import GrokProtocolOauthWorker
 
 
@@ -124,9 +123,7 @@ def _create_persistent_task(
     concurrency: int,
     use_proxy: bool,
 ) -> dict:
-    from application.tasks import create_oauth_task
-
-    return create_oauth_task(
+    return TaskCommandsService().create_oauth_task(
         "grok",
         account_ids,
         mode,
@@ -146,27 +143,7 @@ class GrokOAuthTaskService:
     @staticmethod
     def _resolve_account_ids(account_ids: list[int]) -> list[int]:
         requested = list(dict.fromkeys(int(value) for value in account_ids if int(value) > 0))
-        with Session(engine) as session:
-            if not requested:
-                return [
-                    int(value)
-                    for value in session.exec(
-                        select(AccountModel.id)
-                        .where(AccountModel.platform == "grok")
-                        .order_by(AccountModel.id)
-                    ).all()
-                ]
-
-            found_ids = [
-                int(value)
-                for value in session.exec(
-                    select(AccountModel.id)
-                    .where(AccountModel.platform == "grok")
-                    .where(AccountModel.id.in_(requested))
-                    .order_by(AccountModel.id)
-                ).all()
-            ]
-        return found_ids
+        return sorted(AccountsRepository().select_ids_for_platform("grok", requested))
 
     def create_oauth_task(
         self,

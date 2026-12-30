@@ -7,8 +7,12 @@ from fastapi.testclient import TestClient
 import pytest
 
 from api import account_checks as account_checks_api
-from application import account_checks as account_checks_app
-from application import tasks
+from application.task_commands import TaskCommandsService
+from application.task_handlers.account_check import _run_single_account_check
+from application.tasks import TaskExecutionService
+from application.tasks_query import TasksQueryService
+from core.schemas import TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED, TASK_TYPE_ACCOUNT_CHECK
+from infrastructure import platform_runtime
 from application.account_checks import AccountChecksService
 from core.db import AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, engine
 from infrastructure.accounts_repository import AccountsRepository
@@ -33,15 +37,14 @@ def _create_account(platform: str, email: str) -> int:
 def _service_with_task_spies(monkeypatch):
     created: list[tuple[str, list[int]]] = []
 
-    def create_task(platform: str, account_ids: list[int]) -> dict:
+    def create_task(_service, platform: str, account_ids: list[int]) -> dict:
         created.append((platform, account_ids))
         return {"task_id": "selected-task"}
 
     monkeypatch.setattr(
-        account_checks_app,
+        TaskCommandsService,
         "create_account_check_task",
         create_task,
-        raising=False,
     )
     return AccountChecksService(repository=AccountsRepository()), created
 
@@ -205,19 +208,19 @@ def test_service_empty_ids_checks_all_platform_accounts(monkeypatch):
     assert set(created[0][1]) == {first, second}
 
 
-def test_check_task_payload_contains_platform_and_ids_only():
+def test_check_task_stores_platform_separately_from_payload():
     from core.db import TaskModel
 
-    task = tasks.create_account_check_task("grok", [9, 4])
-    stored = tasks.get_task(task["task_id"])
+    task = TaskCommandsService().create_account_check_task("grok", [9, 4])
+    stored = TasksQueryService().get_task(task["task_id"])
     assert stored is not None
-    assert stored["type"] == tasks.TASK_TYPE_ACCOUNT_CHECK
+    assert stored["type"] == TASK_TYPE_ACCOUNT_CHECK
     assert stored["platform"] == "grok"
     with Session(engine) as session:
         model = session.get(TaskModel, task["task_id"])
         assert model is not None
+        assert model.platform == "grok"
         assert model.get_payload() == {
-            "platform": "grok",
             "account_ids": [9, 4],
         }
 
@@ -243,9 +246,9 @@ def test_single_check_uses_check_valid_and_overview(monkeypatch):
         def get_last_check_overview(self):
             return dict(self._last_check_overview)
 
-    monkeypatch.setattr(tasks, "get", lambda _platform: OverviewPlatform)
+    monkeypatch.setattr(platform_runtime, "get", lambda _platform: OverviewPlatform)
 
-    valid, result = tasks._run_single_account_check(account_id)
+    valid, result = _run_single_account_check(account_id, "grok")
 
     assert calls == ["check_valid"]
     assert valid is True
@@ -299,9 +302,9 @@ def test_real_grok_web_check_persists_normalized_state_without_changing_oauth(
             return grok_account_status.WebCheck(status=web_status, plan="unknown", error_code=error_code)
 
     monkeypatch.setattr(grok_plugin, "GrokWebStatusClient", FakeGrokWebStatusClient)
-    assert tasks.get("grok") is grok_plugin.GrokPlatform
+    assert platform_runtime.get("grok") is grok_plugin.GrokPlatform
 
-    valid, result = tasks._run_single_account_check(account.id)
+    valid, result = _run_single_account_check(account.id, "grok")
 
     with Session(engine) as session:
         state = session.get(AccountStateModel, account.id)
@@ -342,16 +345,16 @@ def test_check_executor_runs_only_payload_ids_in_order_and_counts_statuses(monke
                 raise RuntimeError("upstream failed")
             return outcomes[account.email]
 
-    monkeypatch.setattr(tasks, "get", lambda _platform: OutcomePlatform)
-    task = tasks.create_account_check_task("grok", selected_ids)
+    monkeypatch.setattr(platform_runtime, "get", lambda _platform: OutcomePlatform)
+    task = TaskCommandsService().create_account_check_task("grok", selected_ids)
 
-    tasks.execute_task(task["task_id"])
+    TaskExecutionService().execute_task(task["task_id"])
 
-    stored = tasks.get_task(task["task_id"])
+    stored = TasksQueryService().get_task(task["task_id"])
     assert calls == selected_emails
     assert "unselected@example.com" not in calls
     assert stored is not None
-    assert stored["status"] == tasks.TASK_STATUS_SUCCEEDED
+    assert stored["status"] == TASK_STATUS_SUCCEEDED
     assert stored["progress_detail"] == {
         "current": len(selected_ids),
         "total": len(selected_ids),
@@ -378,14 +381,14 @@ def test_check_executor_fails_task_when_every_check_errors(monkeypatch):
         def check_valid(self, _account):
             raise RuntimeError("check failed")
 
-    monkeypatch.setattr(tasks, "get", lambda _platform: FailingPlatform)
-    task = tasks.create_account_check_task("grok", account_ids)
+    monkeypatch.setattr(platform_runtime, "get", lambda _platform: FailingPlatform)
+    task = TaskCommandsService().create_account_check_task("grok", account_ids)
 
-    tasks.execute_task(task["task_id"])
+    TaskExecutionService().execute_task(task["task_id"])
 
-    stored = tasks.get_task(task["task_id"])
+    stored = TasksQueryService().get_task(task["task_id"])
     assert stored is not None
-    assert stored["status"] == tasks.TASK_STATUS_FAILED
+    assert stored["status"] == TASK_STATUS_FAILED
     assert stored["result"]["data"] == {
         "valid": 0,
         "invalid": 0,

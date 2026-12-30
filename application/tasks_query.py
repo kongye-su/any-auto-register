@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from core.datetime_utils import serialize_datetime
+from core.schemas import TaskSummary
 from infrastructure.tasks_read_repository import TasksReadRepository
 
 
@@ -12,14 +13,14 @@ class TasksQueryService:
         item = self.repository.get(task_id)
         if not item:
             return None
-        return self._serialize(item)
+        return serialize_task(item)
 
     def list_tasks(self, *, platform: str = "", status: str = "", page: int = 1, page_size: int = 50) -> dict:
         total, items = self.repository.list(platform=platform, status=status, page=page, page_size=page_size)
         return {
             "total": total,
             "page": page,
-            "items": [self._serialize(item) for item in items],
+            "items": [serialize_task(item) for item in items],
         }
 
     def list_events(
@@ -48,23 +49,22 @@ class TasksQueryService:
             "has_more": len(items) >= max(int(limit or 0), 1),
         }
 
-    @staticmethod
-    def _serialize(item) -> dict:
-        return {
-            "task_id": item.id,
-            "type": item.type,
-            "platform": item.platform,
-            "status": item.status,
-            "progress_detail": {
-                "current": item.progress.current,
-                "total": item.progress.total,
-            },
-            "success": item.success,
-            "error_count": item.error_count,
-            "error": item.error,
-            "created_at": serialize_datetime(item.created_at),
-            "started_at": serialize_datetime(item.started_at),
-            "finished_at": serialize_datetime(item.finished_at),
-            "updated_at": serialize_datetime(item.updated_at),
-            "result": item.result,
-        }
+
+def serialize_task(item: TaskSummary) -> dict:
+    return {
+        "task_id": item.id,
+        "type": item.type,
+        "platform": item.platform,
+        "status": item.status,
+        "progress_detail": {
+            "current": item.progress.current,
+            "total": item.progress.total,
+        },
+        "success": item.success,
+        "error_count": item.error_count,
+        "error": item.error,
+        "created_at": serialize_datetime(item.created_at),
+        "started_at": serialize_datetime(item.started_at),
+        "finished_at": serialize_datetime(item.finished_at),
+        "result": item.result,
+    }

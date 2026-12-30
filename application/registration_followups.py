@@ -4,13 +4,9 @@ from collections.abc import Callable
 import threading
 from typing import Any
 
-from sqlmodel import Session, select
-
 from application.grok_oauth import GrokOAuthTaskService
-from core.db import TaskModel, engine
 from infrastructure.account_oauth_repository import AccountOAuthRepository
-
-_ACTIVE_TASK_STATUSES = {"pending", "claimed", "running", "cancel_requested"}
+from infrastructure.tasks_repository import TasksRepository
 
 
 def is_grok_protocol_registration(
@@ -26,32 +22,6 @@ def is_grok_protocol_registration(
         and str(extra.get("sso") or "").strip()
         and str(extra.get("sso_rw") or "").strip()
     )
-
-
-def _active_grok_authorize_account_ids() -> set[int]:
-    account_ids: set[int] = set()
-    with Session(engine) as session:
-        tasks = session.exec(
-            select(TaskModel)
-            .where(TaskModel.type == "oauth")
-            .where(TaskModel.platform == "grok")
-            .where(TaskModel.status.in_(list(_ACTIVE_TASK_STATUSES)))
-        ).all()
-        for task in tasks:
-            try:
-                payload = task.get_payload()
-            except Exception:
-                continue
-            if str(payload.get("mode") or "") != "authorize":
-                continue
-            for value in payload.get("account_ids") or []:
-                try:
-                    account_id = int(value)
-                except (TypeError, ValueError):
-                    continue
-                if account_id > 0:
-                    account_ids.add(account_id)
-    return account_ids
 
 
 class GrokProtocolFollowupCollector:
@@ -96,7 +66,6 @@ def enqueue_grok_protocol_oauth(
 ) -> dict[str, Any]:
     requested = list(dict.fromkeys(int(value) for value in account_ids if int(value) > 0))
     repository = repository or AccountOAuthRepository()
-    active_account_ids_resolver = active_account_ids_resolver or _active_grok_authorize_account_ids
     task_service = task_service or GrokOAuthTaskService()
 
     oauth_rows = repository.list_for_account_ids(requested)
@@ -105,7 +74,10 @@ def enqueue_grok_protocol_oauth(
         for row in oauth_rows
         if str(row.access_token or "").strip() and str(row.refresh_token or "").strip()
     }
-    already_queued = {int(value) for value in active_account_ids_resolver()}
+    already_queued = (
+        active_account_ids_resolver() if active_account_ids_resolver
+        else TasksRepository().active_oauth_account_ids("grok", "authorize")
+    )
     queued_ids = [
         account_id
         for account_id in requested
@@ -135,5 +107,5 @@ def enqueue_grok_protocol_oauth(
         return result
 
     result["created"] = True
-    result["task_id"] = str(task.get("id") or "") if isinstance(task, dict) else ""
+    result["task_id"] = task["task_id"]
     return result

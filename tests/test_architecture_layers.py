@@ -23,7 +23,7 @@ BASELINE_EXEMPTIONS = {
     ("application/account_exports.py", "platforms.chatgpt.cpa_upload"),
     ("application/account_exports.py", "platforms.grok.protocol_mailbox"),
     ("application/grok_oauth.py", "platforms.grok.protocol_mailbox"),
-    ("application/tasks.py", "platforms.chatgpt.cpa_upload"),
+    ("application/task_handlers/register.py", "platforms.chatgpt.cpa_upload"),
     ("core/base_captcha.py", "infrastructure.provider_definitions_repository"),
     ("core/base_captcha.py", "infrastructure.provider_settings_repository"),
     ("core/base_captcha.py", "providers.captcha.local_solver"),
@@ -42,7 +42,6 @@ BASELINE_EXEMPTIONS = {
     ("core/registration/helpers.py", "infrastructure.provider_definitions_repository"),
     ("core/registration/helpers.py", "infrastructure.provider_settings_repository"),
     ("core/registry.py", "platforms"),
-    ("infrastructure/tasks_read_repository.py", "application.tasks"),
 }
 
 

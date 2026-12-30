@@ -110,6 +110,33 @@ class TaskLogRecord:
     created_at: Optional[datetime] = None
 
 
+TASK_TYPE_REGISTER = "register"
+TASK_TYPE_ACCOUNT_CHECK = "account_check"
+TASK_TYPE_PLATFORM_ACTION = "platform_action"
+TASK_TYPE_OAUTH = "oauth"
+
+TASK_STATUS_PENDING = "pending"
+TASK_STATUS_CLAIMED = "claimed"
+TASK_STATUS_RUNNING = "running"
+TASK_STATUS_SUCCEEDED = "succeeded"
+TASK_STATUS_FAILED = "failed"
+TASK_STATUS_INTERRUPTED = "interrupted"
+TASK_STATUS_CANCEL_REQUESTED = "cancel_requested"
+TASK_STATUS_CANCELLED = "cancelled"
+
+TERMINAL_TASK_STATUSES = {
+    TASK_STATUS_SUCCEEDED,
+    TASK_STATUS_FAILED,
+    TASK_STATUS_INTERRUPTED,
+    TASK_STATUS_CANCELLED,
+}
+ACTIVE_TASK_STATUSES = {
+    TASK_STATUS_CLAIMED,
+    TASK_STATUS_RUNNING,
+    TASK_STATUS_CANCEL_REQUESTED,
+}
+
+
 @dataclass(slots=True)
 class TaskProgress:
     current: int = 0
@@ -129,7 +156,6 @@ class TaskSummary:
     created_at: Optional[datetime] = None
     started_at: Optional[datetime] = None
     finished_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
     result: dict[str, Any] = field(default_factory=dict)
 
 

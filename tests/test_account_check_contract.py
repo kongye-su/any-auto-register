@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from sqlmodel import Session, select
 
-from application.tasks import _execute_account_check_task, _run_single_account_check
+from application.task_handlers.account_check import _run_single_account_check, execute_account_check_task
 from core.base_platform import Account, BasePlatform
 from core.db import AccountModel, AccountStateModel, AccountSubscriptionModel, engine
 
@@ -60,9 +60,9 @@ def test_default_account_check_uses_check_valid(
         def check_valid(self, account: Account) -> bool:
             return valid
 
-    monkeypatch.setattr("application.tasks.get", lambda _platform: BooleanCheckPlatform)
+    monkeypatch.setattr("infrastructure.platform_runtime.get", lambda _platform: BooleanCheckPlatform)
 
-    actual_valid, result = _run_single_account_check(account_id)
+    actual_valid, result = _run_single_account_check(account_id, "test")
 
     assert actual_valid is expected_valid
     assert result["valid"] is expected_valid
@@ -94,14 +94,14 @@ def test_task_persists_overview_plan_and_lifecycle(monkeypatch):
         def get_last_check_overview(self) -> dict:
             return dict(self._last_check_overview)
 
-    monkeypatch.setattr("application.tasks.get", lambda _platform: OverviewPlatform)
+    monkeypatch.setattr("infrastructure.platform_runtime.get", lambda _platform: OverviewPlatform)
     monkeypatch.setattr(
         "core.registry.normalize_platform_plan",
         lambda _platform, value: str(value or "unknown"),
     )
     logger = _CaptureLogger()
 
-    valid, result = _run_single_account_check(account_id, logger)
+    valid, result = _run_single_account_check(account_id, "test", logger)
 
     assert valid is True
     assert result["valid"] is True
@@ -125,8 +125,8 @@ def test_check_counts_valid_invalid_and_error(monkeypatch):
         account_id = int(model.id or 0)
 
     monkeypatch.setattr(
-        "application.tasks._run_single_account_check",
-        lambda _account_id, _logger: (True, {"valid": True}),
+        "application.task_handlers.account_check._run_single_account_check",
+        lambda _account_id, _platform, _logger: (True, {"valid": True}),
     )
     logger = _BatchLogger()
 
@@ -135,8 +135,9 @@ def test_check_counts_valid_invalid_and_error(monkeypatch):
 
     logger.record_success = record_success  # type: ignore[attr-defined]
 
-    _execute_account_check_task(
-        {"platform": "batch-test", "account_ids": [account_id]},
+    execute_account_check_task(
+        "batch-test",
+        {"account_ids": [account_id]},
         logger,
     )
 

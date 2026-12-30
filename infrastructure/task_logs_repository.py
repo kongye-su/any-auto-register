@@ -25,6 +25,11 @@ def _to_record(model: TaskLog) -> TaskLogRecord:
 
 
 class TaskLogsRepository:
+    def append(self, platform: str, email: str, status: str, *, error: str = "") -> None:
+        with Session(engine) as session:
+            session.add(TaskLog(platform=platform, email=email, status=status, error=error))
+            session.commit()
+
     def list(self, *, platform: str = "", page: int = 1, page_size: int = 50) -> tuple[int, list[TaskLogRecord]]:
         page = max(page, 1)
         page_size = min(max(page_size, 1), 200)
