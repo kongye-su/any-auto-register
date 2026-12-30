@@ -13,32 +13,11 @@ for _stream in (sys.stdout, sys.stderr):
             _stream.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
-# 兜底：如果 reconfigure 不可用（PyInstaller 某些版本），用 wrapper 包一层
-if sys.stdout is not None and getattr(sys.stdout, "encoding", "").lower() not in ("utf-8", "utf8"):
-    try:
-        import io
-        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace", line_buffering=True)
-    except Exception:
-        pass
-if sys.stderr is not None and getattr(sys.stderr, "encoding", "").lower() not in ("utf-8", "utf8"):
-    try:
-        import io
-        sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace", line_buffering=True)
-    except Exception:
-        pass
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-
-# PyInstaller 静态分析钩子 — 让 modulefinder 跟踪到 Solver 子进程依赖（quart 等）
-# 不会在运行时执行，只是给 PyInstaller 看
-if False:  # pragma: no cover
-    import services.turnstile_solver.api_solver  # noqa: F401
-    import quart  # noqa: F401
-    import patchright  # noqa: F401
-    import rich  # noqa: F401
 
 from api.account_checks import router as account_checks_router
 from api.accounts import router as accounts_router
@@ -131,15 +110,6 @@ if os.path.isdir(_static_dir):
 
 
 if __name__ == "__main__":
-    import sys
     import uvicorn
-
-    # 当 backend 被自己以 --solver 参数 spawn 时（PyInstaller 打包模式），
-    # 不启动 FastAPI 主服务，而是作为 Turnstile Solver 子进程运行
-    if len(sys.argv) > 1 and sys.argv[1] == "--solver":
-        sys.argv = [sys.argv[0]] + sys.argv[2:]  # 把 --solver 摘掉，让 argparse 看到剩余参数
-        from services.turnstile_solver.start import main as solver_main
-        solver_main()
-        sys.exit(0)
 
     uvicorn.run(app, host="0.0.0.0", port=8000)

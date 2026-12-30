@@ -2,7 +2,7 @@
 
 # Any Auto Register
 
-Tự động hóa tài khoản cho 11+ nền tảng AI · Chế độ giao thức / trình duyệt · Khởi động một chạm trên Mac / Windows
+Tự động hóa tài khoản cho 11+ nền tảng AI · Chế độ giao thức / trình duyệt · Giao diện web React
 
 <p>
   <a href="https://github.com/lxf746/any-auto-register/stargazers"><img src="https://img.shields.io/github/stars/lxf746/any-auto-register?style=flat-square&logo=github&color=FFB003" alt="Stars" /></a>
@@ -13,7 +13,7 @@ Tự động hóa tài khoản cho 11+ nền tảng AI · Chế độ giao thứ
 </p>
 
 <p>
-  <a href="https://github.com/lxf746/any-auto-register/releases/latest"><b>Tải bản desktop</b></a>
+  <a href="#bắt-đầu-nhanh"><b>Bắt đầu nhanh</b></a>
   &nbsp;·&nbsp;
   <a href="#vấn-đề-được-giải-quyết">Vấn đề được giải quyết</a>
   &nbsp;·&nbsp;
@@ -42,7 +42,7 @@ Tự động hóa tài khoản cho 11+ nền tảng AI · Chế độ giao thứ
 
 | | Công cụ khác | Any Auto Register |
 |---|---|---|
-| Triển khai | CLI / Docker / script `.py` | Desktop client (Mac / Win), nhấp đôi là chạy, UI React tích hợp |
+| Triển khai | CLI / Docker / script `.py` | Chạy bằng Docker hoặc từ mã nguồn, truy cập giao diện React qua trình duyệt |
 | Độ phủ nền tảng | 1-3 | 11+ nền tảng + Anything adapter tổng quát, mở rộng kiểu plugin |
 | Giải pháp email | Chủ yếu IMAP | 9 kênh: MoeMail / Cloudflare tự host / TempMail / DDG Email, v.v. |
 | Chế độ thực thi | Chỉ trình duyệt | Pure protocol (nhanh nhất) / Headless / Headed |
@@ -55,7 +55,7 @@ Kết hợp với gateway [`Any2API`](https://github.com/lxf746/any2api) cho pip
 
 ## Xem nhanh
 
-> Ảnh chụp từ bản desktop mới nhất (`v1.0.29`), cập nhật theo từng phiên bản. Ảnh Hero phía trên là dashboard Tổng quan — sáu chỉ số thời gian thực (tổng tài khoản / còn sống / lỗi / đăng ký hôm nay / hàng đợi / số lần thử lại), kèm view kép tỷ lệ thành công + giám sát vòng đời và panel tóm tắt môi trường máy. Dưới đây là các workspace còn lại:
+> Ảnh phía trên hiển thị trang Tổng quan với sáu chỉ số tài khoản và tác vụ theo thời gian thực, tỷ lệ đăng ký thành công, giám sát vòng đời và thông tin môi trường chạy.
 
 ### Account pool — quản lý tài khoản đa nền tảng
 
@@ -75,9 +75,9 @@ Mọi bước trong luồng đăng ký được stream về frontend qua SSE —
 
 ![Log đăng ký](assets/screenshots/注册.png)
 
-### Cài đặt — tùy chọn cho desktop
+### Cài đặt
 
-Theme / ngôn ngữ / proxy mặc định toàn cục, kèm các tùy chọn chỉ có ở desktop: khởi động cùng máy, minimize xuống tray, đóng-xuống-tray, kiểm tra cập nhật khi khởi động, thư mục auto-backup.
+Cấu hình tùy chọn vận hành, quản lý nhà cung cấp và kiểm tra cập nhật phiên bản trong giao diện web.
 
 ![Cài đặt](assets/screenshots/设置.png)
 
@@ -111,17 +111,6 @@ Phân nhóm theo trách nhiệm:
 
 ## Bắt đầu nhanh
 
-### Desktop (khuyến nghị)
-
-> 🚀 Zero config. Electron đóng gói sẵn cả backend + frontend, nhấp đôi là chạy.
-
-| Nền tảng | Tải xuống |
-|------|------|
-| 🍎 macOS (Intel / Apple Silicon) | [Tải `.dmg` từ Releases](https://github.com/lxf746/any-auto-register/releases/latest) |
-| 🪟 Windows | [Tải `.exe` từ Releases](https://github.com/lxf746/any-auto-register/releases/latest) |
-
-Cài → khởi động → nhập activation code ([nhận từ nhóm](#cộng-đồng)) → chọn nền tảng → cấu hình email → bắt đầu đăng ký.
-
 ### Docker
 
 ```bash
@@ -130,7 +119,7 @@ mkdir -p any-auto-register && cd any-auto-register
 cat > docker-compose.yml <<'EOF'
 services:
   app:
-    image: ghcr.io/lxf746/any-auto-register:latest
+    image: fengye39/any-auto-register:latest
     ports:
       - "8000:8000"   # Web UI
       - "6080:6080"   # noVNC (xem browser)
@@ -156,13 +145,11 @@ Khi triển khai cloud, mở port `8000` / `6080` / `8889`.
 
 ### Từ mã nguồn
 
-> Mã nguồn bao gồm luồng đăng ký cốt lõi và toàn bộ hệ provider — phù hợp để tự host và mở rộng. Kiểm soát hàng đợi tác vụ nâng cao, quản lý activation code, tăng cường luồng thanh toán, và các bản thích ứng nền tảng mới nhất chỉ đi kèm bản desktop.
-
-Yêu cầu Python 3.11+ / Node.js 18+:
+Yêu cầu Python 3.11+ và Node.js 20.19+ (20.x) hoặc Node.js 22.12+.
 
 ```bash
 git clone https://github.com/lxf746/any-auto-register.git
-cd any-auto-register/account_manager
+cd any-auto-register
 
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
@@ -278,7 +265,6 @@ Nếu không đặt `any2api_url`, tích hợp này sẽ được bỏ qua một
 | Frontend | React + TypeScript + Vite + TailwindCSS |
 | HTTP | curl_cffi (giả lập browser fingerprint) |
 | Browser automation | Playwright / Camoufox |
-| Desktop | Electron + đóng gói Nuitka |
 
 ## Phát triển
 
@@ -286,7 +272,7 @@ Nếu không đặt `any2api_url`, tích hợp này sẽ được bỏ qua một
 <summary><b>Cấu trúc dự án</b></summary>
 
 ```
-account_manager/
+any-auto-register/
 ├── main.py                 # FastAPI entry
 ├── api/                    # HTTP routes
 │   ├── accounts.py         # account CRUD + export
@@ -307,7 +293,6 @@ account_manager/
 ├── platforms/              # platform plugins
 ├── providers/              # provider plugins
 ├── services/               # dịch vụ nền (Solver / task runner)
-├── electron/               # đóng gói Electron desktop
 ├── tests/                  # tests
 └── frontend/               # React frontend
 ```
@@ -324,6 +309,8 @@ npm run dev
 ```
 
 Entry duy nhất là `main:app`. Tất cả route backend nằm dưới `/api/*`. Xem [`docs/frontend-api-contract.md`](docs/frontend-api-contract.md) cho API contract.
+
+Chạy `npm test` trong `frontend/` với Node.js 22.18 trở lên.
 
 </details>
 
@@ -429,7 +416,7 @@ docker compose build --no-cache && docker compose up -d
 
 ## Cộng đồng
 
-Tham gia nhóm người dùng để cập nhật mới nhất, activation code, kinh nghiệm cấu hình và mẹo đăng ký:
+Tham gia nhóm người dùng để theo dõi cập nhật, chia sẻ kinh nghiệm cấu hình và mẹo đăng ký.
 
 | Nhóm QQ | Mã | Trạng thái |
 |---|---|---|

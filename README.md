@@ -2,7 +2,7 @@
 
 # Any Auto Register
 
-11+ AI 平台账号自动化注册与管理 · 协议 / 浏览器双模式 · Mac / Windows 桌面版一键启动
+11+ AI 平台账号自动化注册与管理 · 协议 / 浏览器双模式 · React 网页界面
 
 <p>
   <a href="https://github.com/lxf746/any-auto-register/stargazers"><img src="https://img.shields.io/github/stars/lxf746/any-auto-register?style=flat-square&logo=github&color=FFB003" alt="Stars" /></a>
@@ -13,7 +13,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/lxf746/any-auto-register/releases/latest"><b>下载桌面版</b></a>
+  <a href="#快速开始"><b>快速开始</b></a>
   &nbsp;·&nbsp;
   <a href="#它解决什么">它解决什么</a>
   &nbsp;·&nbsp;
@@ -42,7 +42,7 @@
 
 | | 同类工具 | Any Auto Register |
 |---|---|---|
-| 部署 | 命令行 / Docker / .py 脚本 | 桌面客户端(Mac / Win)双击即用,内嵌 React UI |
+| 部署 | 命令行 / Docker / .py 脚本 | Docker 或源码部署，浏览器访问 React 网页 |
 | 平台覆盖 | 1-3 个 | 11+ 平台 + Anything 通用适配器,新平台插件式接入 |
 | 邮箱方案 | 多数靠 IMAP | 9 种通道:MoeMail / Cloudflare 自建 / TempMail / DDG Email 等 |
 | 执行模式 | 仅浏览器 | 纯协议(最快)/ Headless / Headed 三种 |
@@ -55,7 +55,7 @@
 
 ## 一眼看完
 
-> 截图来自最新桌面版 (`v1.0.29`),随版本迭代持续更新。顶部 Hero 图即为概览仪表盘——总账号 / 存活 / 失效 / 今日注册 / 后台队列 / 失败重试 6 项核心指标实时显示,叠加注册成功率与生命周期监控双视图,右侧汇总本机运行环境。下面是其他工作区视图:
+> 顶部截图展示概览仪表盘，包括总账号、存活、失效、今日注册、后台队列和失败重试 6 项实时指标，以及注册成功率、生命周期监控和本机运行环境。
 
 ### 账号池 — 多平台账号统一管理
 
@@ -75,9 +75,9 @@
 
 ![注册日志](assets/screenshots/注册.png)
 
-### 全局设置 — 桌面端偏好
+### 全局设置
 
-主题 / 语言 / 全局默认代理,以及桌面端专属的开机自启、最小化到托盘、关闭最小化、启动检查更新、自动备份等行为开关。
+在网页中配置运行参数、管理供应商，并查看版本更新提示。
 
 ![全局设置](assets/screenshots/设置.png)
 
@@ -111,17 +111,6 @@
 
 ## 快速开始
 
-### 桌面版(推荐)
-
-> 🚀 零配置,Electron 内置完整后端 + 前端,双击即用。
-
-| 平台 | 下载 |
-|------|------|
-| 🍎 macOS (Intel / Apple Silicon) | [Releases 下载 `.dmg`](https://github.com/lxf746/any-auto-register/releases/latest) |
-| 🪟 Windows | [Releases 下载 `.exe`](https://github.com/lxf746/any-auto-register/releases/latest) |
-
-下载安装 → 启动 → 输入激活码([加群获取](#社群))→ 选择平台 → 配置邮箱 → 开始注册。
-
 ### Docker
 
 ```bash
@@ -130,7 +119,7 @@ mkdir -p any-auto-register && cd any-auto-register
 cat > docker-compose.yml <<'EOF'
 services:
   app:
-    image: ghcr.io/lxf746/any-auto-register:latest
+    image: fengye39/any-auto-register:latest
     ports:
       - "8000:8000"   # Web UI
       - "6080:6080"   # noVNC 可视化浏览器
@@ -156,13 +145,11 @@ docker compose up -d
 
 ### 源码运行
 
-> 源码包含核心注册流程与完整 provider 体系,适合二次开发和自部署。任务队列高级控制、激活码管理、支付流增强、最新平台适配的增强实现随桌面版发布。
-
-需要 Python 3.11+ / Node.js 18+:
+需要 Python 3.11+，以及 Node.js 20.19+（20.x）或 22.12+。
 
 ```bash
 git clone https://github.com/lxf746/any-auto-register.git
-cd any-auto-register/account_manager
+cd any-auto-register
 
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
@@ -278,7 +265,6 @@ python -m uvicorn main:app --port 8000
 | 前端 | React + TypeScript + Vite + TailwindCSS |
 | HTTP | curl_cffi(浏览器指纹伪装) |
 | 浏览器自动化 | Playwright / Camoufox |
-| 桌面端 | Electron + Nuitka 打包 |
 
 ## 开发文档
 
@@ -286,7 +272,7 @@ python -m uvicorn main:app --port 8000
 <summary><b>项目结构</b></summary>
 
 ```
-account_manager/
+any-auto-register/
 ├── main.py                 # FastAPI 入口
 ├── api/                    # HTTP 路由层
 │   ├── accounts.py         # 账号 CRUD + 导出
@@ -311,7 +297,6 @@ account_manager/
 │   ├── sms/
 │   └── proxy/
 ├── services/               # 后台服务(Solver 进程 / 任务执行器)
-├── electron/               # Electron 桌面端打包
 ├── tests/                  # 测试
 └── frontend/               # React 前端
 ```
@@ -328,6 +313,8 @@ npm run dev
 ```
 
 启动入口统一 `main:app`,后端接口统一 `/api/*`,前后端接口契约见 [docs/frontend-api-contract.md](docs/frontend-api-contract.md)。
+
+在 `frontend/` 目录用 Node.js 22.18+ 运行 `npm test`。
 
 </details>
 
@@ -433,7 +420,7 @@ docker compose build --no-cache && docker compose up -d
 
 ## 社群
 
-加入用户群获取最新动态、激活码、配置经验和注册技巧:
+加入用户群获取最新动态、配置经验和注册技巧:
 
 | QQ 群 | 群号 | 状态 |
 |---|---|---|

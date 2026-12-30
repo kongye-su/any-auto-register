@@ -2,7 +2,7 @@
 
 # Any Auto Register
 
-Account automation for 11+ AI platforms · Protocol / browser dual-mode · One-click Mac / Windows desktop
+Account automation for 11+ AI platforms · Protocol / browser dual-mode · React web interface
 
 <p>
   <a href="https://github.com/lxf746/any-auto-register/stargazers"><img src="https://img.shields.io/github/stars/lxf746/any-auto-register?style=flat-square&logo=github&color=FFB003" alt="Stars" /></a>
@@ -13,7 +13,7 @@ Account automation for 11+ AI platforms · Protocol / browser dual-mode · One-c
 </p>
 
 <p>
-  <a href="https://github.com/lxf746/any-auto-register/releases/latest"><b>Download desktop</b></a>
+  <a href="#quick-start"><b>Quick start</b></a>
   &nbsp;·&nbsp;
   <a href="#what-it-solves">What it solves</a>
   &nbsp;·&nbsp;
@@ -42,7 +42,7 @@ Most similar projects only answer *"how do I register one platform"* and leave t
 
 | | Other tools | Any Auto Register |
 |---|---|---|
-| Deployment | CLI / Docker / `.py` scripts | Desktop client (Mac / Win), double-click to run, embedded React UI |
+| Deployment | CLI / Docker / `.py` scripts | Run with Docker or from source and open the React interface in a browser |
 | Platform coverage | 1-3 | 11+ platforms + Anything generic adapter, plugin-based extension |
 | Mailbox options | Mostly IMAP | 9 channels: MoeMail / Cloudflare self-hosted / TempMail / DDG Email, etc. |
 | Execution mode | Browser only | Pure protocol (fastest) / Headless / Headed |
@@ -55,7 +55,7 @@ Pair with the [`Any2API`](https://github.com/lxf746/any2api) gateway for an end-
 
 ## At a glance
 
-> Screenshots from the latest desktop build (`v1.0.29`), updated with each release. The hero image above is the Overview dashboard — six real-time indicators (total / alive / failed / today's registrations / queue / retries), with a stacked success-rate + lifecycle-monitoring view and a local-runtime summary panel. Below are the other workspaces:
+> The screenshot above shows the Overview dashboard, including six live indicators for accounts and tasks, registration success rates, lifecycle monitoring, and the local runtime summary.
 
 ### Account pool — unified multi-platform management
 
@@ -75,9 +75,9 @@ Every step of the registration flow is streamed to the frontend via SSE — OAut
 
 ![Registration log](assets/screenshots/注册.png)
 
-### Settings — desktop-side preferences
+### Settings
 
-Theme / language / global default proxy, plus desktop-only switches: launch at boot, minimize to tray, close-to-tray, check updates on launch, auto-backup directory.
+Configure runtime options, manage providers, and check for version updates in the web interface.
 
 ![Settings](assets/screenshots/设置.png)
 
@@ -111,17 +111,6 @@ Grouped by responsibility:
 
 ## Quick start
 
-### Desktop (recommended)
-
-> 🚀 Zero config. Electron bundles the full backend + frontend, double-click and go.
-
-| Platform | Download |
-|------|------|
-| 🍎 macOS (Intel / Apple Silicon) | [Get `.dmg` from Releases](https://github.com/lxf746/any-auto-register/releases/latest) |
-| 🪟 Windows | [Get `.exe` from Releases](https://github.com/lxf746/any-auto-register/releases/latest) |
-
-Install → launch → enter activation code ([get one from the group](#community)) → pick a platform → configure mailbox → start registering.
-
 ### Docker
 
 ```bash
@@ -130,7 +119,7 @@ mkdir -p any-auto-register && cd any-auto-register
 cat > docker-compose.yml <<'EOF'
 services:
   app:
-    image: ghcr.io/lxf746/any-auto-register:latest
+    image: fengye39/any-auto-register:latest
     ports:
       - "8000:8000"   # Web UI
       - "6080:6080"   # noVNC (visualize the browser)
@@ -156,13 +145,11 @@ When deploying to a cloud server, open ports `8000` / `6080` / `8889`.
 
 ### From source
 
-> The source tree contains the core registration flow and the full provider system — fine for self-hosting and extension. Advanced task-queue controls, license management, payment-flow enhancements, and the latest platform adaptations ship with the desktop build.
-
-Requires Python 3.11+ / Node.js 18+:
+Requires Python 3.11+ and either Node.js 20.19+ (20.x) or Node.js 22.12+.
 
 ```bash
 git clone https://github.com/lxf746/any-auto-register.git
-cd any-auto-register/account_manager
+cd any-auto-register
 
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
@@ -278,7 +265,6 @@ If `any2api_url` is not set, this integration is silently skipped.
 | Frontend | React + TypeScript + Vite + TailwindCSS |
 | HTTP | curl_cffi (browser fingerprint spoofing) |
 | Browser automation | Playwright / Camoufox |
-| Desktop | Electron + Nuitka packaging |
 
 ## Development
 
@@ -286,7 +272,7 @@ If `any2api_url` is not set, this integration is silently skipped.
 <summary><b>Project structure</b></summary>
 
 ```
-account_manager/
+any-auto-register/
 ├── main.py                 # FastAPI entry
 ├── api/                    # HTTP routes
 │   ├── accounts.py         # account CRUD + export
@@ -307,7 +293,6 @@ account_manager/
 ├── platforms/              # platform plugins
 ├── providers/              # provider plugins (mailbox / captcha / SMS / proxy)
 ├── services/               # background services (Solver process / task runner)
-├── electron/               # Electron desktop packaging
 ├── tests/                  # tests
 └── frontend/               # React frontend
 ```
@@ -324,6 +309,8 @@ npm run dev
 ```
 
 The single entry point is `main:app`. All backend routes live under `/api/*`. See [`docs/frontend-api-contract.md`](docs/frontend-api-contract.md) for the API contract.
+
+Run `npm test` from `frontend/` with Node.js 22.18 or later.
 
 </details>
 
@@ -429,7 +416,7 @@ docker compose build --no-cache && docker compose up -d
 
 ## Community
 
-Join the user group for latest updates, activation codes, configuration tips, and registration tricks:
+Join the user group for updates, configuration tips, and registration advice.
 
 | QQ Group | ID | Status |
 |---|---|---|

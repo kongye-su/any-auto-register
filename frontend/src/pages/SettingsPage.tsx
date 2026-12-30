@@ -444,7 +444,7 @@ function AboutTab() {
       <SettingGroup title="项目信息">
         <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] divide-y divide-[var(--border)]/50">
           <InfoRow label="项目名称" value="Any Auto Register" />
-          <InfoRow label="技术栈" value="FastAPI + React + Electron" />
+          <InfoRow label="技术栈" value="FastAPI + React" />
           <InfoRow label="开源协议" value="AGPL-3.0" />
           <InfoRow
             label="GitHub"

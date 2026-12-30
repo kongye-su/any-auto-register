@@ -91,21 +91,15 @@ def start():
             print("[Solver] 由于 Camoufox 浏览器不可用，跳过 Solver 启动")
             return
 
-        # PyInstaller 打包后 sys.executable 指向 backend 可执行文件，
-        # 用 --solver 参数让它走 solver 入口；源码模式下走 python + start.py
-        if getattr(sys, "frozen", False):
-            cmd = [sys.executable, "--solver",
-                   "--browser_type", "camoufox",
-                   "--thread", "1",
-                   "--port", str(SOLVER_PORT)]
-        else:
-            solver_script = os.path.join(
-                os.path.dirname(__file__), "turnstile_solver", "start.py"
-            )
-            cmd = [sys.executable, solver_script,
-                   "--browser_type", "camoufox",
-                   "--thread", "1",
-                   "--port", str(SOLVER_PORT)]
+        solver_script = os.path.join(
+            os.path.dirname(__file__), "turnstile_solver", "start.py"
+        )
+        cmd = [
+            sys.executable, solver_script,
+            "--browser_type", "camoufox",
+            "--thread", "1",
+            "--port", str(SOLVER_PORT),
+        ]
         _proc = subprocess.Popen(
             cmd,
             stdout=subprocess.DEVNULL,
