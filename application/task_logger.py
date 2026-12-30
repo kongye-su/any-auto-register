@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from infrastructure.tasks_repository import TasksRepository
+from db.tasks_repository import TasksRepository
 
 
 class TaskLogger:

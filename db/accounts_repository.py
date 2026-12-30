@@ -8,8 +8,8 @@ from datetime import datetime, timedelta, timezone
 from sqlmodel import Session, func, select
 
 from core.datetime_utils import ensure_utc_datetime
-from core.account_display import build_account_display_summary
-from core.db import (
+from db.account_display import build_account_display_summary
+from db.database import (
     AccountCredentialModel,
     AccountModel,
     AccountOAuthCredentialModel,
@@ -20,7 +20,7 @@ from core.db import (
     save_account,
 )
 from core.schemas import Account
-from core.platform_accounts import build_platform_account
+from db.platform_accounts import build_platform_account
 from core.schemas import AccountRecord, AccountStats, RefreshedTokens
 
 

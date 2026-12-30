@@ -4,7 +4,7 @@ from datetime import datetime
 
 from sqlmodel import Session, func, select
 
-from core.db import AccountModel, AccountStateModel, ProxyModel, TaskLog, engine
+from db.database import AccountModel, AccountStateModel, ProxyModel, TaskLog, engine
 
 
 class StatsRepository:

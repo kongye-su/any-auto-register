@@ -4,7 +4,7 @@ from typing import Any
 
 from application.task_logger import TaskLogger
 from core.schemas import TASK_STATUS_CANCELLED, TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED
-from infrastructure.accounts_repository import AccountsRepository
+from db.accounts_repository import AccountsRepository
 from infrastructure.platform_runtime import PlatformRuntime
 
 

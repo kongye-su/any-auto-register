@@ -1,7 +1,7 @@
 """全局配置持久化 - 存储在 SQLite"""
 from typing import Optional
 from sqlmodel import Field, SQLModel, Session, select
-from .db import engine
+from .database import engine
 
 
 class ConfigItem(SQLModel, table=True):

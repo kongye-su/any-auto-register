@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 
 from sqlmodel import Session
 
-from core.db import TaskLog, engine
-from infrastructure.accounts_repository import AccountsRepository
+from db.database import TaskLog, engine
+from db.accounts_repository import AccountsRepository
 
 
 def test_stats_overview_empty(client):

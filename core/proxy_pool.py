@@ -1,7 +1,7 @@
 """代理池 - 从数据库读取代理并轮询。"""
 from typing import Callable, Optional
 from sqlmodel import Session, select
-from .db import ProxyModel, engine
+from db.database import ProxyModel, engine
 import threading
 from datetime import datetime, timezone
 

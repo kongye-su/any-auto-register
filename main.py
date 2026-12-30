@@ -38,8 +38,9 @@ from api.system import router as system_router
 from api.task_commands import router as task_commands_router
 from api.task_logs import router as task_logs_router
 from api.tasks import router as tasks_router
-from core.config_store import config_store
-from core.db import init_db
+from db.config_store import config_store
+from db.database import init_db
+from db.provider_definitions_repository import ProviderDefinitionsRepository
 from platforms.registry import list_platforms, load_all
 from providers.captcha import solver_manager
 from providers.registry import load_all as load_providers
@@ -48,9 +49,14 @@ from services.lifecycle_worker import lifecycle_worker
 from services.task_runtime import task_runtime
 
 
+def seed_provider_definitions() -> None:
+    ProviderDefinitionsRepository().ensure_seeded()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    seed_provider_definitions()
     load_all()
     load_providers()
     print("[OK] 数据库初始化完成")

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
+from db.provider_definitions_repository import ProviderDefinitionsRepository
 
 
 class ProviderDefinitionsService:

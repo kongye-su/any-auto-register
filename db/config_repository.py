@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from core.config_store import config_store
-from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
+from db.config_store import config_store
+from db.provider_definitions_repository import ProviderDefinitionsRepository
 
 
 class ConfigRepository:

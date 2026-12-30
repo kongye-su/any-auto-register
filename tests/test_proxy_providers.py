@@ -7,10 +7,10 @@ from unittest.mock import patch, MagicMock
 import pytest
 from sqlmodel import Session
 
-from core.db import engine
-from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
+from db.database import engine
+from db.provider_definitions_repository import ProviderDefinitionsRepository
 from infrastructure.provider_factory import create_proxy_provider, get_dynamic_proxy
-from infrastructure.provider_settings_repository import ProviderSettingsRepository
+from db.provider_settings_repository import ProviderSettingsRepository
 from providers.proxy.api_extract import ApiExtractProvider
 from providers.proxy.rotating_gateway import RotatingProxyProvider
 

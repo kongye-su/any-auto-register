@@ -5,8 +5,8 @@ import threading
 from typing import Any
 
 from application.grok_oauth import GrokOAuthTaskService
-from infrastructure.account_oauth_repository import AccountOAuthRepository
-from infrastructure.tasks_repository import TasksRepository
+from db.account_oauth_repository import AccountOAuthRepository
+from db.tasks_repository import TasksRepository
 
 
 def is_grok_protocol_registration(

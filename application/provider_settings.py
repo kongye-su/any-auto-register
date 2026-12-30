@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from infrastructure.provider_settings_repository import ProviderSettingsRepository
+from db.provider_settings_repository import ProviderSettingsRepository
 from infrastructure.provider_test_runtime import probe_provider
 
 

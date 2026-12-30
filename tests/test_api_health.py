@@ -10,7 +10,7 @@ def test_lifespan_startup_and_shutdown_order(monkeypatch, fail_start):
     import main
 
     calls = []
-    for name in ("init_db", "load_all", "load_providers", "startup_all", "shutdown_all"):
+    for name in ("init_db", "seed_provider_definitions", "load_all", "load_providers", "startup_all", "shutdown_all"):
         monkeypatch.setattr(main, name, lambda *args, name=name, **kwargs: calls.append(name))
     monkeypatch.setattr(main.task_runtime, "start", lambda: calls.append("task_runtime.start"))
     monkeypatch.setattr(main.task_runtime, "stop", lambda: calls.append("task_runtime.stop"))
@@ -22,7 +22,15 @@ def test_lifespan_startup_and_shutdown_order(monkeypatch, fail_start):
             raise RuntimeError("lifecycle startup failed")
 
     monkeypatch.setattr(main.lifecycle_worker, "start", start_lifecycle)
-    startup = ["init_db", "load_all", "load_providers", "startup_all", "task_runtime.start", "lifecycle_worker.start"]
+    startup = [
+        "init_db",
+        "seed_provider_definitions",
+        "load_all",
+        "load_providers",
+        "startup_all",
+        "task_runtime.start",
+        "lifecycle_worker.start",
+    ]
     shutdown = ["lifecycle_worker.stop", "task_runtime.stop", "shutdown_all"]
     if fail_start:
         with pytest.raises(RuntimeError, match="lifecycle startup failed"), TestClient(main.app):

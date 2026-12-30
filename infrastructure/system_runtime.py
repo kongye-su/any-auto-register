@@ -6,7 +6,7 @@ import time
 import requests
 
 from core.version import __version__
-from infrastructure.config_repository import ConfigRepository
+from db.config_repository import ConfigRepository
 from providers.captcha import solver_manager
 
 _RELEASE_API = "https://api.github.com/repos/lxf746/any-auto-register/releases/latest"

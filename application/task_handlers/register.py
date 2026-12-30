@@ -17,8 +17,8 @@ from infrastructure.provider_factory import (
     proxy_pool,
     resolve_sms_provider,
 )
-from infrastructure.accounts_repository import AccountsRepository
-from infrastructure.task_logs_repository import TaskLogsRepository
+from db.accounts_repository import AccountsRepository
+from db.task_logs_repository import TaskLogsRepository
 
 
 def _auto_push_any2api(task_logger: TaskLogger, account) -> None:

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from infrastructure.provider_factory import resolve_sms_provider
-from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
-from infrastructure.provider_settings_repository import ProviderSettingsRepository
+from db.provider_definitions_repository import ProviderDefinitionsRepository
+from db.provider_settings_repository import ProviderSettingsRepository
 
 
 def test_resolve_sms_provider_for_task_uses_saved_herosms_default():

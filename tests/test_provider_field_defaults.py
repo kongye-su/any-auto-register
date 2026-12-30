@@ -8,10 +8,10 @@ from sqlmodel import Session
 
 from api.provider_settings import router
 from application.provider_settings import ProviderSettingsService
-from core.db import ProviderSettingModel, engine, init_db
-from infrastructure import provider_definitions_repository as definitions_module
-from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
-from infrastructure.provider_settings_repository import ProviderSettingsRepository
+from db.database import ProviderSettingModel, engine, init_db
+from db import provider_definitions_repository as definitions_module
+from db.provider_definitions_repository import ProviderDefinitionsRepository
+from db.provider_settings_repository import ProviderSettingsRepository
 
 
 APP_KEY_FIELD = "instant_mail_app_key"
@@ -136,6 +136,7 @@ def test_startup_refreshes_old_definition_and_exposes_default_for_existing_setti
     persist_setting(definition_id, {APP_KEY_FIELD: app_key})
 
     init_db()
+    ProviderDefinitionsRepository().ensure_seeded()
 
     definition = ProviderDefinitionsRepository().get_by_key("mailbox", "instant_mail")
     field = next(field for field in definition.get_fields() if field["key"] == APP_KEY_FIELD)

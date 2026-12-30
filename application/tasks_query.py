@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from core.datetime_utils import serialize_datetime
 from core.schemas import TaskSummary
-from infrastructure.tasks_read_repository import TasksReadRepository
+from db.tasks_read_repository import TasksReadRepository
 
 
 class TasksQueryService:

@@ -5,7 +5,7 @@ from typing import Optional
 
 from core.datetime_utils import serialize_datetime
 from core.schemas import AccountRecord, AccountStats
-from infrastructure.accounts_repository import AccountsRepository
+from db.accounts_repository import AccountsRepository
 
 
 @dataclass(slots=True)

@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import traceback
 
-from core.db import ProviderDefinitionModel
+from db.database import ProviderDefinitionModel
 from infrastructure.provider_factory import create_configured_provider
-from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
+from db.provider_definitions_repository import ProviderDefinitionsRepository
 
 
 def probe_provider(

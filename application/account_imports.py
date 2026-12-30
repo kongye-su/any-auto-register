@@ -12,7 +12,7 @@ from dataclasses import asdict
 from typing import Any
 
 from application.accounts import AccountCreateCommand
-from infrastructure.accounts_repository import AccountsRepository
+from db.accounts_repository import AccountsRepository
 
 GROK_PLATFORM = "grok"
 GROK_BACKUP_TABLES = (

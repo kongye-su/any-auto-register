@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from sqlmodel import Session, select
 
-from core.db import ProxyModel, engine
+from db.database import ProxyModel, engine
 from core.schemas import ProxyRecord
 
 

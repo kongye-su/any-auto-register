@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import tempfile
 
-# Create a temp DB file BEFORE any application code imports core.db
+# Create a temp DB file BEFORE any application code imports db.database
 _tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp.close()
 _TEST_DB_PATH = _tmp.name
@@ -18,7 +18,7 @@ import pytest
 from sqlmodel import SQLModel, create_engine
 
 # Patch the engine before the app is created
-from core import db as _db_module
+from db import database as _db_module
 
 _db_module.engine = create_engine(
     f"sqlite:///{_TEST_DB_PATH}",

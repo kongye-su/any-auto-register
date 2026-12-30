@@ -378,10 +378,7 @@ def save_account(account) -> AccountModel:
 
 
 def init_db():
-    from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
-
     SQLModel.metadata.create_all(engine)
-    ProviderDefinitionsRepository().ensure_seeded()
 
 
 def get_session():

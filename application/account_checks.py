@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from application.task_commands import TaskCommandsService
 from platforms.registry import get as get_platform, load_all as load_platforms
-from infrastructure.accounts_repository import AccountsRepository
+from db.accounts_repository import AccountsRepository
 
 
 class AccountChecksService:

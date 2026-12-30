@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from infrastructure.stats_repository import StatsRepository
+from db.stats_repository import StatsRepository
 
 
 def _success_rate(success: int, total: int) -> float:

@@ -12,7 +12,7 @@ from core.schemas import (
     TASK_TYPE_PLATFORM_ACTION,
     TASK_TYPE_REGISTER,
 )
-from infrastructure.tasks_repository import TasksRepository
+from db.tasks_repository import TasksRepository
 
 _HANDLERS = {
     TASK_TYPE_REGISTER: execute_register_task,

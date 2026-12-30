@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from sqlmodel import Session, select
 
-from core.db import (
+from db.database import (
     AccountCredentialModel, AccountModel, AccountOAuthCredentialModel,
     AccountProviderResourceModel, AccountStateModel, AccountSubscriptionModel, engine, save_account,
 )
 from core.schemas import Account
-from infrastructure.accounts_repository import AccountsRepository
+from db.accounts_repository import AccountsRepository
 
 
 def test_save_account_writes_children_only_when_present_and_drops_cashier_url():

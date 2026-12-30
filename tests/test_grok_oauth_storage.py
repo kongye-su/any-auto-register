@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from core.db import AccountModel, engine
-from infrastructure.account_oauth_repository import AccountOAuthRepository
+from db.database import AccountModel, engine
+from db.account_oauth_repository import AccountOAuthRepository
 from sqlmodel import Session
 
 

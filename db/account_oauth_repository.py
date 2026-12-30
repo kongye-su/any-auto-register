@@ -4,7 +4,7 @@ from datetime import datetime
 
 from sqlmodel import Session, select
 
-from core.db import AccountModel, AccountOAuthCredentialModel, engine
+from db.database import AccountModel, AccountOAuthCredentialModel, engine
 
 
 class AccountOAuthRepository:

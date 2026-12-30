@@ -3,7 +3,7 @@ from __future__ import annotations
 from sqlalchemy import text
 from sqlmodel import Session
 
-from core.db import engine
+from db.database import engine
 from platforms.registry import list_platforms
 from providers.captcha.solver_manager import is_running
 

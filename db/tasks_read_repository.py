@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from core.datetime_utils import format_local_clock
-from core.db import TaskEventModel, TaskModel
+from db.database import TaskEventModel, TaskModel
 from core.schemas import TaskEvent, TaskProgress, TaskSummary
-from infrastructure.tasks_repository import TasksRepository
+from db.tasks_repository import TasksRepository
 
 
 def task_summary(task: TaskModel) -> TaskSummary:

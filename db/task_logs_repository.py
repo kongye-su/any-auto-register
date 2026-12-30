@@ -4,7 +4,7 @@ import json
 
 from sqlmodel import Session, select, func
 
-from core.db import TaskLog, engine
+from db.database import TaskLog, engine
 from core.schemas import TaskLogRecord
 
 

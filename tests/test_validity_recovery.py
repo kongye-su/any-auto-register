@@ -9,8 +9,8 @@ from sqlmodel import Session
 from application.lifecycle import LifecycleService
 from application.task_handlers.account_check import _run_single_account_check
 from platforms.base import RegisterConfig
-from core.db import AccountCredentialModel, AccountModel, AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, engine
-from core.config_store import config_store
+from db.database import AccountCredentialModel, AccountModel, AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, engine
+from db.config_store import config_store
 from infrastructure.provider_factory import proxy_pool
 from platforms.chatgpt.plugin import ChatGPTPlatform
 from platforms.chatgpt.token_refresh import TokenRefreshManager, TokenRefreshResult

@@ -6,7 +6,7 @@ from sqlmodel import Session, select
 from application.task_handlers.account_check import _run_single_account_check, execute_account_check_task
 from core.schemas import Account
 from platforms.base import BasePlatform
-from core.db import AccountModel, AccountStateModel, AccountSubscriptionModel, engine
+from db.database import AccountModel, AccountStateModel, AccountSubscriptionModel, engine
 
 
 class _CaptureLogger:

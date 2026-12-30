@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from infrastructure.tasks_repository import TasksRepository
+from db.tasks_repository import TasksRepository
 
 
 def test_delete_tasks_removes_task_and_events():

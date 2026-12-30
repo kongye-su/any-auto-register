@@ -1,6 +1,6 @@
 ﻿from __future__ import annotations
 
-from infrastructure.tasks_repository import TasksRepository
+from db.tasks_repository import TasksRepository
 
 
 def test_list_task_events_supports_latest_page_and_before_cursor():

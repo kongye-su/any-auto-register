@@ -6,7 +6,7 @@ from sqlmodel import Session, select
 
 from core.schemas import Account as PlatformAccount
 from core.schemas import AccountStatus
-from core.db import AccountModel, AccountCredentialModel, AccountOAuthCredentialModel, AccountProviderResourceModel, AccountStateModel, AccountSubscriptionModel
+from db.database import AccountModel, AccountCredentialModel, AccountOAuthCredentialModel, AccountProviderResourceModel, AccountStateModel, AccountSubscriptionModel
 
 
 PLATFORM_TOKEN_KEY_PRIORITY: dict[str, list[str]] = {

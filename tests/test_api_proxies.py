@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from sqlmodel import Session, select
 
-from core.db import ProxyModel, engine
+from db.database import ProxyModel, engine
 
 
 def test_list_proxies_empty(client):

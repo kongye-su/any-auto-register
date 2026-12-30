@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from infrastructure.provider_factory import create_mailbox
 from providers.mailbox.outlook_email import OutlookEmailMailbox
-from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
+from db.provider_definitions_repository import ProviderDefinitionsRepository
 
 
 class FakeResponse:

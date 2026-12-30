@@ -5,8 +5,8 @@ from datetime import datetime, timezone
 
 from application.account_imports import AccountImportService
 from core.datetime_utils import ensure_utc_datetime
-from core.db import AccountModel, engine
-from infrastructure.account_oauth_repository import AccountOAuthRepository
+from db.database import AccountModel, engine
+from db.account_oauth_repository import AccountOAuthRepository
 from sqlmodel import Session, select
 
 

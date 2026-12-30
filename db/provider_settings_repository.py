@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from sqlmodel import Session, select
 
-from core.db import ProviderDefinitionModel, ProviderSettingModel, engine
+from db.database import ProviderDefinitionModel, ProviderSettingModel, engine
 
 
 def _utcnow() -> datetime:

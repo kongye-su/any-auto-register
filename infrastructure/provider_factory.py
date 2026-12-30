@@ -7,12 +7,12 @@ from providers.captcha.base import BaseCaptcha
 from providers.mailbox.base import BaseMailbox, FallbackMailbox
 from providers.sms.base import BaseSmsProvider, PhoneCallbackController
 from providers.vision.base import BaseVision
-from core.db import ProviderDefinitionModel
+from db.database import ProviderDefinitionModel
 from core.proxy_pool import ProxyPool
 from providers.proxy.base import BaseProxyProvider
 from core.registration.models import RegistrationContext
-from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
-from infrastructure.provider_settings_repository import ProviderSettingsRepository
+from db.provider_definitions_repository import ProviderDefinitionsRepository
+from db.provider_settings_repository import ProviderSettingsRepository
 from providers.registry import create_provider, load_all
 
 logger = logging.getLogger(__name__)

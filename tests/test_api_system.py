@@ -50,7 +50,7 @@ def test_version_endpoint_reuses_release_until_cache_expires(client, monkeypatch
 
 
 def test_solver_autostart_is_opt_in_and_applies_on_next_startup(client, monkeypatch):
-    from core.config_store import config_store
+    from db.config_store import config_store
 
     starts = []
     monkeypatch.setattr(solver_manager, "startup", starts.append)

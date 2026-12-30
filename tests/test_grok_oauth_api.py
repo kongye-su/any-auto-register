@@ -13,8 +13,8 @@ from application.task_handlers import oauth
 from application.tasks import TaskExecutionService
 from application.tasks_query import TasksQueryService
 from core.schemas import TASK_STATUS_CANCELLED, TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED
-from infrastructure.tasks_repository import TasksRepository
-from core.db import AccountModel, TaskModel, engine
+from db.tasks_repository import TasksRepository
+from db.database import AccountModel, TaskModel, engine
 
 
 def _create_model(*, platform: str, email: str) -> int:

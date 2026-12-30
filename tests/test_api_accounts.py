@@ -11,9 +11,9 @@ import pytest
 
 from application.account_exports import AccountExportsService
 from application.accounts import AccountExportSelection
-from core.db import AccountModel, engine
-from infrastructure.account_oauth_repository import AccountOAuthRepository
-from infrastructure.accounts_repository import AccountsRepository
+from db.database import AccountModel, engine
+from db.account_oauth_repository import AccountOAuthRepository
+from db.accounts_repository import AccountsRepository
 from sqlmodel import Session
 
 
@@ -34,7 +34,7 @@ def _create_account(client, **overrides):
 
 
 def _set_account_statuses(account_id: int, *, lifecycle: str, validity: str, plan: str = "unknown"):
-    from core.db import AccountStateModel, AccountSubscriptionModel
+    from db.database import AccountStateModel, AccountSubscriptionModel
     with Session(engine) as session:
         state = session.get(AccountStateModel, account_id) or AccountStateModel(account_id=account_id, account_status="valid")
         if validity in {"valid", "invalid", "banned", "locked"}:
@@ -162,7 +162,7 @@ def test_list_accounts_supports_created_time_range_filter(client):
     from datetime import datetime, timedelta, timezone
     from sqlmodel import Session, select
 
-    from core.db import AccountModel, engine
+    from db.database import AccountModel, engine
 
     older = _create_account(client, platform="grok", email="older@example.com", password="pass-1")
     newer = _create_account(client, platform="grok", email="newer@example.com", password="pass-2")
@@ -277,7 +277,7 @@ def test_get_account_by_id(client):
     account_id = create_resp.json()["id"]
     with Session(engine) as session:
         model = session.get(AccountModel, account_id)
-        from core.db import AccountStateModel
+        from db.database import AccountStateModel
         session.add(AccountStateModel(account_id=account_id, account_status="valid", actual_email="remote@example.test"))
         session.commit()
     resp = client.get(f"/api/accounts/{account_id}")

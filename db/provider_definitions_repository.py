@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from sqlmodel import Session, select
 
-from core.db import ProviderDefinitionModel, engine
+from db.database import ProviderDefinitionModel, engine
 
 logger = logging.getLogger(__name__)
 

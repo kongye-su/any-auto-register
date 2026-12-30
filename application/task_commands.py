@@ -18,8 +18,8 @@ from core.schemas import (
     TERMINAL_TASK_STATUSES,
     TaskSummary,
 )
-from infrastructure.tasks_read_repository import TasksReadRepository, task_summary
-from infrastructure.tasks_repository import TasksRepository
+from db.tasks_read_repository import TasksReadRepository, task_summary
+from db.tasks_repository import TasksRepository
 
 
 class TaskCommandsService:

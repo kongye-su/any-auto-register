@@ -14,8 +14,8 @@ from application.tasks_query import TasksQueryService
 from core.schemas import TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED, TASK_TYPE_ACCOUNT_CHECK
 from infrastructure import platform_runtime
 from application.account_checks import AccountChecksService
-from core.db import AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, engine
-from infrastructure.accounts_repository import AccountsRepository
+from db.database import AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, engine
+from db.accounts_repository import AccountsRepository
 from sqlmodel import Session
 
 
@@ -209,7 +209,7 @@ def test_service_empty_ids_checks_all_platform_accounts(monkeypatch):
 
 
 def test_check_task_stores_platform_separately_from_payload():
-    from core.db import TaskModel
+    from db.database import TaskModel
 
     task = TaskCommandsService().create_account_check_task("grok", [9, 4])
     stored = TasksQueryService().get_task(task["task_id"])

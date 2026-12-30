@@ -170,7 +170,7 @@ class Any2ApiClient:
 def _get_any2api_config() -> tuple[str, str]:
     """从全局配置读取 Any2API 地址和密码。"""
     try:
-        from core.config_store import config_store
+        from db.config_store import config_store
         base_url = config_store.get("any2api_url", "")
         password = config_store.get("any2api_password", "")
         return base_url, password

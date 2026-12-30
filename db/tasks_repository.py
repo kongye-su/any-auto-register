@@ -11,7 +11,7 @@ from typing import Any
 from sqlmodel import Session, func, select
 
 from core.datetime_utils import serialize_datetime
-from core.db import TaskEventModel, TaskModel, engine
+from db.database import TaskEventModel, TaskModel, engine
 from core.schemas import (
     ACTIVE_TASK_STATUSES,
     TASK_STATUS_CANCEL_REQUESTED,

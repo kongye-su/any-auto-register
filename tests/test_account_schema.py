@@ -5,7 +5,7 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
-from core import db
+from db import database as db
 
 
 def test_account_schema_and_sqlite_cascades():
@@ -46,8 +46,8 @@ def test_account_schema_and_sqlite_cascades():
         assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
         connection.execute(db.AccountModel.__table__.delete().where(db.AccountModel.id == account_id))
 
-    from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
-    from core.db import ProviderDefinitionModel, ProviderSettingModel
+    from db.provider_definitions_repository import ProviderDefinitionsRepository
+    from db.database import ProviderDefinitionModel, ProviderSettingModel
     definition = ProviderDefinitionsRepository().get_by_key("sms", "herosms")
     with Session(db.engine) as session:
         if definition is None:

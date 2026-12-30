@@ -3,7 +3,7 @@ from __future__ import annotations
 from application.provider_definitions import ProviderDefinitionsService
 from application.platforms import PlatformsService, collect_platform_choice_options
 from application.provider_settings import ProviderSettingsService
-from infrastructure.config_repository import ConfigRepository
+from db.config_repository import ConfigRepository
 
 
 class ConfigService:

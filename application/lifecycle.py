@@ -3,8 +3,8 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta, timezone
 
-from infrastructure.accounts_repository import AccountsRepository
-from infrastructure.config_repository import ConfigRepository
+from db.accounts_repository import AccountsRepository
+from db.config_repository import ConfigRepository
 from infrastructure.platform_runtime import PlatformRuntime
 
 logger = logging.getLogger(__name__)

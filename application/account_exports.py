@@ -11,8 +11,8 @@ from datetime import datetime, timezone
 from application.accounts import AccountExportSelection
 from core.datetime_utils import serialize_datetime
 from core.schemas import AccountRecord
-from infrastructure.account_oauth_repository import AccountOAuthRepository
-from infrastructure.accounts_repository import AccountsRepository
+from db.account_oauth_repository import AccountOAuthRepository
+from db.accounts_repository import AccountsRepository
 from infrastructure.platform_runtime import PlatformRuntime
 
 

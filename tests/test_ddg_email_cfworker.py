@@ -4,7 +4,7 @@ import pytest
 
 from providers.mailbox.base import MailboxAccount
 from providers.mailbox.ddg_email import DDGEmailMailbox
-from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
+from db.provider_definitions_repository import ProviderDefinitionsRepository
 
 
 def test_ddg_email_provider_definition_exposes_cfworker_toggle_fields():

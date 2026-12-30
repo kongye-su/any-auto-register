@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from core.datetime_utils import serialize_datetime
-from infrastructure.task_logs_repository import TaskLogsRepository
+from db.task_logs_repository import TaskLogsRepository
 
 
 class TaskLogsService:

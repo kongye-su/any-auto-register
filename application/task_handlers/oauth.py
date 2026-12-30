@@ -7,7 +7,7 @@ from application.task_logger import TaskLogger
 from application.grok_oauth import GrokOAuthService
 from core.schemas import TASK_STATUS_CANCELLED, TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED
 from infrastructure.provider_factory import proxy_pool
-from infrastructure.accounts_repository import AccountsRepository
+from db.accounts_repository import AccountsRepository
 
 
 def execute_oauth_task(command_platform: str, payload: dict[str, Any], logger: TaskLogger) -> None:

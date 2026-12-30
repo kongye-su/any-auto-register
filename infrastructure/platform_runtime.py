@@ -5,9 +5,9 @@ from typing import Any, Callable
 
 from sqlmodel import Session
 
-from core.config_store import config_store
-from core.db import AccountModel, AccountCredentialModel, AccountOAuthCredentialModel, AccountSubscriptionModel, engine
-from core.platform_accounts import build_platform_account
+from db.config_store import config_store
+from db.database import AccountModel, AccountCredentialModel, AccountOAuthCredentialModel, AccountSubscriptionModel, engine
+from db.platform_accounts import build_platform_account
 from core.schemas import (
     Account,
     ActionExecutionResult,
