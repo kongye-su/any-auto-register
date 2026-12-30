@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from application.tasks_query import TasksQueryService
+from app.tasks.tasks_query import TasksQueryService
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 service = TasksQueryService()

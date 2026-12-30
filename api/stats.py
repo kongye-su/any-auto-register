@@ -1,7 +1,7 @@
 """注册成功率仪表盘 API。"""
 from fastapi import APIRouter
 
-from application.stats import StatsService
+from app.system.stats import StatsService
 
 router = APIRouter(prefix="/stats", tags=["stats"])
 service = StatsService()

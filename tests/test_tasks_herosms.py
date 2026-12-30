@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from infrastructure.provider_factory import resolve_sms_provider
+from app.providers.provider_factory import resolve_sms_provider
 from db.provider_definitions_repository import ProviderDefinitionsRepository
 from db.provider_settings_repository import ProviderSettingsRepository
 

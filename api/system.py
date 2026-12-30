@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 from pydantic import BaseModel, StrictBool
 
-from application.system import SystemService
+from app.system.system import SystemService
 
 router = APIRouter(tags=["system"])
 service = SystemService()

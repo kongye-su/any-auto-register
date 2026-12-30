@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from application.task_logs import TaskLogsService
+from app.tasks.task_logs import TaskLogsService
 
 router = APIRouter(prefix="/tasks", tags=["task-logs"])
 service = TaskLogsService()

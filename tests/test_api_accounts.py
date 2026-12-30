@@ -9,8 +9,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from application.account_exports import AccountExportsService
-from application.accounts import AccountExportSelection
+from app.accounts.account_exports import AccountExportsService
+from app.accounts.accounts import AccountExportSelection
 from db.database import AccountModel, engine
 from db.account_oauth_repository import AccountOAuthRepository
 from db.accounts_repository import AccountsRepository

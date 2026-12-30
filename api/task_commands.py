@@ -6,8 +6,8 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from application.task_commands import TaskCommandsService
-from application.tasks_query import TasksQueryService
+from app.tasks.task_commands import TaskCommandsService
+from app.tasks.tasks_query import TasksQueryService
 
 router = APIRouter(prefix="/tasks", tags=["task-commands"])
 command_service = TaskCommandsService()

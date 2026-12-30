@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from app.tasks.task_commands import TaskCommandsService
+from app.platforms.platform_runtime import PlatformRuntime
+
+
+@dataclass(slots=True)
+class ActionExecutionCommand:
+    platform: str
+    account_id: int
+    action_id: str
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+class ActionsService:
+    def __init__(self, runtime: PlatformRuntime | None = None):
+        self.runtime = runtime or PlatformRuntime()
+
+    def list_actions(self, platform: str) -> dict:
+        actions = self.runtime.list_actions(platform)
+        return {
+            "actions": [
+                {
+                    "id": action.id,
+                    "label": action.label,
+                    "sync": action.sync,
+                    "params": [
+                        {
+                            "key": param.key,
+                            "label": param.label,
+                            "type": param.type,
+                            "options": param.options,
+                        }
+                        for param in action.params
+                    ],
+                }
+                for action in actions
+            ]
+        }
+    
+    def list_capabilities(self, platform: str) -> list[str]:
+        return self.runtime.list_capabilities(platform)
+
+    def _is_sync_action(self, platform: str, action_id: str) -> bool:
+        actions = self.runtime.list_actions(platform)
+        return any(a.id == action_id and a.sync for a in actions)
+
+    def execute_action(self, command: ActionExecutionCommand) -> dict:
+        if self._is_sync_action(command.platform, command.action_id):
+            result = self.runtime.execute_action(command.platform, command.account_id, command.action_id, command.params)
+            return {"sync": True, "ok": result.ok, "data": result.data, "error": result.error}
+        return TaskCommandsService().create_platform_action_task(
+            {
+                "platform": command.platform,
+                "account_id": command.account_id,
+                "action_id": command.action_id,
+                "params": command.params,
+            }
+        )

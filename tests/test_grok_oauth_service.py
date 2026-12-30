@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from application.grok_oauth import GrokOAuthService
+from app.accounts.grok_oauth import GrokOAuthService
 from core.schemas import AccountRecord
 
 

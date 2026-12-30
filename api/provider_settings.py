@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from application.provider_settings import ProviderSettingsService
+from app.providers.provider_settings import ProviderSettingsService
 
 router = APIRouter(prefix="/provider-settings", tags=["provider-settings"])
 service = ProviderSettingsService()

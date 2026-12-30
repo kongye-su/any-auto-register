@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from application.config import ConfigService
+from app.system.config import ConfigService
 
 router = APIRouter(prefix="/config", tags=["config"])
 service = ConfigService()

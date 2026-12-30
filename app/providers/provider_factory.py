@@ -1,0 +1,212 @@
+"""Resolve saved provider settings and build providers through their driver registry."""
+from __future__ import annotations
+
+import logging
+
+from providers.captcha.base import BaseCaptcha
+from providers.mailbox.base import BaseMailbox, FallbackMailbox
+from providers.sms.base import BaseSmsProvider, PhoneCallbackController
+from providers.vision.base import BaseVision
+from db.database import ProviderDefinitionModel
+from app.providers.proxy_pool import ProxyPool
+from providers.proxy.base import BaseProxyProvider
+from core.registration.models import RegistrationContext
+from db.provider_definitions_repository import ProviderDefinitionsRepository
+from db.provider_settings_repository import ProviderSettingsRepository
+from providers.registry import create_provider, load_all
+
+logger = logging.getLogger(__name__)
+
+
+def _create_driver(provider_type: str, driver_type: str, config: dict):
+    load_all()
+    return create_provider(provider_type, driver_type, config)
+
+
+def create_configured_provider(definition: ProviderDefinitionModel, values: dict):
+    """Construct a provider from supplied values and definition defaults."""
+    config = ProviderSettingsRepository.with_field_defaults(definition, values)
+    if definition.driver_type == "generic_http_mailbox" and definition.provider_type == "mailbox":
+        config["pipeline_config"] = definition.get_metadata()
+    return _create_driver(definition.provider_type, definition.driver_type, config)
+
+
+def _auth_fields(definition: ProviderDefinitionModel) -> list[str]:
+    return [field["key"] for field in definition.get_fields() if field.get("category") == "auth" and field.get("key")]
+
+
+def _has_values(config: dict, keys: list[str]) -> bool:
+    return any(str(config.get(key) or "").strip() for key in keys)
+
+
+def has_captcha_configured(provider_key: str, extra: dict) -> bool:
+    if provider_key == "manual":
+        return True
+    definition = ProviderDefinitionsRepository().get_by_key("captcha", provider_key)
+    if definition is None:
+        return False
+    auth_fields = _auth_fields(definition)
+    config = ProviderSettingsRepository().resolve_runtime_settings("captcha", provider_key, extra)
+    return not auth_fields or _has_values(config, auth_fields)
+
+
+def create_captcha_solver(provider_key: str, extra: dict) -> BaseCaptcha:
+    if provider_key == "manual":
+        return _create_driver("captcha", "manual", extra)
+    definition = ProviderDefinitionsRepository().get_by_key("captcha", provider_key)
+    if definition is None:
+        raise RuntimeError(f"验证码 provider 不存在: {provider_key}")
+    config = ProviderSettingsRepository().resolve_runtime_settings("captcha", provider_key, extra)
+    return create_configured_provider(definition, config)
+
+
+def enabled_captcha_keys() -> list[str]:
+    return [definition.provider_key for _, definition in ProviderSettingsRepository().list_enabled("captcha")]
+
+
+def default_mailbox_key() -> str:
+    return ProviderSettingsRepository().get_default_provider_key("mailbox")
+
+
+def create_mailbox(provider: str = "", extra: dict | None = None, proxy: str | None = None) -> BaseMailbox:
+    definitions = ProviderDefinitionsRepository()
+    settings = ProviderSettingsRepository()
+    provider_key = str(provider or default_mailbox_key()).strip()
+    if not provider_key:
+        raise RuntimeError("未选择邮箱 provider，请先在设置页配置并启用默认邮箱 provider")
+    definition = definitions.get_by_key("mailbox", provider_key)
+    if definition is None:
+        raise RuntimeError(f"邮箱 provider 不存在: {provider_key}")
+    options = dict(extra or {})
+    fallbacks = options.get("mail_provider_fallbacks")
+    if isinstance(fallbacks, str):
+        fallbacks = fallbacks.split(",")
+    explicit = []
+    if isinstance(fallbacks, (list, tuple, set)):
+        explicit = [str(key).strip() for key in fallbacks if key and str(key).strip()]
+    enabled = [
+        item.provider_key for _, item in settings.list_enabled("mailbox") if item.driver_type != "laoudo_api"
+    ]
+    providers: list[tuple[str, BaseMailbox]] = []
+    for key in dict.fromkeys([provider_key, *explicit, *enabled]):
+        current = definition if key == provider_key else definitions.get_by_key("mailbox", key)
+        if current is None:
+            continue
+        try:
+            config = settings.resolve_runtime_settings("mailbox", key, options)
+            providers.append((key, create_configured_provider(current, {**config, "proxy": proxy})))
+        except Exception as exc:
+            if key == provider_key:
+                raise RuntimeError(f"邮箱 provider {key} 初始化失败: {exc}") from exc
+            logger.warning("邮箱 provider %s 初始化失败，已跳过: %s", key, exc)
+    return providers[0][1] if len(providers) == 1 else FallbackMailbox(providers)
+
+
+def create_saved_mailbox(provider_key: str) -> BaseMailbox:
+    """Load one mailbox for an existing account's provider resource."""
+    definition = ProviderDefinitionsRepository().get_by_key("mailbox", provider_key)
+    if definition is None:
+        raise RuntimeError(f"邮箱 provider 不存在: {provider_key}")
+    config = ProviderSettingsRepository().resolve_runtime_settings("mailbox", provider_key)
+    return create_configured_provider(definition, config)
+
+
+def _create_vision_provider(definition: ProviderDefinitionModel, config: dict) -> BaseVision:
+    provider = create_configured_provider(definition, config)
+    provider.provider_key = definition.provider_key
+    return provider
+
+
+def create_vision_solver(provider_key: str, extra: dict | None = None) -> BaseVision:
+    definition = ProviderDefinitionsRepository().get_by_key("vision", provider_key)
+    if definition is None:
+        raise RuntimeError(f"Vision provider missing: {provider_key}")
+    config = ProviderSettingsRepository().resolve_runtime_settings("vision", provider_key, extra)
+    return _create_vision_provider(definition, config)
+
+
+def list_enabled_vision_providers(extra: dict) -> list[BaseVision]:
+    providers = []
+    settings = ProviderSettingsRepository()
+    for _, definition in settings.list_enabled("vision"):
+        config = settings.resolve_runtime_settings("vision", definition.provider_key, extra)
+        fields = _auth_fields(definition) or [field["key"] for field in definition.get_fields() if field.get("key")]
+        if not _has_values(config, fields):
+            continue
+        try:
+            providers.append(_create_vision_provider(definition, config))
+        except Exception:
+            logger.debug("Vision provider %s initialization failed", definition.provider_key, exc_info=True)
+    return sorted(providers, key=lambda provider: (provider.priority, provider.provider_key))
+
+
+def create_proxy_provider(provider_key: str, overrides: dict | None = None) -> BaseProxyProvider:
+    definition = ProviderDefinitionsRepository().get_by_key("proxy", provider_key)
+    if definition is None:
+        raise RuntimeError(f"未知的代理 provider: {provider_key}")
+    config = ProviderSettingsRepository().resolve_runtime_settings("proxy", provider_key, overrides)
+    return create_configured_provider(definition, config)
+
+
+def get_dynamic_proxy() -> str | None:
+    for setting, definition in ProviderSettingsRepository().list_enabled("proxy"):
+        try:
+            provider = create_configured_provider(definition, {**setting.get_config(), **setting.get_auth()})
+            if proxy := provider.get_proxy():
+                return proxy
+        except Exception:
+            logger.debug("Proxy provider %s failed", definition.provider_key, exc_info=True)
+    return None
+
+
+proxy_pool = ProxyPool(get_dynamic_proxy)
+
+
+def resolve_sms_provider(extra: dict) -> tuple[ProviderDefinitionModel | None, dict]:
+    settings = ProviderSettingsRepository()
+    key = str(extra.get("sms_provider") or settings.get_default_provider_key("sms") or "").strip()
+    if not key:
+        return None, dict(extra)
+    definition = ProviderDefinitionsRepository().get_by_key("sms", key)
+    if definition is None:
+        raise RuntimeError(f"未知的接码 provider: {key}")
+    return definition, settings.resolve_runtime_settings("sms", key, extra)
+
+
+def create_sms_driver(driver_type: str, config: dict) -> BaseSmsProvider:
+    return _create_driver("sms", driver_type, config)
+
+
+def build_phone_callbacks(ctx: RegistrationContext):
+    definition, config = resolve_sms_provider(ctx.extra)
+    if definition is None:
+        ctx.log("[SMS] 未配置 SMS provider，phone_callback=None")
+        return None, None
+    auth_fields = _auth_fields(definition)
+    if auth_fields and not _has_values(config, auth_fields):
+        ctx.log(f"[SMS] provider={definition.provider_key} 未配置认证字段，phone_callback=None")
+        return None, None
+    if ctx.proxy and not str(config.get("sms_proxy") or config.get("proxy") or "").strip():
+        config["sms_proxy"] = ctx.proxy
+    driver = definition.driver_type
+    prefix = driver.removesuffix("_api")
+    country = str(
+        config.get("sms_country") or config.get(f"{prefix}_country") or config.get(f"{prefix}_default_country") or ""
+    ).strip()
+    service = str(
+        config.get("sms_service") or config.get(f"{prefix}_service") or config.get(f"{prefix}_default_service") or ""
+    ).strip() or ctx.platform_name
+    ctx.log(f"[SMS] phone_callback 已就绪: provider={definition.provider_key} service={service} country={country or 'default'}")
+    controller = PhoneCallbackController(
+        driver, service=service, country=country, log_fn=ctx.log,
+        provider_factory=lambda: create_configured_provider(definition, config),
+    )
+    return controller, controller.cleanup
+
+
+def is_herosms_phone_cache_alive(config: dict) -> tuple[bool, dict]:
+    if not str(config.get("herosms_api_key") or "").strip():
+        return False, {"alive": False}
+    provider = create_sms_driver("herosms_api", config)
+    info = provider.get_reuse_info()
+    return bool(info.get("alive")), info

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from api.provider_settings import router
-from application.provider_settings import ProviderSettingsService
+from app.providers.provider_settings import ProviderSettingsService
 from db.database import ProviderSettingModel, engine, init_db
 from db import provider_definitions_repository as definitions_module
 from db.provider_definitions_repository import ProviderDefinitionsRepository

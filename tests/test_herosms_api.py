@@ -46,7 +46,7 @@ def test_smsbower_prices_use_saved_settings_and_map_provider_errors(client, monk
         assert (self.api_key, service, country) == ("bower-fixture", "example", "52")
         raise RuntimeError("provider unavailable")
 
-    monkeypatch.setattr("infrastructure.sms_runtime.ProviderSettingsRepository.resolve_runtime_settings", saved_settings)
+    monkeypatch.setattr("app.providers.sms.ProviderSettingsRepository.resolve_runtime_settings", saved_settings)
     monkeypatch.setattr("providers.sms.smsbower.SmsBowerProvider.get_prices", get_prices)
     response = client.post("/api/sms/smsbower/prices")
     assert response.status_code == 502

@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from application.account_checks import AccountChecksService
+from app.accounts.account_checks import AccountChecksService
 
 router = APIRouter(prefix="/accounts", tags=["account-checks"])
 service = AccountChecksService()

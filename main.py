@@ -45,8 +45,8 @@ from platforms.registry import list_platforms, load_all
 from providers.captcha import solver_manager
 from providers.registry import load_all as load_providers
 from providers.registry import shutdown_all, startup_all
-from services.lifecycle_worker import lifecycle_worker
-from services.task_runtime import task_runtime
+from app.system.lifecycle_worker import lifecycle_worker
+from app.tasks.task_runtime import task_runtime
 
 
 def seed_provider_definitions() -> None:

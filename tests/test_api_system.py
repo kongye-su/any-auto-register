@@ -2,8 +2,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from application.system import SystemService
-from infrastructure import system_runtime
+from app.system import system as system_module
+from app.system.system import SystemService
 from providers import registry
 from providers.captcha import solver_manager
 from providers.captcha.local_solver import LocalSolverCaptcha
@@ -17,25 +17,27 @@ from providers.captcha.local_solver import LocalSolverCaptcha
     ("1.0.0", "1.0.0-rc.10", False),
     ("1.0.0+abc", "1.0.0+def", False),
 ])
-def test_system_version_precedence(current, latest, has_update):
-    runtime = SimpleNamespace(current_version=lambda: current, latest_release=lambda: {"tag": latest})
-    assert SystemService(runtime).get_version()["has_update"] is has_update
+def test_system_version_precedence(monkeypatch, current, latest, has_update):
+    service = SystemService()
+    monkeypatch.setattr(service, "current_version", lambda: current)
+    monkeypatch.setattr(service, "latest_release", lambda: {"tag": latest})
+    assert service.get_version()["has_update"] is has_update
 
 
 def test_version_endpoint_reuses_release_until_cache_expires(client, monkeypatch):
-    from api.system import service
+    from api import system as system_api
 
-    monkeypatch.setattr(service, "runtime", system_runtime.SystemRuntime())
-    monkeypatch.setattr(system_runtime, "__version__", "1.0.0")
+    monkeypatch.setattr(system_api, "service", SystemService())
+    monkeypatch.setattr(system_module, "__version__", "1.0.0")
     calls = []
 
     def fetch(*args, **kwargs):
         calls.append((args, kwargs))
         return SimpleNamespace(status_code=200, json=lambda: {"tag_name": "v1.2.0", "body": "x" * 2100})
 
-    monkeypatch.setattr(system_runtime, "requests", SimpleNamespace(get=fetch))
+    monkeypatch.setattr(system_module, "requests", SimpleNamespace(get=fetch))
     now = 0.0
-    monkeypatch.setattr(system_runtime, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(system_module, "time", SimpleNamespace(monotonic=lambda: now))
     first = client.get("/api/version").json()
     assert first["current"] == "1.0.0"
     assert first["latest"]["tag"] == "1.2.0"

@@ -4,8 +4,8 @@ from __future__ import annotations
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, StrictBool
 
-from application.lifecycle import LifecycleService
-from services.lifecycle_worker import lifecycle_worker
+from app.system.lifecycle import LifecycleService
+from app.system.lifecycle_worker import lifecycle_worker
 
 router = APIRouter(prefix="/lifecycle", tags=["lifecycle"])
 service = LifecycleService()

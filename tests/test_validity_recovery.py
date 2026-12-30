@@ -6,12 +6,12 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlmodel import Session
 
-from application.lifecycle import LifecycleService
-from application.task_handlers.account_check import _run_single_account_check
+from app.system.lifecycle import LifecycleService
+from app.tasks.task_handlers.account_check import _run_single_account_check
 from platforms.base import RegisterConfig
 from db.database import AccountCredentialModel, AccountModel, AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, engine
 from db.config_store import config_store
-from infrastructure.provider_factory import proxy_pool
+from app.providers.provider_factory import proxy_pool
 from platforms.chatgpt.plugin import ChatGPTPlatform
 from platforms.chatgpt.token_refresh import TokenRefreshManager, TokenRefreshResult
 
@@ -53,7 +53,7 @@ def _overview(account_id: int):
 
 def test_single_account_check_recovers_previously_invalid_account(monkeypatch):
     account_id = _create_account(lifecycle_status="invalid")
-    monkeypatch.setattr("infrastructure.platform_runtime.get", lambda _platform: _AlwaysValidPlatform)
+    monkeypatch.setattr("app.platforms.platform_runtime.get", lambda _platform: _AlwaysValidPlatform)
 
     valid, result = _run_single_account_check(account_id, "chatgpt")
 
@@ -66,7 +66,7 @@ def test_single_account_check_recovers_previously_invalid_account(monkeypatch):
 
 def test_lifecycle_validity_check_marks_lifecycle_invalid_when_validity_fails(monkeypatch):
     account_id = _create_account(lifecycle_status="registered")
-    monkeypatch.setattr("infrastructure.platform_runtime.get", lambda _platform: _AlwaysInvalidPlatform)
+    monkeypatch.setattr("app.platforms.platform_runtime.get", lambda _platform: _AlwaysInvalidPlatform)
 
     results = LifecycleService().check_accounts_validity(platform="chatgpt", limit=10)
 
@@ -107,7 +107,7 @@ def test_lifecycle_validity_recovers_state_and_preserves_subscription_details(mo
         session.add(subscription)
         session.commit()
 
-    monkeypatch.setattr("infrastructure.platform_runtime.PlatformRuntime.check_validity", lambda self, account: (
+    monkeypatch.setattr("app.platforms.platform_runtime.PlatformRuntime.check_validity", lambda self, account: (
         True, {"actual_email": "remote@example.test", "subscription_status": "subscribed", "plan": "plus"},
     ))
     assert LifecycleService().check_accounts_validity()["valid"] == 1
@@ -144,7 +144,7 @@ def test_lifecycle_refresh_and_cpa_persist_credentials_before_validation(monkeyp
             session_token=f"rotated-{len(refresh_requests)}", id_token="new-id",
         )
 
-    monkeypatch.setattr("infrastructure.platform_runtime.get", lambda _platform: ChatGPTPlatform)
+    monkeypatch.setattr("app.platforms.platform_runtime.get", lambda _platform: ChatGPTPlatform)
     monkeypatch.setattr(TokenRefreshManager, "refresh_by_session_token", refresh)
     def upload(payload, **settings):
         uploads.append((payload, settings))

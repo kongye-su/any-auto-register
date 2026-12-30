@@ -4,7 +4,7 @@ from __future__ import annotations
 from threading import Event
 from types import SimpleNamespace
 
-from services.lifecycle_worker import LifecycleWorker
+from app.system.lifecycle_worker import LifecycleWorker
 
 
 def test_lifecycle_status(client):

@@ -7,13 +7,13 @@ from fastapi.testclient import TestClient
 import pytest
 
 from api import account_checks as account_checks_api
-from application.task_commands import TaskCommandsService
-from application.task_handlers.account_check import _run_single_account_check
-from application.tasks import TaskExecutionService
-from application.tasks_query import TasksQueryService
+from app.tasks.task_commands import TaskCommandsService
+from app.tasks.task_handlers.account_check import _run_single_account_check
+from app.tasks.tasks import TaskExecutionService
+from app.tasks.tasks_query import TasksQueryService
 from core.schemas import TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED, TASK_TYPE_ACCOUNT_CHECK
-from infrastructure import platform_runtime
-from application.account_checks import AccountChecksService
+from app.platforms import platform_runtime
+from app.accounts.account_checks import AccountChecksService
 from db.database import AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, engine
 from db.accounts_repository import AccountsRepository
 from sqlmodel import Session

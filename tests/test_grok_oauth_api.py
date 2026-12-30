@@ -7,11 +7,11 @@ import pytest
 from sqlmodel import Session
 
 from api import oauth as oauth_api
-from application.grok_oauth import GrokOAuthTaskService
-from application.task_commands import TaskCommandsService
-from application.task_handlers import oauth
-from application.tasks import TaskExecutionService
-from application.tasks_query import TasksQueryService
+from app.accounts.grok_oauth import GrokOAuthTaskService
+from app.tasks.task_commands import TaskCommandsService
+from app.tasks.task_handlers import oauth
+from app.tasks.tasks import TaskExecutionService
+from app.tasks.tasks_query import TasksQueryService
 from core.schemas import TASK_STATUS_CANCELLED, TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED
 from db.tasks_repository import TasksRepository
 from db.database import AccountModel, TaskModel, engine

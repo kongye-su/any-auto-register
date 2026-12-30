@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from core.schemas import Account
 from platforms.base import RegisterConfig
-from infrastructure.platform_runtime import PlatformRuntime
+from app.platforms.platform_runtime import PlatformRuntime
 from db.provider_settings_repository import ProviderSettingsRepository
 from providers.captcha.local_solver import LocalSolverCaptcha
 from platforms.windsurf.plugin import WindsurfPlatform

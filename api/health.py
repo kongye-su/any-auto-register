@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from application.health import HealthService
+from app.system.health import HealthService
 
 router = APIRouter(tags=["health"])
 service = HealthService()

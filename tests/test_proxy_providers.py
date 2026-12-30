@@ -9,7 +9,7 @@ from sqlmodel import Session
 
 from db.database import engine
 from db.provider_definitions_repository import ProviderDefinitionsRepository
-from infrastructure.provider_factory import create_proxy_provider, get_dynamic_proxy
+from app.providers.provider_factory import create_proxy_provider, get_dynamic_proxy
 from db.provider_settings_repository import ProviderSettingsRepository
 from providers.proxy.api_extract import ApiExtractProvider
 from providers.proxy.rotating_gateway import RotatingProxyProvider

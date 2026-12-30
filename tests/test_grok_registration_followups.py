@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from application.registration_followups import (
+from app.tasks.registration_followups import (
     GrokProtocolFollowupCollector,
     enqueue_grok_protocol_oauth,
     is_grok_protocol_registration,
@@ -125,8 +125,8 @@ def test_collector_records_only_saved_grok_protocol_accounts_and_proxy_usage():
 
 
 def test_register_task_enqueues_one_oauth_followup_for_saved_protocol_account(monkeypatch):
-    import application.registration_followups as followups
-    from application.task_handlers import register
+    import app.tasks.registration_followups as followups
+    from app.tasks.task_handlers import register
 
     account = SimpleNamespace(
         platform="grok",

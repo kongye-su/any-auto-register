@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from infrastructure.provider_factory import create_mailbox
+from app.providers.provider_factory import create_mailbox
 from providers.mailbox.outlook_email import OutlookEmailMailbox
 from db.provider_definitions_repository import ProviderDefinitionsRepository
 
@@ -417,7 +417,7 @@ def test_outlook_email_provider_definition_and_factory_are_wired():
 
 
 def test_register_success_marks_outlook_email_resource():
-    from application.task_handlers.register import _mark_outlook_mailbox_event
+    from app.tasks.task_handlers.register import _mark_outlook_mailbox_event
 
     account = SimpleNamespace(
         email="registered@outlook.com",

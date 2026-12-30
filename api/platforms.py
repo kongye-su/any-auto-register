@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from application.platforms import PlatformsService
+from app.platforms.platforms import PlatformsService
 
 router = APIRouter(prefix="/platforms", tags=["platforms"])
 service = PlatformsService()

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from sqlmodel import Session, select
 
-from application.task_handlers.account_check import _run_single_account_check, execute_account_check_task
+from app.tasks.task_handlers.account_check import _run_single_account_check, execute_account_check_task
 from core.schemas import Account
 from platforms.base import BasePlatform
 from db.database import AccountModel, AccountStateModel, AccountSubscriptionModel, engine
@@ -61,7 +61,7 @@ def test_default_account_check_uses_check_valid(
         def check_valid(self, account: Account) -> bool:
             return valid
 
-    monkeypatch.setattr("infrastructure.platform_runtime.get", lambda _platform: BooleanCheckPlatform)
+    monkeypatch.setattr("app.platforms.platform_runtime.get", lambda _platform: BooleanCheckPlatform)
 
     actual_valid, result = _run_single_account_check(account_id, "test")
 
@@ -95,7 +95,7 @@ def test_task_persists_overview_plan_and_lifecycle(monkeypatch):
         def get_last_check_overview(self) -> dict:
             return dict(self._last_check_overview)
 
-    monkeypatch.setattr("infrastructure.platform_runtime.get", lambda _platform: OverviewPlatform)
+    monkeypatch.setattr("app.platforms.platform_runtime.get", lambda _platform: OverviewPlatform)
     monkeypatch.setattr(
         "platforms.registry.normalize_platform_plan",
         lambda _platform, value: str(value or "unknown"),
@@ -126,7 +126,7 @@ def test_check_counts_valid_invalid_and_error(monkeypatch):
         account_id = int(model.id or 0)
 
     monkeypatch.setattr(
-        "application.task_handlers.account_check._run_single_account_check",
+        "app.tasks.task_handlers.account_check._run_single_account_check",
         lambda _account_id, _platform, _logger: (True, {"valid": True}),
     )
     logger = _BatchLogger()

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from platforms.base import RegisterConfig
 from providers.sms.base import SmsActivation
 from core.registration import BrowserRegistrationAdapter, BrowserRegistrationFlow, RegistrationContext, RegistrationResult
-from infrastructure.platform_runtime import PlatformRuntime
+from app.platforms.platform_runtime import PlatformRuntime
 from db.provider_definitions_repository import ProviderDefinitionsRepository
 from db.provider_settings_repository import ProviderSettingsRepository
 from providers.sms.herosms import HeroSmsProvider

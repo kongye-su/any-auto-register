@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from application.grok_oauth import GrokOAuthTaskService
+from app.accounts.grok_oauth import GrokOAuthTaskService
 
 
 router = APIRouter(prefix="/oauth", tags=["oauth"])
