@@ -1,6 +1,7 @@
 """Local Turnstile solver (Camoufox / patchright)."""
 from core.base_captcha import BaseCaptcha
 from providers.registry import register_provider
+from . import solver_manager
 
 
 @register_provider("captcha", "local_solver")
@@ -8,11 +9,15 @@ class LocalSolverCaptcha(BaseCaptcha):
     """调用本地 api_solver 服务解 Turnstile（Camoufox/patchright）"""
 
     def __init__(self, solver_url: str = ""):
-        self.solver_url = solver_url.rstrip("/")
+        self.solver_url = solver_url.strip().rstrip("/") or solver_manager.SOLVER_URL
 
     @classmethod
     def from_config(cls, config: dict) -> 'LocalSolverCaptcha':
         return cls(str(config.get("solver_url", "") or ""))
+
+    def ensure_ready(self) -> None:
+        if self.solver_url == solver_manager.SOLVER_URL and not solver_manager.start():
+            raise RuntimeError("本地 Turnstile Solver 未能启动")
 
     def solve_turnstile(self, page_url: str, site_key: str) -> str:
         import requests, time
@@ -50,30 +55,3 @@ class LocalSolverCaptcha(BaseCaptcha):
 
     def solve_image(self, image_b64: str) -> str:
         raise NotImplementedError
-
-    @staticmethod
-    def start_solver(headless: bool = True, browser_type: str = "camoufox",
-                     port: int = 8889) -> None:
-        """在后台线程启动本地 solver 服务"""
-        import subprocess, sys, os
-        solver_path = os.path.join(
-            os.path.dirname(__file__), "..", "..", "services", "turnstile_solver", "start.py"
-        )
-        cmd = [
-            sys.executable, solver_path,
-            "--port", str(port),
-            "--browser_type", browser_type,
-        ]
-        if not headless:
-            cmd.append("--no-headless")
-        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        # 等待服务启动
-        import time, requests
-        for _ in range(20):
-            time.sleep(1)
-            try:
-                requests.get(f"http://localhost:{port}/", timeout=2)
-                return
-            except Exception:
-                pass
-        raise RuntimeError("LocalSolver 启动超时")

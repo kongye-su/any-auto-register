@@ -6,7 +6,8 @@ import time
 import requests
 
 from core.version import __version__
-from services.solver_manager import get_status, restart
+from infrastructure.config_repository import ConfigRepository
+from providers.captcha import solver_manager
 
 _RELEASE_API = "https://api.github.com/repos/lxf746/any-auto-register/releases/latest"
 _VERSION_CACHE_TTL = 600
@@ -14,15 +15,21 @@ _VERSION_CACHE_TTL = 600
 
 class SystemRuntime:
     def __init__(self):
+        self._config = ConfigRepository()
         self._release: dict | None = None
         self._release_time = 0.0
         self._release_lock = threading.Lock()
 
     def solver_status(self) -> dict:
-        return get_status()
+        settings = self._config.get_switches({solver_manager.AUTOSTART_KEY: False})
+        return {**solver_manager.get_status(), "autostart": settings[solver_manager.AUTOSTART_KEY]}
+
+    def set_solver_autostart(self, enabled: bool) -> dict:
+        self._config.set_switches({solver_manager.AUTOSTART_KEY: enabled})
+        return {"autostart": enabled}
 
     def restart_solver(self) -> dict:
-        threading.Thread(target=restart, daemon=True).start()
+        solver_manager.restart_async()
         return {"message": "重启中"}
 
     def current_version(self) -> str:

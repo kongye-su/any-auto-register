@@ -5,7 +5,7 @@ from sqlmodel import Session
 
 from core.db import engine
 from core.registry import list_platforms
-from services.solver_manager import is_running
+from providers.captcha.solver_manager import is_running
 
 
 class HealthRuntime:

@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from application.tasks import create_platform_action_task
-from services.task_runtime import task_runtime
 from infrastructure.platform_runtime import PlatformRuntime
 
 
@@ -53,7 +52,7 @@ class ActionsService:
         if self._is_sync_action(command.platform, command.action_id):
             result = self.runtime.execute_action(command.platform, command.account_id, command.action_id, command.params)
             return {"sync": True, "ok": result.ok, "data": result.data, "error": result.error}
-        task = create_platform_action_task(
+        return create_platform_action_task(
             {
                 "platform": command.platform,
                 "account_id": command.account_id,
@@ -61,5 +60,3 @@ class ActionsService:
                 "params": command.params,
             }
         )
-        task_runtime.wake_up()
-        return task

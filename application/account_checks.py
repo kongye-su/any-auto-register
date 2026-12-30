@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from application.tasks import create_account_check_task
 from core.registry import get as get_platform, load_all as load_platforms
-from services.task_runtime import task_runtime
 from infrastructure.accounts_repository import AccountsRepository
 
 
@@ -46,6 +45,4 @@ class AccountChecksService:
                 else "At least one account ID is required"
             )
 
-        task = create_account_check_task(platform, selected_ids)
-        task_runtime.wake_up()
-        return task
+        return create_account_check_task(platform, selected_ids)

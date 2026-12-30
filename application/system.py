@@ -37,6 +37,9 @@ class SystemService:
     def restart_solver(self) -> dict:
         return self.runtime.restart_solver()
 
+    def set_solver_autostart(self, enabled: bool) -> dict:
+        return self.runtime.set_solver_autostart(enabled)
+
     def get_version(self) -> dict:
         current = self.runtime.current_version()
         latest = self.runtime.latest_release()

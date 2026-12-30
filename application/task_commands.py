@@ -15,20 +15,14 @@ from application.tasks import (
     request_cancel,
     delete_tasks as delete_tasks_records,
 )
-from services.task_runtime import task_runtime
 
 
 class TaskCommandsService:
     def create_register_task(self, payload: dict) -> dict:
-        task = create_register_task(payload)
-        task_runtime.wake_up()
-        return task
+        return create_register_task(payload)
 
     def cancel_task(self, task_id: str) -> dict | None:
-        task = request_cancel(task_id)
-        if task:
-            task_runtime.wake_up()
-        return task
+        return request_cancel(task_id)
 
     def delete_tasks(
         self,
@@ -37,10 +31,7 @@ class TaskCommandsService:
         platform: str = "",
         status: str = "",
     ) -> dict:
-        result = delete_tasks_records(task_ids, platform=platform, status=status)
-        if result.get("deleted"):
-            task_runtime.wake_up()
-        return result
+        return delete_tasks_records(task_ids, platform=platform, status=status)
 
     async def stream_task_events(self, task_id: str, *, since: int = 0) -> AsyncIterator[str]:
         cursor = since

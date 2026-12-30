@@ -1,7 +1,7 @@
 """Shared test fixtures.
 
 Uses a temporary file-based SQLite database with check_same_thread=False
-so that the app's background threads (scheduler, task_runtime) can share it.
+so that the app's background threads can share it.
 """
 from __future__ import annotations
 
@@ -38,14 +38,10 @@ def _reset_db():
 
 
 @pytest.fixture()
-def client(monkeypatch):
+def client():
     """FastAPI TestClient with a clean database."""
     from main import app
-    from services import solver_manager
 
-    # Endpoint tests use mock providers and never need a solver subprocess.
-    monkeypatch.setattr(solver_manager, "start_async", lambda: None)
-    monkeypatch.setattr(solver_manager, "stop", lambda: None)
     with TestClient(app, raise_server_exceptions=False) as c:
         yield c
 

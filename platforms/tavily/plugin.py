@@ -37,18 +37,6 @@ class TavilyPlatform(BasePlatform):
             extra={"api_key": result["api_key"]},
         )
 
-    def _browser_preflight(self, ctx) -> None:
-        if ctx.identity.identity_provider != "mailbox":
-            return
-        solver_key = ctx.platform._resolve_captcha_solver()
-        from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
-
-        definition = ProviderDefinitionsRepository().get_by_key("captcha", solver_key)
-        if definition and definition.driver_type == "local_solver":
-            from services.solver_manager import start
-
-            start()
-
     def build_browser_registration_adapter(self):
         return BrowserRegistrationAdapter(
             result_mapper=lambda ctx, result: self._map_tavily_result(result),
@@ -70,7 +58,6 @@ class TavilyPlatform(BasePlatform):
             otp_spec=OtpSpec(wait_message="等待验证码邮件..."),
             link_spec=LinkSpec(wait_message="等待验证链接邮件..."),
             use_captcha_for_mailbox=True,
-            preflight=self._browser_preflight,
         )
 
     def _run_browser_oauth(self, ctx) -> dict:

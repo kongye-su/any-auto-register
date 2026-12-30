@@ -8,6 +8,7 @@ import string
 import time
 
 from core.registration import BrowserRegistrationFlow, ProtocolMailboxFlow, ProtocolOAuthFlow, RegistrationContext, RegistrationResult
+from core.schemas import RefreshedTokens
 
 
 class AccountStatus(str, Enum):
@@ -343,8 +344,9 @@ class BasePlatform(ABC):
         provider_key = str(kwargs.get("provider_key") or "").strip()
         if not provider_key:
             provider_key = self._resolve_captcha_solver()
-        self._prepare_captcha_provider(provider_key)
-        return create_captcha_solver(provider_key, self.config.extra)
+        solver = create_captcha_solver(provider_key, self.config.extra)
+        solver.ensure_ready()
+        return solver
 
     def _has_configured_captcha(self, solver_name: str) -> bool:
         from .base_captcha import has_captcha_configured
@@ -402,21 +404,13 @@ class BasePlatform(ABC):
 
         return candidates
 
-    def _prepare_captcha_provider(self, provider_key: str) -> None:
-        from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
+    def refresh_lifecycle_tokens(self, account: Account, *, for_cpa: bool = False) -> RefreshedTokens | None:
+        """Return refreshed credentials, or None when the account cannot be refreshed."""
+        return None
 
-        key = str(provider_key or "").strip().lower()
-        if not key:
-            return
-
-        definition = ProviderDefinitionsRepository().get_by_key("captcha", key)
-        if not definition:
-            return
-
-        if str(definition.driver_type or "").strip().lower() == "local_solver":
-            from services.solver_manager import start
-
-            start()
+    def refresh_and_sync_cpa(self, account: Account, tokens: RefreshedTokens) -> tuple[str, str]:
+        """Validate refreshed credentials and report the CPA sync outcome."""
+        return "skipped", ""
 
     def solve_turnstile_with_fallback(self, page_url: str, site_key: str) -> str:
         errors: list[str] = []

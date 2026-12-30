@@ -44,3 +44,10 @@ class ConfigRepository:
         safe = {key: value for key, value in data.items() if key in allowed}
         config_store.set_many(safe)
         return list(safe.keys())
+
+    def get_switches(self, defaults: dict[str, bool]) -> dict[str, bool]:
+        stored = config_store.get_all()
+        return {key: stored.get(key, str(default).lower()) == "true" for key, default in defaults.items()}
+
+    def set_switches(self, values: dict[str, bool]) -> None:
+        config_store.set_many({key: str(value).lower() for key, value in values.items()})

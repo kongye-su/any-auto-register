@@ -20,13 +20,9 @@ ALLOWED_IMPORTS = {
 }
 
 BASELINE_EXEMPTIONS = {
-    ("application/account_checks.py", "services.task_runtime"),
     ("application/account_exports.py", "platforms.chatgpt.cpa_upload"),
     ("application/account_exports.py", "platforms.grok.protocol_mailbox"),
-    ("application/actions.py", "services.task_runtime"),
     ("application/grok_oauth.py", "platforms.grok.protocol_mailbox"),
-    ("application/grok_oauth.py", "services.task_runtime"),
-    ("application/task_commands.py", "services.task_runtime"),
     ("application/tasks.py", "platforms.chatgpt.cpa_upload"),
     ("core/base_captcha.py", "infrastructure.provider_definitions_repository"),
     ("core/base_captcha.py", "infrastructure.provider_settings_repository"),
@@ -36,24 +32,17 @@ BASELINE_EXEMPTIONS = {
     ("core/base_captcha.py", "providers.captcha.yescaptcha"),
     ("core/base_mailbox.py", "infrastructure.provider_definitions_repository"),
     ("core/base_mailbox.py", "infrastructure.provider_settings_repository"),
-    ("core/base_platform.py", "infrastructure.provider_definitions_repository"),
     ("core/base_platform.py", "infrastructure.provider_settings_repository"),
-    ("core/base_platform.py", "services.solver_manager"),
     ("core/base_vision.py", "infrastructure.provider_definitions_repository"),
     ("core/base_vision.py", "infrastructure.provider_settings_repository"),
     ("core/base_vision.py", "providers.registry"),
     # Tracked by the separate refactor-db-and-platform-registry change.
     ("core/db.py", "infrastructure.provider_definitions_repository"),
-    ("core/lifecycle.py", "platforms.chatgpt.token_refresh"),
     ("core/proxy_providers.py", "infrastructure.provider_settings_repository"),
     ("core/registration/helpers.py", "infrastructure.provider_definitions_repository"),
     ("core/registration/helpers.py", "infrastructure.provider_settings_repository"),
     ("core/registry.py", "platforms"),
-    ("infrastructure/health_runtime.py", "services.solver_manager"),
-    ("infrastructure/system_runtime.py", "services.solver_manager"),
     ("infrastructure/tasks_read_repository.py", "application.tasks"),
-    ("platforms/tavily/plugin.py", "infrastructure.provider_definitions_repository"),
-    ("platforms/tavily/plugin.py", "services.solver_manager"),
 }
 
 

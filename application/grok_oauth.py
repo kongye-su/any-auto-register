@@ -135,21 +135,13 @@ def _create_persistent_task(
     )
 
 
-def _wake_task_runtime() -> None:
-    from services.task_runtime import task_runtime
-
-    task_runtime.wake_up()
-
-
 class GrokOAuthTaskService:
     def __init__(
         self,
         *,
         task_creator: Callable[[list[int], str, int, bool], dict] | None = None,
-        wake_up: Callable[[], None] | None = None,
     ):
         self.task_creator = task_creator or _create_persistent_task
-        self.wake_up = wake_up or _wake_task_runtime
 
     @staticmethod
     def _resolve_account_ids(account_ids: list[int]) -> list[int]:
@@ -188,11 +180,9 @@ class GrokOAuthTaskService:
             raise ValueError(f"Unsupported Grok OAuth mode: {mode}")
         resolved_ids = self._resolve_account_ids(account_ids)
         normalized_concurrency = min(max(int(concurrency or 1), 1), 5)
-        task = self.task_creator(
+        return self.task_creator(
             resolved_ids,
             mode,
             normalized_concurrency,
             bool(use_proxy),
         )
-        self.wake_up()
-        return task

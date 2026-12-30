@@ -1,10 +1,12 @@
 """ChatGPT / Codex CLI 平台插件"""
 import secrets
+from types import SimpleNamespace
 from core.base_platform import BasePlatform, Account, AccountStatus, RegisterConfig
 from core.base_mailbox import BaseMailbox
 from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
 from core.registration.helpers import resolve_timeout
 from core.registry import register
+from core.schemas import RefreshedTokens
 
 
 def _result_text(result, key: str) -> str:
@@ -104,6 +106,8 @@ class ChatGPTPlatform(BasePlatform):
                         "plan_name": status,
                         "check_source": details.get("source"),
                     }
+                    if status in {"free", "plus", "team"}:
+                        overview["subscription_status"] = "free" if status == "free" else "subscribed"
                     if isinstance(details.get("usage"), dict):
                         overview["chatgpt_usage"] = details["usage"]
                     self._last_check_overview = overview
@@ -253,6 +257,57 @@ class ChatGPTPlatform(BasePlatform):
         from platforms.chatgpt.switch import get_codex_desktop_state
 
         return get_codex_desktop_state()
+
+    def refresh_lifecycle_tokens(self, account: Account, *, for_cpa: bool = False) -> RefreshedTokens | None:
+        from .token_refresh import TokenRefreshManager
+
+        extra = account.extra
+        session_token = extra.get("session_token", "")
+        refresh_token = extra.get("refresh_token", "")
+        if not session_token and (for_cpa or not refresh_token):
+            return None
+
+        manager = TokenRefreshManager(proxy_url=extra.get("proxy"))
+        if for_cpa:
+            result = manager.refresh_by_session_token(session_token)
+        else:
+            result = manager.refresh_account(SimpleNamespace(
+                email=account.email, session_token=session_token,
+                refresh_token=refresh_token, client_id=extra.get("client_id", ""),
+            ))
+        if not result.success:
+            raise RuntimeError(result.error_message)
+        return RefreshedTokens(
+            access_token=result.access_token, refresh_token=result.refresh_token,
+            session_token=result.session_token, id_token=result.id_token,
+            expires_at=result.expires_at,
+        )
+
+    def refresh_and_sync_cpa(self, account: Account, tokens: RefreshedTokens) -> tuple[str, str]:
+        from core.config_store import config_store
+        from .cpa_upload import generate_token_json, upload_to_cpa
+        from .token_refresh import TokenRefreshManager
+
+        extra = account.extra
+        manager = TokenRefreshManager(proxy_url=extra.get("proxy"))
+        valid, error = manager.validate_token(tokens.access_token)
+        if not valid:
+            return "dead", error or ""
+
+        config = config_store.get_all()
+        api_url = config.get("cpa_api_url")
+        api_key = config.get("cpa_api_key")
+        if not api_url or not api_key:
+            return "refreshed", ""
+
+        payload = generate_token_json(SimpleNamespace(
+            email=account.email, user_id=account.user_id, access_token=tokens.access_token,
+            refresh_token=tokens.refresh_token or extra.get("refresh_token"),
+            session_token=tokens.session_token or extra.get("session_token"),
+            id_token=tokens.id_token or extra.get("id_token") or tokens.access_token, expires_at=tokens.expires_at,
+        ))
+        uploaded, message = upload_to_cpa(payload, api_url=api_url, api_key=api_key)
+        return ("uploaded", "") if uploaded else ("error", message)
 
     def _execute_platform_action(self, action_id: str, account: Account, params: dict) -> dict:
         """Handle ChatGPT-specific actions."""

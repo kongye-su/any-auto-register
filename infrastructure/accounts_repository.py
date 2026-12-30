@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import csv
 import io
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
 from sqlmodel import Session, func, select
 
@@ -16,7 +18,18 @@ from core.db import (
     AccountSubscriptionModel,
     engine,
 )
-from core.schemas import AccountRecord, AccountStats
+from core.base_platform import Account
+from core.platform_accounts import build_platform_account
+from core.schemas import AccountRecord, AccountStats, RefreshedTokens
+
+
+@dataclass(slots=True)
+class LifecycleAccount:
+    id: int
+    account: Account
+    status: str
+    subscription_status: str
+    token_expiry: datetime | None
 
 
 def _filters(platform: str, filters: dict):
@@ -51,6 +64,95 @@ def _filters(platform: str, filters: dict):
 
 
 class AccountsRepository:
+    def lifecycle_accounts(self, platform: str, limit: int) -> list[LifecycleAccount]:
+        query = self._joined_statement().order_by(AccountModel.created_at.desc(), AccountModel.id.desc())
+        if platform:
+            query = query.where(AccountModel.platform == platform)
+        with Session(engine) as session:
+            return [
+                LifecycleAccount(
+                    id=model.id,
+                    account=build_platform_account(session, model),
+                    status=state.account_status if state else "",
+                    subscription_status=sub.subscription_status if sub else "",
+                    token_expiry=ensure_utc_datetime(oauth.expires_at) if oauth else None,
+                )
+                for model, state, sub, _, oauth in session.exec(query.limit(limit)).all()
+            ]
+
+    def record_validity(self, account_id: int, valid: bool, overview: dict, *, error: str = "") -> None:
+        now = datetime.now(timezone.utc)
+        with Session(engine) as session:
+            model = session.get(AccountModel, account_id)
+            if model is None:
+                return
+            status = "valid" if valid else "invalid"
+            state = session.get(AccountStateModel, account_id) or AccountStateModel(account_id=account_id, account_status=status)
+            state.account_status = status
+            state.checked_at = state.updated_at = now
+            state.check_error = error or str(overview.get("check_error") or "")
+            if not error:
+                email = overview.get("actual_email") or overview.get("remote_email")
+                state.actual_email = str(email) if email and email != model.email else ""
+            session.add(state)
+
+            statuses = {"free", "trial", "subscribed", "expired"}
+            sub_status = str(overview.get("subscription_status") or overview.get("plan_state") or "").lower()
+            if sub_status not in statuses:
+                sub_status = {"basic": "trial", "super": "subscribed", "heavy": "subscribed"}.get(
+                    str(overview.get("lifecycle_status") or "").lower(), "",
+                )
+            if sub_status in statuses:
+                sub = session.get(AccountSubscriptionModel, account_id) or AccountSubscriptionModel(account_id=account_id, subscription_status=sub_status)
+                sub.subscription_status = sub_status
+                sub.subscription_plan = str(overview.get("plan") or sub.subscription_plan)
+                sub.updated_at = now
+                session.add(sub)
+            session.commit()
+
+    def save_refreshed_tokens(self, account_id: int, tokens: RefreshedTokens) -> bool:
+        now = datetime.now(timezone.utc)
+        with Session(engine) as session:
+            model = session.get(AccountModel, account_id)
+            if model is None:
+                return False
+            oauth = session.get(AccountOAuthCredentialModel, account_id) or AccountOAuthCredentialModel(account_id=account_id)
+            oauth.access_token = tokens.access_token
+            if tokens.refresh_token:
+                oauth.refresh_token = tokens.refresh_token
+            if tokens.id_token:
+                oauth.set_extra({**oauth.get_extra(), "id_token": tokens.id_token})
+            oauth.expires_at = ensure_utc_datetime(tokens.expires_at)
+            oauth.last_refresh_at = now
+            model.account_type = "with_credentials"
+            session.add_all([model, oauth])
+            if tokens.session_token:
+                credential = session.get(AccountCredentialModel, account_id) or AccountCredentialModel(account_id=account_id)
+                credential.set_data({**credential.get_data(), "session_token": tokens.session_token})
+                credential.updated_at = now
+                session.add(credential)
+            session.commit()
+            return True
+
+    def flag_expiring_trials(self, *, hours_warning: int) -> dict[str, int]:
+        now = datetime.now(timezone.utc)
+        warning_at = now + timedelta(hours=hours_warning)
+        results = {"warned": 0, "expired": 0, "skipped": 0}
+        with Session(engine) as session:
+            trials = session.exec(select(AccountSubscriptionModel).where(AccountSubscriptionModel.subscription_status == "trial"))
+            for trial in trials:
+                expiry = ensure_utc_datetime(trial.expires_at)
+                if expiry is not None and expiry <= now:
+                    trial.subscription_status = "expired"
+                    trial.updated_at = now
+                    results["expired"] += 1
+                elif expiry is not None and expiry <= warning_at:
+                    results["warned"] += 1
+                else:
+                    results["skipped"] += 1
+            session.commit()
+        return results
+
     @staticmethod
     def _load_records(session: Session, models: list[AccountModel]) -> list[AccountRecord]:
         ids = [model.id for model in models if model.id]

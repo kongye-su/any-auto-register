@@ -32,7 +32,6 @@ def _create_account(platform: str, email: str) -> int:
 
 def _service_with_task_spies(monkeypatch):
     created: list[tuple[str, list[int]]] = []
-    wake_calls: list[bool] = []
 
     def create_task(platform: str, account_ids: list[int]) -> dict:
         created.append((platform, account_ids))
@@ -44,12 +43,7 @@ def _service_with_task_spies(monkeypatch):
         create_task,
         raising=False,
     )
-    monkeypatch.setattr(
-        account_checks_app.task_runtime,
-        "wake_up",
-        lambda: wake_calls.append(True),
-    )
-    return AccountChecksService(repository=AccountsRepository()), created, wake_calls
+    return AccountChecksService(repository=AccountsRepository()), created
 
 
 def test_check_route_passes_validated_payload(monkeypatch):
@@ -137,13 +131,12 @@ def test_check_route_converts_service_value_error(monkeypatch):
 @pytest.mark.parametrize("platform", ["chatgpt", "grok"])
 def test_service_accepts_supported_platforms(monkeypatch, platform):
     account_id = _create_account(platform, f"{platform}@example.com")
-    service, created, wake_calls = _service_with_task_spies(monkeypatch)
+    service, created = _service_with_task_spies(monkeypatch)
 
     result = service.check_async(platform, [account_id])
 
     assert result == {"task_id": "selected-task"}
     assert created == [(platform, [account_id])]
-    assert wake_calls == [True]
 
 
 def test_service_int_converts_and_deduplicates_ids_in_request_order(monkeypatch):
@@ -159,7 +152,7 @@ def test_service_int_converts_and_deduplicates_ids_in_request_order(monkeypatch)
         return original(platform, ids)
 
     repository.select_ids_for_platform = tracked  # type: ignore[method-assign]
-    service, created, _wake = _service_with_task_spies(monkeypatch)
+    service, created = _service_with_task_spies(monkeypatch)
     service.repository = repository
 
     service.check_async("grok", [str(second), first, second])  # type: ignore[arg-type]
@@ -169,43 +162,40 @@ def test_service_int_converts_and_deduplicates_ids_in_request_order(monkeypatch)
 
 
 def test_service_rejects_unknown_platform(monkeypatch):
-    service, created, wake_calls = _service_with_task_spies(monkeypatch)
+    service, created = _service_with_task_spies(monkeypatch)
 
     with pytest.raises(ValueError, match="Unsupported platform"):
         service.check_async("not-a-platform", [1])
 
     assert created == []
-    assert wake_calls == []
 
 
 def test_service_keeps_only_existing_ids_for_platform(monkeypatch):
     account_id = _create_account("grok", "exists@example.com")
-    service, created, wake_calls = _service_with_task_spies(monkeypatch)
+    service, created = _service_with_task_spies(monkeypatch)
 
     result = service.check_async("grok", [account_id, 999_999])
 
     assert result == {"task_id": "selected-task"}
     assert created == [("grok", [account_id])]
-    assert wake_calls == [True]
 
 
 def test_service_keeps_only_ids_matching_platform(monkeypatch):
     grok_id = _create_account("grok", "grok@example.com")
     other_id = _create_account("chatgpt", "chatgpt@example.com")
-    service, created, wake_calls = _service_with_task_spies(monkeypatch)
+    service, created = _service_with_task_spies(monkeypatch)
 
     result = service.check_async("grok", [grok_id, other_id])
 
     assert result == {"task_id": "selected-task"}
     assert created == [("grok", [grok_id])]
-    assert wake_calls == [True]
 
 
 def test_service_empty_ids_checks_all_platform_accounts(monkeypatch):
     first = _create_account("grok", "first-all@example.com")
     second = _create_account("grok", "second-all@example.com")
     _create_account("chatgpt", "other-all@example.com")
-    service, created, wake_calls = _service_with_task_spies(monkeypatch)
+    service, created = _service_with_task_spies(monkeypatch)
 
     result = service.check_async("grok", [])
 
@@ -213,7 +203,6 @@ def test_service_empty_ids_checks_all_platform_accounts(monkeypatch):
     assert len(created) == 1
     assert created[0][0] == "grok"
     assert set(created[0][1]) == {first, second}
-    assert wake_calls == [True]
 
 
 def test_check_task_payload_contains_platform_and_ids_only():

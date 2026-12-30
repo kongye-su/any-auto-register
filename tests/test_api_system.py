@@ -4,6 +4,9 @@ import pytest
 
 from application.system import SystemService
 from infrastructure import system_runtime
+from providers import registry
+from providers.captcha import solver_manager
+from providers.captcha.local_solver import LocalSolverCaptcha
 
 
 @pytest.mark.parametrize(("current", "latest", "has_update"), [
@@ -44,3 +47,52 @@ def test_version_endpoint_reuses_release_until_cache_expires(client, monkeypatch
     now = 600
     assert client.get("/api/version").json() == first
     assert len(calls) == 2
+
+
+def test_solver_autostart_is_opt_in_and_applies_on_next_startup(client, monkeypatch):
+    starts = []
+    monkeypatch.setattr(solver_manager, "startup", starts.append)
+    monkeypatch.setattr(solver_manager, "is_running", lambda: False)
+
+    registry.startup_all()
+    assert starts == [False]
+    assert client.get("/api/solver/status").json() == {"running": False, "autostart": False}
+    assert client.patch("/api/solver/settings", json={"autostart": True}).json() == {"autostart": True}
+    assert starts == [False]
+    assert client.get("/api/solver/status").json() == {"running": False, "autostart": True}
+    registry.startup_all()
+    assert starts == [False, True]
+
+
+def test_local_solver_starts_on_demand_and_leaves_external_solver_alone(monkeypatch):
+    starts = []
+
+    def start():
+        starts.append(True)
+        return True
+
+    monkeypatch.setattr(solver_manager, "start", start)
+    LocalSolverCaptcha("http://solver.example.test:8889").ensure_ready()
+    assert starts == []
+    solver = LocalSolverCaptcha()
+    assert solver.solver_url == solver_manager.SOLVER_URL
+    solver.ensure_ready()
+    assert starts == [True]
+
+
+def test_solver_startup_timeout_reaps_child(monkeypatch):
+    now = iter([0, 0, 31])
+    stopped = []
+    child = SimpleNamespace(poll=lambda: None)
+    monkeypatch.setattr(solver_manager, "_shutdown", SimpleNamespace(is_set=lambda: False, wait=lambda _: False))
+    monkeypatch.setattr(solver_manager, "is_running", lambda: False)
+    monkeypatch.setattr(solver_manager, "_fetch_camoufox", lambda: None)
+    monkeypatch.setattr(solver_manager, "_spawn", lambda *args, **kwargs: child)
+    monkeypatch.setattr(solver_manager, "_terminate", stopped.append)
+    monkeypatch.setattr(solver_manager, "time", SimpleNamespace(monotonic=lambda: next(now)))
+    monkeypatch.setattr(solver_manager, "_last_error", "")
+    monkeypatch.setattr(solver_manager, "_failures", 0)
+
+    assert solver_manager.start() is False
+    assert stopped == [child]
+    assert solver_manager.get_status()["last_error"] == "Solver startup timed out"

@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, StrictBool
 
 from application.lifecycle import LifecycleService
-from services import lifecycle_worker
+from services.lifecycle_worker import lifecycle_worker
 
 router = APIRouter(prefix="/lifecycle", tags=["lifecycle"])
 service = LifecycleService()
@@ -23,6 +23,26 @@ class RefreshRequest(BaseModel):
 
 class WarningRequest(BaseModel):
     hours: int = 48
+
+
+class LifecycleSettingsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool = True
+    warning: StrictBool = True
+    check: StrictBool = True
+    refresh: StrictBool = True
+    cpa_sync: StrictBool = True
+
+
+@router.get("/settings")
+def get_settings():
+    return service.get_settings()
+
+
+@router.patch("/settings")
+def update_settings(body: LifecycleSettingsRequest):
+    return lifecycle_worker.update_settings(body.model_dump(exclude_unset=True))
 
 
 @router.post("/check")

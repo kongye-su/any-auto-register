@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlmodel import Session
 
-from core.base_platform import RegisterConfig
+from core.base_platform import Account, RegisterConfig
 from core.db import AccountModel, AccountCredentialModel, AccountOAuthCredentialModel, AccountSubscriptionModel, engine
 from core.platform_accounts import build_platform_account
 from core.registry import get, list_platforms, load_all
@@ -15,6 +15,7 @@ from core.schemas import (
     PlatformAction,
     PlatformCapabilities,
     PlatformDescriptor,
+    RefreshedTokens,
 )
 
 
@@ -199,6 +200,20 @@ def _build_account_overview(platform: str, data: dict[str, Any]) -> dict[str, An
 
 
 class PlatformRuntime:
+    def check_validity(self, account: Account) -> tuple[bool, dict]:
+        plugin = get(account.platform)(config=RegisterConfig())
+        valid = plugin.check_valid(account)
+        overview = getattr(plugin, "get_last_check_overview", None)
+        return valid, (overview() or {}) if overview else {}
+
+    def refresh_tokens(self, account: Account, *, for_cpa: bool = False) -> RefreshedTokens | None:
+        plugin = get(account.platform)(config=RegisterConfig())
+        return plugin.refresh_lifecycle_tokens(account, for_cpa=for_cpa)
+
+    def refresh_and_sync_cpa(self, account: Account, tokens: RefreshedTokens) -> tuple[str, str]:
+        plugin = get(account.platform)(config=RegisterConfig())
+        return plugin.refresh_and_sync_cpa(account, tokens)
+
     def list_platforms(self) -> list[PlatformDescriptor]:
         load_all()
         descriptors: list[PlatformDescriptor] = []

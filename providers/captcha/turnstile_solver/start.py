@@ -1,5 +1,5 @@
 """启动本地 Turnstile Solver 服务"""
-from api_solver import create_app, parse_args
+from .api_solver import create_app, parse_args
 
 
 def main():
@@ -15,7 +15,7 @@ def main():
         browser_name=args.browser,
         browser_version=args.version,
     )
-    app.run(host=args.host, port=int(args.port))
+    app.run(host=args.host, port=int(args.port), use_reloader=False)
 
 
 if __name__ == "__main__":

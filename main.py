@@ -41,6 +41,9 @@ from api.tasks import router as tasks_router
 from core.db import init_db
 from core.registry import load_all
 from providers.registry import load_all as load_providers
+from providers.registry import shutdown_all, startup_all
+from services.lifecycle_worker import lifecycle_worker
+from services.task_runtime import task_runtime
 
 
 @asynccontextmanager
@@ -51,23 +54,15 @@ async def lifespan(app: FastAPI):
     print("[OK] 数据库初始化完成")
     from core.registry import list_platforms
     print(f"[OK] 已加载平台: {[p['name'] for p in list_platforms()]}")
-    from core.scheduler import scheduler
-    scheduler.start()
-    from services.task_runtime import task_runtime
-    task_runtime.start()
-    from services.solver_manager import start_async
-    start_async()
-    from core.lifecycle import lifecycle_manager
-    lifecycle_manager.start()
-    yield
-    from core.lifecycle import lifecycle_manager as _lifecycle_manager
-    _lifecycle_manager.stop()
-    from core.scheduler import scheduler as _scheduler
-    _scheduler.stop()
-    from services.task_runtime import task_runtime as _task_runtime
-    _task_runtime.stop()
-    from services.solver_manager import stop
-    stop()
+    try:
+        startup_all()
+        task_runtime.start()
+        lifecycle_worker.start()
+        yield
+    finally:
+        lifecycle_worker.stop()
+        task_runtime.stop()
+        shutdown_all()
 
 
 app = FastAPI(title="Account Manager", version="2.0.0", lifespan=lifespan)

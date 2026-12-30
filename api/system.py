@@ -1,9 +1,19 @@
 from fastapi import APIRouter
+from pydantic import BaseModel, StrictBool
 
 from application.system import SystemService
 
 router = APIRouter(tags=["system"])
 service = SystemService()
+
+
+class SolverSettingsRequest(BaseModel):
+    autostart: StrictBool
+
+
+@router.patch("/solver/settings")
+def update_solver_settings(body: SolverSettingsRequest):
+    return service.set_solver_autostart(body.autostart)
 
 
 @router.get("/solver/status")

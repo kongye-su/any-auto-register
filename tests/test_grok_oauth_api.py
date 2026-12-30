@@ -25,17 +25,14 @@ def test_task_service_empty_ids_selects_every_database_grok_account():
     _create_model(platform="chatgpt", email="other@example.com")
     second = _create_model(platform="grok", email="second@example.com")
     captured: list[tuple[list[int], str]] = []
-    wake_calls: list[bool] = []
     service = GrokOAuthTaskService(
         task_creator=lambda ids, mode, concurrency, use_proxy: captured.append((ids, mode)) or {"task_id": "task-1"},
-        wake_up=lambda: wake_calls.append(True),
     )
 
     result = service.create_oauth_task([], "authorize")
 
     assert result == {"task_id": "task-1"}
     assert captured == [([first, second], "authorize")]
-    assert wake_calls == [True]
 
 
 def test_task_service_filters_explicit_ids_in_query_without_post_validation():
@@ -44,7 +41,6 @@ def test_task_service_filters_explicit_ids_in_query_without_post_validation():
     captured: list[tuple[list[int], str]] = []
     service = GrokOAuthTaskService(
         task_creator=lambda ids, mode, concurrency, use_proxy: captured.append((ids, mode)) or {"task_id": "task-1"},
-        wake_up=lambda: None,
     )
 
     result = service.create_oauth_task([grok_id, other_id, 99999], "refresh")

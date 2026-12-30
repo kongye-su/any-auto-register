@@ -3,6 +3,9 @@ from abc import ABC, abstractmethod
 
 
 class BaseCaptcha(ABC):
+    def ensure_ready(self) -> None:
+        """Prepare any resources needed by the provider."""
+
     @abstractmethod
     def solve_turnstile(self, page_url: str, site_key: str) -> str:
         """返回 Turnstile token"""

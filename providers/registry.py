@@ -90,3 +90,16 @@ def load_all() -> None:
                 logger.warning("Failed to load provider module %s: %s", name, exc)
 
     _loaded = True
+
+
+def startup_all() -> None:
+    from core.config_store import config_store
+    from providers.captcha import solver_manager
+
+    solver_manager.startup(config_store.get(solver_manager.AUTOSTART_KEY) == "true")
+
+
+def shutdown_all() -> None:
+    from providers.captcha import solver_manager
+
+    solver_manager.shutdown()
