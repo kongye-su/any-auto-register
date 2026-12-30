@@ -1,0 +1,9 @@
+schema: spec-driven
+created: "2026-12-30"
+skip_specs: true
+goal: "基于 refactor/account-schema 新 13 表结构，将 core/db.py 等持久化内核归位至 infrastructure/persistence/，剥离 init_db 内的反向 seed，并将已纯化的 core/registry.py 对齐至 platforms/registry.py"
+affected_areas:
+  - main.py
+  - core
+  - infrastructure
+  - platforms

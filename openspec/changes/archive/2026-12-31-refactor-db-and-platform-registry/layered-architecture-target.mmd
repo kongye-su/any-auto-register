@@ -1,0 +1,117 @@
+flowchart TB
+    %% 精简功能逻辑架构图（方案 B + Base/Executors 全拆出 + 移除桌面端切号）
+    %% 取消 infrastructure/ 与 services/ 独立层，放弃 7 级文件夹阶梯，改按 4 大功能逻辑区组织。
+    %% 依赖底线：core 零外部依赖（且无 base*.py / desktop_apps）；providers 仅依赖 core；
+    %%           platforms 仅依赖 core 与 providers/*/base；db 仅依赖 core。
+    %% 全仓 0 AST 豁免、0 循环依赖。
+
+    subgraph ENTRY["入口与接口 · frontend/ · main.py · api/"]
+        direction LR
+        FE["frontend/<br/>React SPA · 账号 / 注册 / 任务 / 设置<br/>（移除 desktop_app_state 展示）"]
+        MAIN["main.py · 组合根<br/>启动: 1. db.init_db → 2. ensure_seeded → 3. load_all / load_providers<br/>→ 4. startup_all(autostart) → task_runtime / lifecycle_worker<br/>停机: workers → shutdown_all"]
+        API["api/ · 集中式 HTTP 路由与 AuthMiddleware<br/>18 个路由模块（仅调用 app/）"]
+    end
+
+    subgraph APP["业务应用 · app/（按功能域分组，吸收原 application + services + infrastructure 运行时/工厂）"]
+        direction LR
+        APP_ACC["app/accounts/<br/>账号管理 / 有效性检查<br/>导入导出 / Grok OAuth"]
+        APP_TASK["app/tasks/<br/>任务编排 / 指令 / 日志 / handlers/<br/>task_runtime (后台轮询守护)"]
+        APP_PLAT["app/platforms/<br/>平台列表 / 平台动作<br/>platform_runtime (配置注入与钩子)"]
+        APP_PROV["app/providers/<br/>供给定义与设置 / 代理 / 短信 / 探活<br/>provider_factory / proxy_pool"]
+        APP_SYS["app/system/<br/>配置 / 统计 / 健康 / 版本与开关<br/>lifecycle + lifecycle_worker (守护)<br/>any2api_sync"]
+    end
+
+    subgraph DATA["数据存储 · db/（数据库独占一块，仅受 app/ 与 main.py 调用）"]
+        direction LR
+        DB_CORE["db/database.py · 13 张表 / engine / 纯 init_db<br/>config_store / account_display / platform_accounts"]
+        DB_REPOS["db/*_repository.py · 全部 10 个数据库仓储<br/>accounts / account_oauth / stats<br/>tasks / tasks_read / task_logs<br/>config / proxies / provider_definitions / provider_settings"]
+    end
+
+    subgraph PLUGINS["插件与纯底盘 · platforms/ · providers/ · core/"]
+        direction TB
+        subgraph PLUG_ROW["对称双插件（各自内聚 base + registry + 实现，零 DB 依赖）"]
+            direction LR
+            PLAT_BASE["platforms/base.py · registry.py · executors/<br/>BasePlatform / RegisterConfig / OAuthWorker<br/>ProxyPoolProtocol / Playwright & Protocol 执行器"]
+            PLAT_IMPL["platforms/*/plugin.py<br/>12 个平台插件（配置由 app/platforms 注入；移除桌面端切号）"]
+            PROV_BASE["providers/*/base.py & registry.py<br/>Mailbox / SMS / Captcha / Vision / Proxy 基类与注册启停"]
+            PROV_IMPL["providers/<type>/*.py<br/>邮箱(14) / 短信(3) / 本地 Solver 与打码 / 代理 / 视觉驱动"]
+        end
+
+        subgraph CORE_ROW["core/ · 纯共享底盘（零 DB / 零业务 / 零插件 / 零 base*.py）"]
+            direction LR
+            CORE_SCHEMA["core/schemas.py<br/>Account / AccountStatus / Record / Summary 数据对象"]
+            CORE_ENGINE["core/registration/<br/>注册流水线引擎（adapters / flows / helpers / models / errors）"]
+            CORE_UTIL["通用无状态工具<br/>chromium / http_client / tls / oauth_browser<br/>identity / capability_registry / datetime_utils / version"]
+        end
+    end
+
+    %% 入口与接口流向
+    FE -->|"HTTP /api 与 SPA"| MAIN
+    MAIN -->|"挂载"| API
+    MAIN -->|"1. 纯 init_db / 读 Solver 开关"| DB_CORE
+    MAIN -->|"2. ensure_seeded"| DB_REPOS
+    MAIN -->|"3. load_all"| PLAT_BASE
+    MAIN -->|"3. load_providers / 4. startup_all / shutdown_all"| PROV_BASE
+    MAIN -->|"启停 task_runtime"| APP_TASK
+    MAIN -->|"启停 lifecycle_worker"| APP_SYS
+
+    %% api -> app
+    API --> APP_ACC
+    API --> APP_TASK
+    API --> APP_PLAT
+    API --> APP_PROV
+    API --> APP_SYS
+
+    %% app 内部协作（跨功能复用）
+    APP_ACC -->|"平台能力 / CPA 导出 / OAuth Worker"| APP_PLAT
+    APP_TASK -->|"平台注册 / 动作 / 钩子"| APP_PLAT
+    APP_TASK -->|"邮箱 / 代理 / 短信供给"| APP_PROV
+    APP_TASK -->|"Any2API 后置同步"| APP_SYS
+    APP_SYS -->|"生命周期检查 / 续期 / CPA 同步"| APP_PLAT
+
+    %% app -> db（数据存取，严格单向）
+    APP_ACC --> DB_REPOS
+    APP_TASK --> DB_REPOS
+    APP_PLAT --> DB_CORE
+    APP_PROV --> DB_REPOS
+    APP_PROV -->|"静态代理池 ProxyModel"| DB_CORE
+    APP_SYS --> DB_REPOS
+    APP_SYS -->|"健康检查 / 配置 / Any2API"| DB_CORE
+
+    %% app -> plugins（直接驱动双插件，不再经过 infrastructure 夹心层）
+    APP_PLAT -->|"查找与实例化平台"| PLAT_BASE
+    APP_PROV -->|"create_provider"| PROV_BASE
+    APP_SYS -->|"Solver 状态与启停"| PROV_IMPL
+
+    %% db -> core（仅共享纯数据对象）
+    DB_REPOS --> DB_CORE
+    DB_REPOS --> CORE_SCHEMA
+    DB_CORE -->|"Account / AccountStatus"| CORE_SCHEMA
+
+    %% plugins 内部 & plugins -> core（单向契约）
+    PLAT_BASE -->|"扫描加载 plugin.py"| PLAT_IMPL
+    PLAT_IMPL -->|"@register / 继承 BasePlatform / 使用 executors"| PLAT_BASE
+    PLAT_BASE -->|"依赖供给基类契约"| PROV_BASE
+    PLAT_IMPL -->|"使用注入的供给基类"| PROV_BASE
+    PLAT_BASE --> CORE_SCHEMA
+    PLAT_BASE --> CORE_UTIL
+    PLAT_IMPL --> CORE_ENGINE
+    PLAT_IMPL --> CORE_UTIL
+
+    PROV_BASE -->|"动态发现 / Solver 预热回收"| PROV_IMPL
+    PROV_IMPL -->|"@register_provider / 继承 Base*"| PROV_BASE
+    PROV_IMPL --> CORE_UTIL
+
+    %% 样式：突出 4 大功能逻辑区
+    classDef entry fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef app fill:#f0fdf4,stroke:#16a34a,color:#14532d
+    classDef data fill:#fffbeb,stroke:#d97706,color:#78350f
+    classDef plugin fill:#faf5ff,stroke:#9333ea,color:#581c87
+    classDef core fill:#f8fafc,stroke:#475569,color:#0f172a
+
+    class FE,MAIN,API entry
+    class APP_ACC,APP_TASK,APP_PLAT,APP_PROV,APP_SYS app
+    class DB_CORE,DB_REPOS data
+    class PLAT_BASE,PLAT_IMPL,PROV_BASE,PROV_IMPL plugin
+    class CORE_SCHEMA,CORE_ENGINE,CORE_UTIL core
+    linkStyle default stroke:#64748b,stroke-width:1.3px
