@@ -12,7 +12,7 @@ def test_config_options_include_herosms_provider(client):
 
 
 def test_herosms_balance_endpoint_accepts_inline_api_key(client, monkeypatch):
-    monkeypatch.setattr("core.base_sms.HeroSmsProvider.get_balance", lambda self: 12.345)
+    monkeypatch.setattr("providers.sms.herosms.HeroSmsProvider.get_balance", lambda self: 12.345)
 
     resp = client.post("/api/sms/herosms/balance", json={"api_key": "hero123"})
 
@@ -29,7 +29,7 @@ def test_herosms_balance_endpoint_requires_api_key(client):
 
 def test_herosms_country_queries_filter_stock_and_return_best_details(client, monkeypatch):
     rows = [{"country": "10", "count": 0, "price": 0.1}, {"country": "52", "count": 15, "price": 0.2}]
-    monkeypatch.setattr("core.base_sms.HeroSmsProvider.get_top_countries", lambda self, service: rows)
+    monkeypatch.setattr("providers.sms.herosms.HeroSmsProvider.get_top_countries", lambda self, service: rows)
     body = {"api_key": "hero-fixture", "service": "fixture", "min_stock": 10, "max_price": 0.3, "top_n": 1}
     top = client.post("/api/sms/herosms/top-countries", json=body)
     assert top.json() == {"countries": [rows[1]], "service": "fixture"}
@@ -47,7 +47,7 @@ def test_smsbower_prices_use_saved_settings_and_map_provider_errors(client, monk
         raise RuntimeError("provider unavailable")
 
     monkeypatch.setattr("infrastructure.sms_runtime.ProviderSettingsRepository.resolve_runtime_settings", saved_settings)
-    monkeypatch.setattr("core.base_sms.SmsBowerProvider.get_prices", get_prices)
+    monkeypatch.setattr("providers.sms.smsbower.SmsBowerProvider.get_prices", get_prices)
     response = client.post("/api/sms/smsbower/prices")
     assert response.status_code == 502
     assert response.json() == {"detail": "provider unavailable"}

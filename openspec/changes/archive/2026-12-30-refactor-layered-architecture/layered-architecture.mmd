@@ -1,0 +1,210 @@
+flowchart TB
+    %% =========================================================================
+    %% Any Auto Register 分层架构现状基线图（基于 refactor/account-schema 分支 CodeGraph 实测）
+    %% 323 文件 / 5,910 符号 / 15,384 边 / 新 13 表结构已落地（无 platform_capabilities、无 account_graph）
+    %% 图例：
+    %%   实线箭头 (-->)  : 正常单向分层依赖（自上而下 / 面向核心契约）
+    %%   红色虚线 (-.->) : 跨层旁路 / 反向依赖 / 双向循环 / 待移除外壳（重构目标）
+    %% =========================================================================
+
+    %% -------------------------------------------------------------------------
+    %% L0: 客户端层
+    %% -------------------------------------------------------------------------
+    subgraph L0["L0 客户端层 (frontend/ & electron/)"]
+        direction LR
+        FRONTEND["React 网页前端 [保留]<br/>frontend/src/{pages,components,lib}<br/>功能: 账号/注册/任务/代理/设置 SPA 页面与 apiFetch 缓存"]
+        ELECTRON["Electron 桌面外壳 [阶段1移除]<br/>electron/{main.js,build-backend.sh}<br/>功能: 桌面壳启动器与 PyInstaller 打包脚本"]
+    end
+
+    subgraph L1["L1 入口与组合根 (main.py)"]
+        MAIN["FastAPI 应用装配入口 (Composition Root)<br/>main.py<br/>功能: 挂载18个 /api 路由、AuthMiddleware、SPA 静态托管<br/>lifespan 编排: init_db -> 插件加载 -> 4个后台守护启停"]
+    end
+
+    %% -------------------------------------------------------------------------
+    %% L2: 接口层 (api/ - 18个路由模块)
+    %% -------------------------------------------------------------------------
+    subgraph L2["L2 接口层 (api/ - 18个路由模块，platform_capabilities 已随新表重构删除)"]
+        direction LR
+        API_ACC["账号与平台接口<br/>accounts / account_checks / actions<br/>oauth / platforms<br/>功能: 账号CRUD/导入导出/检测、平台动作与OAuth触发"]
+        API_TASK["任务与日志接口<br/>tasks / task_commands / task_logs<br/>功能: 创建/取消/删除任务、分页查任务与按需分页日志流"]
+        API_CFG["配置与供给接口 [含旁路]<br/>config / proxies / provider_definitions<br/>provider_settings(/test旁路含proxy) / sms(全旁路)<br/>功能: 全局配置、代理池、邮箱/接码/动态代理配置与测试"]
+        API_OPS["运维与统计接口 [含旁路]<br/>auth / health / system(/version旁路)<br/>stats(全旁路) / lifecycle(全旁路)<br/>功能: 鉴权、健康检查、Solver控制、成功率统计与生命周期"]
+    end
+
+    %% -------------------------------------------------------------------------
+    %% L3: 应用用例层 (application/ - 18个服务模块)
+    %% -------------------------------------------------------------------------
+    subgraph L3["L3 应用用例层 (application/ - 18个服务模块，负责业务编排)"]
+        direction LR
+        APP_ACC["账号用例与导出模块<br/>accounts / account_imports / account_exports<br/>account_checks / grok_oauth<br/>功能: 账号增删改查(新6表正交状态)、导入导出、存活检测与Grok OAuth"]
+        APP_TASK["任务编排核心模块 [巨型热点]<br/>tasks.py / task_commands / tasks_query<br/>task_logs / registration_followups<br/>功能: 任务入队/锁争抢/4类任务执行调度/批量删除/后置同步回调"]
+        APP_PLAT["平台动作编排模块<br/>platforms / actions<br/>功能: 查询平台类声明能力、桌面状态、同步/异步执行平台动作"]
+        APP_CFG["配置与系统运维模块<br/>config / proxies / provider_definitions<br/>provider_settings / health / system<br/>功能: 扁平配置管理、代理检测(无region)、供给设置与Solver运维"]
+    end
+
+    %% -------------------------------------------------------------------------
+    %% L4: 领域模型层 (domain/ - 6个极薄 dataclass 模块)
+    %% -------------------------------------------------------------------------
+    subgraph L4["L4 领域层 (domain/ - 6个零依赖纯 dataclass，无领域逻辑)"]
+        direction LR
+        DOM_ACC["账号与平台模型<br/>domain/{accounts,platforms,actions}.py<br/>功能: 新6表正交字段 AccountRecord/Query/Command、平台动作DTO"]
+        DOM_TASK["任务与代理模型<br/>domain/{tasks,task_logs,proxies}.py<br/>功能: TaskSummary/Progress/Event、ProxyRecord(无region)"]
+    end
+
+    %% -------------------------------------------------------------------------
+    %% L5: 基础设施层 (infrastructure/ - 11个模块)
+    %% -------------------------------------------------------------------------
+    subgraph L5["L5 基础设施层 (infrastructure/ - 11个模块，负责数据访问与外部适配)"]
+        direction LR
+        INFRA_ACC["账号与OAuth仓储<br/>accounts_repository / account_oauth_repository<br/>功能: 面向新6张账号表(accounts/states/subscriptions/credentials/oauth/provider_resources)读写"]
+        INFRA_CFG["配置与供给仓储<br/>config_repo / provider_definitions_repo<br/>provider_settings_repo(definition_id PK/FK) / proxies_repo / task_logs_repo<br/>功能: 全局配置、供给模板与密钥(含默认字段合并)、代理与日志读写"]
+        INFRA_TASK["任务读仓储 [反向依赖]<br/>tasks_read_repository.py<br/>功能: 封装任务列表与事件查询映射为 TaskSummary"]
+        INFRA_RT["运行时适配器<br/>platform_runtime / health_runtime / system_runtime<br/>功能: 桥接平台插件执行、健康检查与Solver进程控制"]
+    end
+
+    %% -------------------------------------------------------------------------
+    %% L6: 核心内核层 (core/ - 38个模块，新13表已在 db.py 落地，registry 已纯内存化)
+    %% -------------------------------------------------------------------------
+    subgraph L6["L6 核心内核层 (core/ - 38个模块，⚠️仍聚合多类职责待拆解)"]
+        direction LR
+        CORE_DB["新13表持久化内核<br/>db.py(13表ORM+外键约束+save_account) / config_store<br/>account_display / platform_accounts (account_graph已删)<br/>功能: 新13表结构定义、初始化建表、账号展示组装"]
+        CORE_REG["注册引擎与平台契约<br/>base_platform(构造已不查库) / registration/* / executors/*<br/>base_executor / base_identity / oauth_browser / chromium<br/>功能: 平台插件基类、浏览器/协议注册流水线、Chromium与OAuth"]
+        CORE_DRV["基础供给驱动与网络<br/>base_mailbox / base_sms / base_captcha / base_vision<br/>local_ms & outlook & generic 邮箱<br/>proxy_pool(无region) / proxy_providers / http_client / tls<br/>功能: 邮箱/接码/打码/视觉基类与内置驱动、代理池与TLS客户端"]
+        CORE_DISC["纯内存插件注册表与通用组件<br/>registry(54行已纯内存) / capability_registry / auth(错放HTTP中间件)<br/>desktop_apps / any2api_sync / datetime_utils / version<br/>功能: 平台插件自动扫描、鉴权中间件、IDE切号与外部同步"]
+        CORE_BG["后台守护进程 [scheduler已冗余]<br/>scheduler.py(冗余) / lifecycle.py(直读写新6表+硬编码ChatGPT)<br/>功能: 定时过期扫描、有效性检测、Token续期与CPA同步"]
+    end
+
+    %% -------------------------------------------------------------------------
+    %% L7: 插件扩展与后台运行时层 (platforms/ + providers/ + services/)
+    %% -------------------------------------------------------------------------
+    subgraph L7["L7 插件扩展与后台运行时层"]
+        direction LR
+        PLAT_AI["AI 对话平台插件 (platforms/)<br/>chatgpt(含cpa_upload/token_refresh)<br/>grok(含protocol_signup/protocol_mailbox)<br/>功能: ChatGPT 与 Grok 协议/浏览器注册、OAuth与续期"]
+        PLAT_IDE["IDE 开发工具插件 (platforms/)<br/>cursor / windsurf / kiro / trae / github(Chromium)<br/>功能: 开发工具账号注册、OAuth与本地桌面端切号"]
+        PLAT_WEB["搜索与通用平台插件 (platforms/)<br/>tavily / anything / blink / cerebras / openblocklabs<br/>功能: 各类 SaaS 平台协议与浏览器自动注册"]
+        PROV_ALL["供给插件实现层 (providers/ - 24模块)<br/>registry + mailbox(13, 含instant_mail) / captcha(4)<br/>sms(3) / proxy(2, api_extract/rotating_gateway) / vision(1)<br/>功能: 各第三方邮箱/打码/接码/动态代理/视觉供应商适配"]
+        SVC_TASK["任务工作线程池 (services/)<br/>task_runtime.py<br/>功能: 后台轮询认领并发执行任务与平台并发限流"]
+        SVC_SOLVER["Turnstile 验证码子服务 (services/)<br/>solver_manager.py + turnstile_solver/(Quart)<br/>功能: 管理本地 Camoufox Turnstile 解码独立子进程"]
+    end
+
+    %% =========================================================================
+    %% 一、正常分层调用关系（实线箭头）
+    %% =========================================================================
+    FRONTEND -->|"HTTP /api/* & SPA托管"| MAIN
+
+    MAIN -->|"挂载路由"| API_ACC
+    MAIN -->|"挂载路由"| API_TASK
+    MAIN -->|"挂载路由"| API_CFG
+    MAIN -->|"挂载路由"| API_OPS
+    MAIN -->|"init_db & 鉴权"| CORE_DB
+    MAIN -->|"load_all 扫描平台"| CORE_DISC
+    MAIN -->|"启停 scheduler/lifecycle"| CORE_BG
+    MAIN -->|"load_providers"| PROV_ALL
+    MAIN -->|"启停 task_runtime"| SVC_TASK
+    MAIN -->|"启停 solver_manager"| SVC_SOLVER
+
+    API_ACC -->|"委托账号用例"| APP_ACC
+    API_ACC -->|"委托平台用例"| APP_PLAT
+    API_ACC -->|"请求/响应DTO"| DOM_ACC
+    API_TASK -->|"委托任务用例"| APP_TASK
+    API_CFG -->|"委托配置/代理用例"| APP_CFG
+    API_CFG -->|"代理DTO"| DOM_TASK
+    API_OPS -->|"委托健康/Solver用例"| APP_CFG
+
+    APP_ACC -->|"账号模型"| DOM_ACC
+    APP_ACC -->|"账号读写"| INFRA_ACC
+    APP_ACC -->|"账号ORM/时间"| CORE_DB
+    APP_TASK -->|"账号读写"| INFRA_ACC
+    APP_TASK -->|"读任务摘要"| INFRA_TASK
+    APP_TASK -->|"读供给配置"| INFRA_CFG
+    APP_TASK -->|"调平台动作"| INFRA_RT
+    APP_TASK -->|"直操TaskModel/新6表"| CORE_DB
+    APP_TASK -->|"组装注册配置"| CORE_REG
+    APP_TASK -->|"构造邮箱/SMS/代理"| CORE_DRV
+    APP_TASK -->|"any2api同步/注册表"| CORE_DISC
+    APP_PLAT -->|"平台/动作DTO"| DOM_ACC
+    APP_PLAT -->|"插件运行桥接"| INFRA_RT
+    APP_CFG -->|"代理模型"| DOM_TASK
+    APP_CFG -->|"配置/供给/代理读写"| INFRA_CFG
+    APP_CFG -->|"健康/Solver状态"| INFRA_RT
+    APP_CFG -->|"代理池刷新"| CORE_DRV
+
+    INFRA_ACC -->|"映射DTO"| DOM_ACC
+    INFRA_ACC -->|"新6表ORM与展示"| CORE_DB
+    INFRA_CFG -->|"映射DTO"| DOM_TASK
+    INFRA_CFG -->|"ORM与配置存储"| CORE_DB
+    INFRA_RT -->|"平台/动作DTO"| DOM_ACC
+    INFRA_RT -->|"读取新账号模型"| CORE_DB
+    INFRA_RT -->|"实例化平台插件"| CORE_REG
+    INFRA_RT -->|"查找已注册平台"| CORE_DISC
+    INFRA_RT -->|"Solver状态/重启"| SVC_SOLVER
+
+    PLAT_AI -->|"继承BasePlatform/注册流"| CORE_REG
+    PLAT_AI -->|"邮箱/HTTP/代理"| CORE_DRV
+    PLAT_AI -->|"注册与IDE切号"| CORE_DISC
+    PLAT_IDE -->|"继承BasePlatform/注册流"| CORE_REG
+    PLAT_IDE -->|"邮箱/OAuth/Chromium"| CORE_DRV
+    PLAT_IDE -->|"注册与IDE切号"| CORE_DISC
+    PLAT_WEB -->|"继承BasePlatform/注册流"| CORE_REG
+    PLAT_WEB -->|"邮箱/协议工具"| CORE_DRV
+    PLAT_WEB -->|"注册装饰器"| CORE_DISC
+    PROV_ALL -->|"实现基类/薄包装"| CORE_DRV
+
+    %% =========================================================================
+    %% 二、待重构的跨层旁路、反向依赖与循环耦合（红色虚线箭头，共 22 条）
+    %% =========================================================================
+    ELECTRON -.->|"阶段1移除: 桌面壳启动后端"| MAIN
+
+    API_OPS -.->|"旁路(1): stats.py 直查 SQLModel(新表)"| CORE_DB
+    API_OPS -.->|"旁路(2): lifecycle.py 直调守护单例"| CORE_BG
+    API_OPS -.->|"旁路(1): system.py 直读 core.version"| CORE_DISC
+    API_CFG -.->|"旁路(2): sms/provider_settings 直查仓储"| INFRA_CFG
+    API_CFG -.->|"旁路(2): sms直造驱动 / settings直调邮箱工厂"| CORE_DRV
+    API_CFG -.->|"旁路(1): provider_settings(/test) 直调 providers.registry 测代理"| PROV_ALL
+
+    APP_ACC -.->|"硬编码平台(3): exports/grok_oauth -> chatgpt/grok"| PLAT_AI
+    APP_TASK -.->|"硬编码平台(1): tasks.py -> chatgpt.cpa_upload"| PLAT_AI
+    APP_ACC -.->|"应用->运行时(2): account_checks/grok_oauth"| SVC_TASK
+    APP_TASK -.->|"应用->运行时(1): task_commands.wake_up"| SVC_TASK
+    APP_PLAT -.->|"应用->运行时(1): actions -> task_runtime"| SVC_TASK
+    SVC_TASK -.->|"双向环(1): task_runtime 回调 application.tasks"| APP_TASK
+
+    INFRA_TASK -.->|"反向依赖(1): 仓储导入 application.tasks"| APP_TASK
+
+    CORE_DB -.->|"反向依赖(1): db.py -> ProviderDefinitionsRepo"| INFRA_CFG
+    CORE_REG -.->|"反向依赖(5): base_platform/helpers -> provider repos"| INFRA_CFG
+    CORE_DRV -.->|"反向依赖(12): captcha/mailbox/vision/proxy -> repos"| INFRA_CFG
+    CORE_DRV -.->|"基类依赖实现(5): base_captcha/vision -> providers.*"| PROV_ALL
+    CORE_REG -.->|"核心直启服务(1): base_platform -> solver_manager"| SVC_SOLVER
+    CORE_BG -.->|"核心硬编码平台(1): lifecycle -> chatgpt.token_refresh"| PLAT_AI
+
+    PLAT_WEB -.->|"插件越层(1): tavily -> ProviderDefinitionsRepo"| INFRA_CFG
+    PLAT_WEB -.->|"插件直启服务(1): tavily -> solver_manager"| SVC_SOLVER
+
+    %% =========================================================================
+    %% 样式定义
+    %% =========================================================================
+    classDef client fill:#eef6ff,stroke:#2563eb,stroke-width:1.5px,color:#1e3a8a
+    classDef root fill:#f3e8ff,stroke:#7c3aed,stroke-width:1.5px,color:#4c1d95
+    classDef apiClean fill:#ecfdf5,stroke:#059669,stroke-width:1.5px,color:#064e3b
+    classDef appClean fill:#f0fdf4,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+    classDef domain fill:#fefce8,stroke:#ca8a04,stroke-width:2px,color:#713f12
+    classDef infra fill:#ecfeff,stroke:#0891b2,stroke-width:1.5px,color:#164e63
+    classDef coreKeep fill:#fff7ed,stroke:#ea580c,stroke-width:1.8px,color:#7c2d12
+    classDef problem fill:#fef2f2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
+    classDef plugin fill:#f0f9ff,stroke:#0284c7,stroke-width:1.5px,color:#0c4a6e
+    classDef service fill:#f5f3ff,stroke:#6366f1,stroke-width:1.5px,color:#312e81
+
+    class FRONTEND client
+    class MAIN root
+    class API_ACC,API_TASK apiClean
+    class APP_ACC,APP_PLAT,APP_CFG appClean
+    class DOM_ACC,DOM_TASK domain
+    class INFRA_ACC,INFRA_CFG,INFRA_RT infra
+    class CORE_DB,CORE_REG,CORE_DRV,CORE_DISC,CORE_BG coreKeep
+    class ELECTRON,API_CFG,API_OPS,APP_TASK,INFRA_TASK problem
+    class PLAT_AI,PLAT_IDE,PLAT_WEB,PROV_ALL plugin
+    class SVC_TASK,SVC_SOLVER service
+
+    linkStyle default stroke:#64748b,stroke-width:1.3px
+    linkStyle 54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75 stroke:#dc2626,stroke-width:2px,color:#b91c1c

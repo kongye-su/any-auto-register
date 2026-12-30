@@ -1,0 +1,15 @@
+schema: spec-driven
+created: "2026-12-30"
+skip_specs: true
+goal: "基于 CodeGraph 分层依赖分析重构仓库分层架构：先移除 Electron 桌面外壳仅保留 React 网页前端，再消除跨层旁路与反向依赖并收敛 core 内核与任务编排边界"
+affected_areas:
+  - electron
+  - frontend
+  - api
+  - application
+  - domain
+  - infrastructure
+  - core
+  - platforms
+  - providers
+  - services

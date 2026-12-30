@@ -8,7 +8,7 @@ import pytest
 import requests
 
 from api.provider_settings import get_instant_mail_domains
-from core.base_mailbox import InstantMailMailbox
+from providers.mailbox.instant_mail import InstantMailMailbox
 from providers.registry import get_provider_class, load_all
 
 

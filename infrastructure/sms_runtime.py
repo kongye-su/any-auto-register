@@ -1,6 +1,6 @@
-from core.base_sms import HeroSmsProvider
 from infrastructure.provider_factory import create_sms_driver
 from infrastructure.provider_settings_repository import ProviderSettingsRepository
+from providers.sms.herosms import HeroSmsProvider
 
 
 _SMS_PROVIDER_KEYS = {"herosms": "herosms", "smsbower": "smsbower_api"}

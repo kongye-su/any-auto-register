@@ -5,7 +5,7 @@ import json
 from types import SimpleNamespace
 
 from infrastructure.provider_factory import create_mailbox
-from core.outlook_email_mailbox import OutlookEmailMailbox
+from providers.mailbox.outlook_email import OutlookEmailMailbox
 from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
 
 

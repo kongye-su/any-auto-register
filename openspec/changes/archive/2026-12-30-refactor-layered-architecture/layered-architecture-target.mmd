@@ -1,0 +1,117 @@
+flowchart TB
+    %% 当前分支的 L0–L6 模块分布。箭头表示依赖或运行时调用，红色虚线表示 AST 豁免。
+    subgraph L0["L0 客户端 · frontend/"]
+        FE["React SPA · 账号 / 注册 / 任务 / 设置<br/>生命周期与本地 Solver 开关"]
+    end
+
+    subgraph L1["L1 组合根 · main.py"]
+        MAIN["FastAPI · 18 个路由模块 / AuthMiddleware / SPA 托管<br/>启动: init_db → load_all / load_providers → startup_all → 任务守护 → 生命周期守护<br/>停机: 生命周期守护 → 任务守护 → shutdown_all"]
+    end
+
+    subgraph L2["L2 入站接口与后台守护 · api/ · services/"]
+        direction LR
+        API["api/ · 账号 / 平台 / OAuth / 任务 / 供给 / 运维"]
+        TASK_WORKER["task_runtime.py · 轮询与并发调度"]
+        LIFE_WORKER["lifecycle_worker.py · 定时任务与运行时开关"]
+    end
+
+    subgraph L3["L3 应用用例 · application/"]
+        direction LR
+        ACC["accounts / account_checks / account_imports / account_exports / grok_oauth"]
+        TASK["task_commands.py / tasks_query.py / task_logs.py<br/>tasks.py · TaskExecutionService"]
+        HANDLERS["task_handlers/ · register / account_check / platform_action / oauth"]
+        CFG["config / proxies / provider_definitions / provider_settings / sms"]
+        OPS["platforms / actions / health / system / stats / lifecycle"]
+    end
+
+    subgraph L4["L4 仓储与运行时适配 · infrastructure/"]
+        direction LR
+        ACC_REPO["accounts_repository / account_oauth_repository / stats_repository"]
+        TASK_READ["tasks_read_repository.py · 任务摘要与事件映射"]
+        TASK_REPO["tasks_repository.py · 状态 / 认领 / 中断恢复 / 事件"]
+        CFG_REPO["config_repository / proxies_repository / task_logs_repository<br/>provider_definitions_repository / provider_settings_repository"]
+        PLATFORM_RT["platform_runtime.py · 注册配置与平台实例<br/>on_registered / export_cpa / create_oauth_worker / 生命周期钩子"]
+        FACTORY["provider_factory.py · 合并字段默认值<br/>按 driver_type 构造供给"]
+        RUNTIME["provider_test_runtime / sms_runtime / health_runtime / system_runtime"]
+    end
+
+    subgraph L5["L5 共享契约与工具 · core/"]
+        direction LR
+        SCHEMAS["schemas.py · 账号 / 平台 / 代理 / 任务数据对象"]
+        FRAMEWORK["base_platform / registration / executors<br/>base_mailbox / base_sms / base_captcha / base_vision / proxy_providers<br/>网络、浏览器、代理池与 IDE 切号工具"]
+        DB["db.py · 13 张表 / 初始化<br/>config_store / account_display / platform_accounts"]
+        PLAT_REG["registry.py · 平台注册、发现与查找"]
+    end
+
+    subgraph L6["L6 插件实现 · platforms/ · providers/"]
+        direction LR
+        PLUGINS["platforms/*/plugin.py · 注册、账号状态与平台动作<br/>ChatGPT: CPA 后置 / 导出 / Token 续期<br/>Grok: OAuth Worker / 协议邮箱 / 导出"]
+        PROVIDERS["providers/registry.py · 发现 / 构造 / 启停"]
+        DRIVERS["providers/mailbox/ · Outlook / Generic HTTP / Local MS Pool 等 14 个驱动<br/>providers/sms/ · HeroSMS / SMSBower / SMS-Activate<br/>providers/captcha/ · 本地 Solver / Turnstile / 外部打码<br/>providers/proxy/ · 动态代理 / providers/vision/ · 视觉"]
+    end
+
+    FE -->|"HTTP /api 与静态资源"| MAIN
+    MAIN -->|"挂载"| API
+    MAIN -->|"启停"| TASK_WORKER
+    MAIN -->|"启停"| LIFE_WORKER
+    MAIN -->|"init_db"| DB
+    MAIN -->|"load_all"| PLAT_REG
+    MAIN -->|"load_providers / startup_all / shutdown_all"| PROVIDERS
+
+    API --> ACC
+    API --> TASK
+    API --> CFG
+    API --> OPS
+    API -->|"生命周期状态与开关"| LIFE_WORKER
+    TASK_WORKER -->|"认领、执行与恢复"| TASK
+    LIFE_WORKER -->|"LifecycleService"| OPS
+
+    ACC --> ACC_REPO
+    ACC -->|"CPA 导出、OAuth Worker"| PLATFORM_RT
+    ACC -->|"平台能力"| PLAT_REG
+    TASK -->|"按任务类型分派"| HANDLERS
+    TASK --> TASK_READ
+    TASK --> TASK_REPO
+    TASK --> CFG_REPO
+    HANDLERS --> ACC_REPO
+    HANDLERS --> CFG_REPO
+    HANDLERS -->|"注册、动作与后置钩子"| PLATFORM_RT
+    HANDLERS -->|"邮箱、代理与短信供给"| FACTORY
+    CFG --> CFG_REPO
+    CFG --> FACTORY
+    CFG --> RUNTIME
+    OPS --> ACC_REPO
+    OPS --> CFG_REPO
+    OPS --> RUNTIME
+    OPS -->|"平台动作、有效性、续期与 CPA 同步"| PLATFORM_RT
+
+    TASK_READ -->|"任务与事件查询"| TASK_REPO
+    TASK_READ --> SCHEMAS
+    TASK_REPO --> SCHEMAS
+    TASK_REPO --> DB
+    ACC_REPO --> SCHEMAS
+    ACC_REPO --> DB
+    CFG_REPO --> DB
+    CFG_REPO --> SCHEMAS
+    PLATFORM_RT -->|"向注册配置注入工厂"| FACTORY
+    PLATFORM_RT -->|"构造 RegisterConfig、调用平台契约"| FRAMEWORK
+    PLATFORM_RT -->|"查找已注册平台"| PLAT_REG
+    FACTORY -->|"读取定义与设置"| CFG_REPO
+    FACTORY -->|"create_provider"| PROVIDERS
+    RUNTIME -->|"在线探活与短信驱动构造"| FACTORY
+    RUNTIME -->|"Solver 状态、启停与短信驱动类型"| DRIVERS
+
+    PLUGINS -->|"实现平台契约、使用注入的供给"| FRAMEWORK
+    PLUGINS -->|"@register"| PLAT_REG
+    DRIVERS -->|"实现供给契约"| FRAMEWORK
+    DRIVERS -->|"@register_provider"| PROVIDERS
+    PROVIDERS -->|"动态发现、Solver 预热与回收"| DRIVERS
+
+    %% 以下两条豁免均归 refactor-db-and-platform-registry。
+    DB -.->|"db.py → infrastructure.provider_definitions_repository"| CFG_REPO
+    PLAT_REG -.->|"registry.py → platforms"| PLUGINS
+
+    classDef pending fill:#fef2f2,stroke:#dc2626,color:#7f1d1d
+    class DB,PLAT_REG pending
+    linkStyle default stroke:#64748b,stroke-width:1.3px
+    linkStyle 52,53 stroke:#dc2626,stroke-width:2px,color:#b91c1c

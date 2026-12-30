@@ -1,0 +1,54 @@
+# Tasks
+
+> 说明：本任务基于 `refactor/account-schema` 新 13 表数据库结构（ER 图见 [../refactor-account-schema/er-diagram.mmd](../refactor-account-schema/er-diagram.mmd)）编排；当前基线见 [layered-architecture.mmd](./layered-architecture.mmd)，渐进目标架构见 [layered-architecture-target.mmd](./layered-architecture-target.mmd)。数据库持久化内核外迁与 `core/registry.py` 对齐另由独立任务 [refactor-db-and-platform-registry](../refactor-db-and-platform-registry/tasks.md) 跟踪。
+
+## 1. 移除 Electron 桌面外壳，仅保留 React 网页前端
+
+- [x] 1.1 删除 `electron/` 目录全部文件（`main.js`、`package.json`、`package-lock.json`、`electron-builder.yml`、`build-backend.sh`、`build/`），确认仓库不再包含 Electron 壳代码与打包脚本，验证 `git status` 与目录检查无 `electron/` 残留
+- [x] 1.2 清理 `main.py` 与 `solver_manager.py`（当前位于 `services/solver_manager.py`，阶段 4.5 迁入 `providers/captcha/`）中专为 Electron + PyInstaller 冻结打包保留的静态导入钩子、`sys.frozen` 分支与 `--solver` 启动分支（保留普通 Python / Docker 运行下的 Turnstile Solver 子进程启动和 `/assets` + SPA fallback 静态托管），验证 `pytest tests/test_api_health.py` 及 `uvicorn main:app` 启动与 `/api/health` 响应正常
+- [x] 1.3 核对并清理 `README*.md`、`Dockerfile`、`.dockerignore` 及 `.github/workflows/` 中残留的 Electron 桌面端构建/使用说明（保留 React 网页前端构建与 `UpdateBanner` / `core/desktop_apps.py` 等非 Electron 能力），在 `frontend/` 执行前端构建与单测（`npm run build`、`npm test`），验证纯 React 网页前端可独立构建并由 FastAPI 正常访问
+
+## 2. 落地分层架构守护测试
+
+- [x] 2.1 新增 `tests/test_architecture_layers.py` 分层依赖守护测试（基于 Python AST 校验 `api`/`services`（L2 守护线程）/`application`/`infrastructure`/`core`/`platforms`/`providers` 允许边，并记录当前重构前的历史豁免清单），验证 `pytest tests/test_architecture_layers.py` 与 `codegraph cycles` 通过
+
+## 3. 收敛全部 5 个 API 跨层旁路、归位 HTTP 鉴权并删除冗余 `domain/`
+
+- [x] 3.1 修正 `api/stats.py` 旁路：基于新表结构新增 `infrastructure/stats_repository.py`（封装 `TaskLog`、`ProxyModel`[无 `region`]、`AccountModel`、`AccountStateModel.account_status` 的 SQLModel 聚合查询）与 `application/stats.py`（`StatsService`），改写 `api/stats.py` 全部 5 个接口仅调用 `StatsService`，移除路由层对 `sqlmodel` 与 `core.db` 的直接导入，验证 `pytest tests/test_api_stats.py` 及架构测试对应豁免清零
+- [x] 3.2 修正 `api/lifecycle.py` 旁路（配合阶段 4 拆解 `core/lifecycle.py`）：改写 `api/lifecycle.py` 全部手动触发接口仅调用 `application/lifecycle.py`（`LifecycleService`），状态与开关接口对接同属 L2 的 `services/lifecycle_worker.py` 公开方法，移除对 `core.lifecycle` 及私有属性 `_running` 的直接访问，验证 `pytest tests/test_api_lifecycle.py` 通过
+- [x] 3.3 修正 `api/sms.py` 旁路：新增 `infrastructure/sms_runtime.py`（基于新 `provider_settings(definition_id)` 仓储读取配置并构造 `HeroSmsProvider`/`SmsBowerProvider`）与 `application/sms.py`（`SmsService` 承载 HeroSMS/SMSBower 全部 10 个查询、库存过滤与最优国家选择逻辑），改写 `api/sms.py` 仅做参数校验与 HTTP 状态码映射（`400`/`502`），移除对 `core.base_sms` 与 `infrastructure` 的直接导入，验证 `pytest tests/test_herosms_api.py tests/test_sms_provider.py` 通过
+- [x] 3.4 修正 `api/provider_settings.py` 局部旁路：新增 `infrastructure/provider_test_runtime.py`（统一封装邮箱 `MAILBOX_FACTORY_REGISTRY` 探活与动态代理 `providers.registry.create_provider("proxy", ...)` 探活，调用 `with_field_defaults()` 合并默认字段），在 `application/provider_settings.py` 的 `ProviderSettingsService` 新增 `test_provider` 方法，改写 `POST /api/provider-settings/test` 委托至 `ProviderSettingsService`，一次性移除路由层对 `ProviderDefinitionsRepository`、`MAILBOX_FACTORY_REGISTRY` 与 `providers.registry` 3 处越层导入，验证 `pytest tests/test_provider_settings_startup.py tests/test_provider_field_defaults.py tests/test_proxy_providers.py` 通过
+- [x] 3.5 修正 `api/system.py` 局部旁路：将 `core.version.__version__` 读取、GitHub Release HTTP 请求与 10 分钟线程安全缓存下沉至 `infrastructure/system_runtime.py`，在 `application/system.py` 的 `SystemService` 补充 `get_version` 与语义版本比较逻辑，改写 `GET /api/version` 委托至 `SystemService`，移除路由层对 `core.version`、`requests` 和全局缓存的直接依赖，验证 `pytest tests/test_api_health.py tests/test_architecture_layers.py` 通过且 `api/` 全部 18 个路由零 `core/`、`infrastructure/`、`providers/` 导入
+- [x] 3.6 将 `core/auth.py`（`AuthMiddleware`）移出 `core/` 并入 `api/auth.py`（统一复用 `APP_PASSWORD` 读取逻辑），更新 `main.py` 中间件导入并删除 `core/auth.py`，验证开启与关闭 `APP_PASSWORD` 时的鉴权拦截（401）及 `/api/health`、`/api/auth/*` 白名单放行均正常
+- [x] 3.7 删除冗余顶层 `domain/` 目录（当前 6 个文件：`accounts`/`actions`/`platforms`/`proxies`/`task_logs`/`tasks`）并压扁层级：将 `*Command`/`*Query`/`*Selection` 入参模型并入对应 `application/` 服务模块（`accounts`/`actions`/`proxies`），将跨 `application`/`infrastructure` 共享的轻量数据对象（`AccountRecord`/`AccountStats`/`ProxyRecord`/`ProxyCheckSummary`/`TaskSummary`/`TaskProgress`/`TaskEvent`/`TaskLogRecord`/`PlatformDescriptor`/`PlatformCapabilities`/`PlatformAction`/`ActionParameter`/`ActionExecutionResult`，对齐新 13 表正交字段）合并至零外部依赖单文件 `core/schemas.py`，更新全仓源码与测试导入并删除 `domain/` 目录，验证 `api/` 零 `domain`/`core`/`infrastructure`/`providers` 导入且 `pytest tests/test_account_schema.py tests/test_account_refactor_contract.py tests/test_api_accounts.py tests/test_api_account_checks.py tests/test_api_proxies.py tests/test_grok_oauth_service.py` 通过
+
+## 4. 归位 `services/` 后台守护层、拆解 `scheduler`/`lifecycle`、Solver 归位供给层并解耦任务编排
+
+- [x] 4.1 明确 `services/` 作为 L2 后台守护线程层（不新建 `workers/` 目录）：保留 `services/task_runtime.py` 路径与 `TaskRuntime.wake_up()` 空实现，确认其仅单向调用 `application.tasks`；删除 `application/account_checks.py`、`application/actions.py`、`application/grok_oauth.py`、`application/task_commands.py` 中对 `task_runtime` 的全部 4 处引用与调用，验证 `application <-> task_runtime` 双向耦合清零且 `pytest tests/test_tasks_herosms.py tests/test_grok_registration_followups.py tests/test_api_account_checks.py` 通过
+- [x] 4.2 删除冗余的 `core/scheduler.py` 并移除 `main.py` 中的 `scheduler.start()/stop()`，确认无任何残留引用且 `pytest tests/test_api_health.py tests/test_api_lifecycle.py` 通过
+- [x] 4.3 彻底拆解并删除 `core/lifecycle.py`：将定时循环壳迁入 `services/lifecycle_worker.py`（仅向下调用 `application/lifecycle.py`，暴露公开只读 `get_status()` 与动态启停）；在 `application/lifecycle.py`（`LifecycleService`）统一承接手动 API 与定时守护编排；基于新 6 张账号域表将读写下沉至 `infrastructure/accounts_repository.py`（`flag_expiring_trials` 基于 `AccountSubscriptionModel.expires_at` 改为批量事务提交；有效性检测读写 `AccountStateModel`/`AccountSubscriptionModel`；Token 续期与 CPA 同步读写 `AccountOAuthCredentialModel`/`AccountCredentialModel`/`AccountStateModel`）；将 ChatGPT Token 续期与 `refresh_and_sync_cpa` 下沉回 `platforms/chatgpt/` 并经 `infrastructure/platform_runtime.py` 调用，验证 `core -> platforms.chatgpt` 反向依赖清零且 `pytest tests/test_api_lifecycle.py tests/test_chatgpt_oauth_requirements.py tests/test_validity_recovery.py` 通过
+- [x] 4.4 实现「后台守护线程、定时子任务与本地 Turnstile Solver 开关」全栈配置：在 `configs` 表与 `api/lifecycle.py` / `api/system.py` 新增守护线程总开关、分项任务开关（过期预警、有效性检测、Token 续期、CPA 同步）以及本地 Turnstile Solver 开机自启开关（默认按需懒启动，不再无条件开机下载/拉起 Camoufox）；在 `frontend/` 设置页新增可视化开关面板，验证前后端开关切换后守护线程与本地 Solver 严格按配置启停，且 `frontend/` `npm run build`、`npm test` 与后端单测通过
+- [x] 4.5 将本地 Turnstile Solver 归入 `providers/captcha/` 供给层：把 `services/solver_manager.py` 与 `services/turnstile_solver/` 迁入 `providers/captcha/` 并与 `providers/captcha/local_solver.py` 重复的 `start_solver()` 合并去重（使 `services/` 彻底纯化为仅含 L2 业务守护线程）；在 `BaseCaptcha` 增加 `ensure_ready()` 默认契约由 `LocalSolverCaptcha` 覆写，移除 `core/base_platform.py` 与 `platforms/tavily/plugin.py` 对 `solver_manager` 的越层直启；在 `providers/registry.py` 提供 `startup_all()`（按开关预热）与 `shutdown_all()`（停机回收子进程）供 `main.py` 统一调用，更新 `infrastructure/health_runtime.py` 与 `infrastructure/system_runtime.py` 引用，验证 `pytest tests/test_api_health.py tests/test_architecture_layers.py` 通过
+- [x] 4.6 新增 `infrastructure/tasks_repository.py`，将 `TaskModel`/`TaskEventModel` 读写、状态变更与认领逻辑从 `application/tasks.py` 下沉至基础设施层（兼容同级任务 `refactor-task-tables` 的精简约定，不依赖 `tasks.updated_at` 与 `payload_json.platform`），并改写 `infrastructure/tasks_read_repository.py` 直接读取仓储（映射返回 `core/schemas.py` 的 `TaskSummary`/`TaskEvent`），验证 `infrastructure -> application` 反向依赖清零且 `pytest tests/test_api_account_checks.py tests/test_grok_oauth_api.py tests/test_task_delete.py tests/test_task_events_pagination.py` 通过
+- [x] 4.7 将 `application/tasks.py` 按职责拆分为任务命令、任务执行调度与分类型处理器（`register`、`account_check`、`platform_action`、`oauth`），移除 `application/grok_oauth.py` 与 `application/registration_followups.py` 对 `core.db` (`engine`) 的直连（改走 `AccountsRepository` / `TasksRepository`），验证 `pytest tests/test_account_check_contract.py tests/test_grok_oauth_service.py tests/test_grok_oauth_storage.py` 通过
+
+## 5. 归位供给工厂至 `infrastructure/` 并解除核心层与插件层反向依赖
+
+- [x] 5.1 基于新表 `provider_definitions` + `provider_settings(definition_id PK/FK)` 与 `with_field_defaults()`，新增 `infrastructure/provider_factory.py`，将散落在 `core/base_captcha.py`、`core/base_mailbox.py`、`core/base_vision.py`、`core/proxy_providers.py`、`core/registration/helpers.py` 中的「查库 + 构造供应商」工厂函数（`create_captcha_solver`、`has_captcha_configured`、`create_mailbox`、`create_vision_solver`、`create_proxy_provider`、`build_phone_callbacks` 等）统一迁入 `infrastructure/provider_factory.py`，在 L4 同层读取 `ProviderDefinitionsRepository`/`ProviderSettingsRepository` 并经 `providers/registry.py`（`create_provider`）构造实例，使 `core/base_*.py` 回归纯抽象基类，清零 `core -> infrastructure`（除已单列至 `refactor-db-and-platform-registry` 的 `core/db.py` 外全部 17 处）与 `core -> providers`（全部 5 处）反向依赖，验证 `pytest tests/test_proxy_providers.py tests/test_provider_settings_startup.py tests/test_provider_field_defaults.py tests/test_registration_phone_callbacks.py` 通过
+- [x] 5.2 将注册流程所需的打码/邮箱/接码/视觉供给实例（或 `provider_factory`）由 `application/tasks.py` 与 `infrastructure/platform_runtime.py` 通过 `RegisterConfig` / `RegistrationContext` 传入 `core/base_platform.py` 与注册流水线；移除 `platforms/tavily/plugin.py` 对 `ProviderDefinitionsRepository` 的越层查询（统一改为调用 `captcha_solver.ensure_ready()`），验证 `pytest tests/test_grok_browser_register.py tests/test_github_registration.py tests/test_windsurf_platform.py` 通过
+- [x] 5.3 在平台契约中定义标准扩展钩子（`on_registered()` 后置钩子、平台导出格式钩子与 OAuth Worker 构造桥接），移除 `application/account_exports.py`、`application/grok_oauth.py`、`application/tasks.py` 对 `platforms.chatgpt.cpa_upload` 与 `platforms.grok.protocol_mailbox` 的硬编码直连，验证 `pytest tests/test_chatgpt_oauth_requirements.py tests/test_grok_protocol_oauth.py tests/test_api_accounts.py` 通过
+
+## 6. 收敛 `core/` 内核驱动与启动编排
+
+- [x] 6.1 将 `core/base_mailbox.py`、`core/base_sms.py` 中的具体供应商实现及 `core/outlook_email_mailbox.py`、`core/generic_http_mailbox.py` 归位至 `providers/mailbox/` 与 `providers/sms/`（注：若同级任务 `remove-local-ms-pool` 已先行删除 `core/local_ms_mailbox.py` 则跳过，否则按需同步归位），保持 `core/` 仅含抽象契约、注册框架、`core/schemas.py` 与底层通用工具，验证 `pytest tests/test_outlook_email_mailbox.py tests/test_ddg_email_cfworker.py tests/test_instant_mail_mailbox.py tests/test_sms_provider.py` 通过
+- [x] 6.2 核对 `main.py` 组合根启动/停机顺序（DB 初始化 → 加载平台与供给插件 → 按配置预热本地 Solver 与启停 `services/` 守护线程 → 停机时逆序停止守护线程并调用 `providers.registry.shutdown_all()`），确保 `core/` 不再承担任何后台守护职责，验证 `pytest tests/test_api_health.py tests/test_api_lifecycle.py` 通过
+
+## 7. 全量验证与架构图更新
+
+- [x] 7.1 收紧 `tests/test_architecture_layers.py`（移除本任务范围内所有历史豁免项，仅保留单列任务 `refactor-db-and-platform-registry` 的 `core/db.py -> ProviderDefinitionsRepository` 豁免），执行全量测试（`pytest`）、`codegraph sync`、`codegraph cycles`，确认零循环依赖且全量测试通过
+- [x] 7.2 复核并更新 `layered-architecture-target.mmd` 与实际重构后代码保持一致
+
+## Workflow follow-up
+
+- 完成后使用 `openspec archive refactor-layered-architecture` 归档本次变更。
+- 后续按需推进独立变更 `refactor-db-and-platform-registry`（归位 `core/db.py` 至 `infrastructure/persistence/` 并清零最后 1 项架构测试豁免）。

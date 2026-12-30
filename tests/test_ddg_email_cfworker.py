@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from core.base_mailbox import DDGEmailMailbox, MailboxAccount
+from core.base_mailbox import MailboxAccount
+from providers.mailbox.ddg_email import DDGEmailMailbox
 from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
 
 
@@ -58,7 +59,7 @@ def test_ddg_email_cfworker_mode_delegates_to_configured_mailbox(monkeypatch):
             self.wait_for_code_calls.append((account, keyword, timeout, before_ids, code_pattern))
             return "123456"
 
-    monkeypatch.setattr("core.base_mailbox.CFWorkerMailbox", FakeCFWorkerMailbox)
+    monkeypatch.setattr("providers.mailbox.ddg_email.CFWorkerMailbox", FakeCFWorkerMailbox)
 
     mailbox = DDGEmailMailbox(
         bearer="ddg-token",

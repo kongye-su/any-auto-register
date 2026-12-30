@@ -1,17 +1,15 @@
 """SMS provider unit tests."""
 from __future__ import annotations
 
+from threading import Lock
+
 import pytest
-from core.base_sms import (
-    HeroSmsProvider,
-    SmsActivation,
-    SmsActivateProvider,
-    PhoneCallbackController,
-    SMS_ACTIVATE_SERVICES,
-    SMS_ACTIVATE_COUNTRIES,
-)
-import core.base_sms as sms_module
+
+from core.base_sms import PhoneCallbackController, SmsActivation
 from infrastructure.provider_factory import create_sms_driver
+from providers.sms import herosms as sms_module
+from providers.sms.herosms import HeroSmsProvider
+from providers.sms.sms_activate import SMS_ACTIVATE_COUNTRIES, SMS_ACTIVATE_SERVICES, SmsActivateProvider
 
 
 class TestSmsActivateServiceMapping:
@@ -73,7 +71,7 @@ class TestPhoneCallbackController:
         events = []
         logs = []
 
-        class FakeProvider:
+        class FakeProvider(SmsActivateProvider):
             def get_number(self, *, service: str, country: str = ""):
                 events.append(("get_number", service, country))
                 return SmsActivation(activation_id="act_1", phone_number="+15551234567")
@@ -92,11 +90,10 @@ class TestPhoneCallbackController:
 
         def create_provider():
             events.append(("create_provider",))
-            return FakeProvider()
+            return FakeProvider("fixture-api-key")
 
         callback = PhoneCallbackController(
             "sms_activate_api",
-            {"sms_activate_api_key": "test"},
             provider_factory=create_provider,
             service="chatgpt",
             country="us",
@@ -116,7 +113,7 @@ class TestPhoneCallbackController:
         events = []
         logs = []
 
-        class FakeProvider:
+        class FakeProvider(SmsActivateProvider):
             def get_number(self, *, service: str, country: str = ""):
                 events.append(("get_number", service, country))
                 return SmsActivation(activation_id="act_2", phone_number="+15557654321")
@@ -135,8 +132,7 @@ class TestPhoneCallbackController:
 
         callback = PhoneCallbackController(
             "sms_activate_api",
-            {"sms_activate_api_key": "test"},
-            provider_factory=lambda: FakeProvider(),
+            provider_factory=lambda: FakeProvider("fixture-api-key"),
             service="chatgpt",
             log_fn=logs.append,
         )
@@ -152,7 +148,7 @@ class TestPhoneCallbackController:
     def test_deferred_success_provider_reports_on_cleanup_for_legacy_callers(self):
         events = []
 
-        class FakeProvider:
+        class FakeProvider(SmsActivateProvider):
             auto_report_success_on_code = False
 
             def get_number(self, *, service: str, country: str = ""):
@@ -173,8 +169,7 @@ class TestPhoneCallbackController:
 
         callback = PhoneCallbackController(
             "herosms_api",
-            {"herosms_api_key": "test"},
-            provider_factory=lambda: FakeProvider(),
+            provider_factory=lambda: FakeProvider("fixture-api-key"),
             service="cursor",
         )
 
@@ -187,7 +182,7 @@ class TestPhoneCallbackController:
     def test_first_number_fetch_failure_does_not_poison_future_retries(self):
         events = []
 
-        class FakeProvider:
+        class FakeProvider(SmsActivateProvider):
             def __init__(self):
                 self.calls = 0
 
@@ -213,7 +208,6 @@ class TestPhoneCallbackController:
         provider = FakeProvider()
         callback = PhoneCallbackController(
             "sms_activate_api",
-            {"sms_activate_api_key": "test"},
             provider_factory=lambda: provider,
             service="chatgpt",
             country="th",
@@ -227,28 +221,31 @@ class TestPhoneCallbackController:
         callback.cleanup()
         assert ("report_success", "act_retry") in events
 
-    def test_herosms_number_fetch_failure_releases_verify_lock(self):
-        class FakeProvider:
+    def test_herosms_number_fetch_failure_releases_verify_lock(self, monkeypatch):
+        lock = Lock()
+        monkeypatch.setattr(sms_module, "_HERO_SMS_VERIFY_LOCK", lock)
+
+        class FakeProvider(HeroSmsProvider):
             def get_number(self, *, service: str, country: str = ""):
+                assert lock.locked()
                 raise RuntimeError("temporary failure")
 
         callback = PhoneCallbackController(
             "herosms_api",
-            {"herosms_api_key": "test"},
-            provider_factory=lambda: FakeProvider(),
+            provider_factory=lambda: FakeProvider("fixture-api-key"),
             service="chatgpt",
         )
 
         with pytest.raises(RuntimeError, match="temporary failure"):
             callback()
 
-        assert callback._verify_lock_acquired is False
+        assert not lock.locked()
         callback.cleanup()
 
     def test_mark_send_succeeded_delegates_to_provider(self):
         events = []
 
-        class FakeProvider:
+        class FakeProvider(SmsActivateProvider):
             def get_number(self, *, service: str, country: str = ""):
                 return SmsActivation(activation_id="act_sent", phone_number="+15551234567")
 
@@ -261,8 +258,7 @@ class TestPhoneCallbackController:
 
         callback = PhoneCallbackController(
             "herosms_api",
-            {"herosms_api_key": "test"},
-            provider_factory=lambda: FakeProvider(),
+            provider_factory=lambda: FakeProvider("fixture-api-key"),
             service="chatgpt",
         )
 
@@ -270,6 +266,37 @@ class TestPhoneCallbackController:
         callback.mark_send_succeeded()
         callback.cleanup()
         assert ("mark_send_succeeded", "act_sent") in events
+
+
+@pytest.mark.parametrize("driver", ["herosms", "smsbower"])
+def test_auto_country_rental_retries_default_country(driver, monkeypatch):
+    provider = create_sms_driver(f"{driver}_api", {
+        f"{driver}_auto_country": "true",
+        f"{driver}_auto_country_min_stock": "25",
+        f"{driver}_auto_country_max_price": "0.5",
+        "sms_country": "187",
+    })
+    attempts = []
+
+    def choose_country(*, service, min_stock, max_price):
+        assert (service, min_stock, max_price) == ("dr", 25, 0.5)
+        return "52"
+
+    def rent(*, service, country):
+        attempts.append(country)
+        if country == "52":
+            raise RuntimeError("out of stock")
+        return SmsActivation(activation_id="fixture", phone_number="+15551234567")
+
+    monkeypatch.setattr(provider, "get_best_country", choose_country)
+    monkeypatch.setattr(provider, "get_number", rent)
+    monkeypatch.setattr(provider, "cancel", lambda _: True)
+    callback = PhoneCallbackController(f"{driver}_api", provider_factory=lambda: provider, service="dr")
+    try:
+        assert callback() == "+15551234567"
+        assert attempts == ["52", "187"]
+    finally:
+        callback.cleanup()
 
 
 class TestSmsActivateProviderCountryResolution:
@@ -310,7 +337,7 @@ class TestHeroSmsProvider:
             calls.append(params)
             return FakeResp()
 
-        monkeypatch.setattr("core.base_sms.requests.get", fake_get)
+        monkeypatch.setattr("providers.sms.herosms.requests.get", fake_get)
         provider = HeroSmsProvider("hero123")
         activation = provider.get_number(service="chatgpt", country="187")
 
@@ -339,7 +366,7 @@ class TestHeroSmsProvider:
                 return FakeResp("BAD")
             return FakeResp("ACCESS_NUMBER:act_2:15557654321")
 
-        monkeypatch.setattr("core.base_sms.requests.get", fake_get)
+        monkeypatch.setattr("providers.sms.herosms.requests.get", fake_get)
         provider = HeroSmsProvider("hero123")
         activation = provider.get_number(service="chatgpt", country="187")
 

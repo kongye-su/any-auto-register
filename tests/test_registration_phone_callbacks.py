@@ -3,11 +3,12 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from core.base_platform import RegisterConfig
-from core.base_sms import HeroSmsProvider, SmsActivation
+from core.base_sms import SmsActivation
 from core.registration import BrowserRegistrationAdapter, BrowserRegistrationFlow, RegistrationContext, RegistrationResult
 from infrastructure.platform_runtime import PlatformRuntime
 from infrastructure.provider_definitions_repository import ProviderDefinitionsRepository
 from infrastructure.provider_settings_repository import ProviderSettingsRepository
+from providers.sms.herosms import HeroSmsProvider
 
 
 def test_browser_flow_wires_phone_callback_and_runs_cleanup():

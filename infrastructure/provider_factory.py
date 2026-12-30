@@ -198,7 +198,7 @@ def build_phone_callbacks(ctx: RegistrationContext):
     ).strip() or ctx.platform_name
     ctx.log(f"[SMS] phone_callback 已就绪: provider={definition.provider_key} service={service} country={country or 'default'}")
     controller = PhoneCallbackController(
-        driver, config, service=service, country=country, log_fn=ctx.log,
+        driver, service=service, country=country, log_fn=ctx.log,
         provider_factory=lambda: create_configured_provider(definition, config),
     )
     return controller, controller.cleanup

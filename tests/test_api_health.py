@@ -1,6 +1,37 @@
 """Health / readiness endpoint tests."""
 from __future__ import annotations
 
+import pytest
+from fastapi.testclient import TestClient
+
+
+@pytest.mark.parametrize("fail_start", [False, True])
+def test_lifespan_startup_and_shutdown_order(monkeypatch, fail_start):
+    import main
+
+    calls = []
+    for name in ("init_db", "load_all", "load_providers", "startup_all", "shutdown_all"):
+        monkeypatch.setattr(main, name, lambda name=name: calls.append(name))
+    monkeypatch.setattr(main.task_runtime, "start", lambda: calls.append("task_runtime.start"))
+    monkeypatch.setattr(main.task_runtime, "stop", lambda: calls.append("task_runtime.stop"))
+    monkeypatch.setattr(main.lifecycle_worker, "stop", lambda: calls.append("lifecycle_worker.stop"))
+
+    def start_lifecycle():
+        calls.append("lifecycle_worker.start")
+        if fail_start:
+            raise RuntimeError("lifecycle startup failed")
+
+    monkeypatch.setattr(main.lifecycle_worker, "start", start_lifecycle)
+    startup = ["init_db", "load_all", "load_providers", "startup_all", "task_runtime.start", "lifecycle_worker.start"]
+    shutdown = ["lifecycle_worker.stop", "task_runtime.stop", "shutdown_all"]
+    if fail_start:
+        with pytest.raises(RuntimeError, match="lifecycle startup failed"), TestClient(main.app):
+            pytest.fail("lifespan yielded after a worker failed to start")
+    else:
+        with TestClient(main.app):
+            assert calls == startup
+    assert calls == startup + shutdown
+
 
 def test_health(client):
     resp = client.get("/api/health")

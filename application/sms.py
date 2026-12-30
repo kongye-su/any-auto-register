@@ -1,4 +1,3 @@
-from core.base_sms import HERO_SMS_DEFAULT_COUNTRY, HERO_SMS_DEFAULT_SERVICE, HeroSmsProvider
 from infrastructure.sms_runtime import create_provider
 
 
@@ -6,7 +5,7 @@ class MissingSmsApiKey(ValueError):
     pass
 
 
-def _require_api_key(name: str, **payload) -> HeroSmsProvider:
+def _require_api_key(name: str, **payload):
     provider = create_provider(name, **payload)
     if not provider.api_key:
         label = {"herosms": "HeroSMS", "smsbower": "SMSBower"}[name]
@@ -33,19 +32,19 @@ class SmsService:
     def prices(self, name: str, *, service: str, country: str, **payload) -> dict:
         provider = _require_api_key(name, service=service, country=country, **payload)
         return {"prices": provider.get_prices(
-            service=service or provider.default_service or HERO_SMS_DEFAULT_SERVICE,
-            country=country or provider.default_country or HERO_SMS_DEFAULT_COUNTRY,
+            service=service or provider.default_service,
+            country=country or provider.default_country,
         )}
 
     def top_countries(self, *, service: str, top_n: int, **payload) -> dict:
         provider = _require_api_key("herosms", service=service, **payload)
-        service = service or provider.default_service or HERO_SMS_DEFAULT_SERVICE
+        service = service or provider.default_service
         rows = [row for row in provider.get_top_countries(service=service) if (row.get("count") or 0) > 0]
         return {"countries": rows[:top_n] if top_n > 0 else rows, "service": service}
 
     def best_country(self, *, service: str, min_stock: int, max_price: float, **payload) -> dict:
         provider = _require_api_key("herosms", service=service, **payload)
-        service = service or provider.default_service or HERO_SMS_DEFAULT_SERVICE
+        service = service or provider.default_service
         best = provider.get_best_country(service=service, min_stock=min_stock, max_price=max_price)
         detail = None
         if best:
