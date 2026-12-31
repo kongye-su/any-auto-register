@@ -46,6 +46,7 @@ from api.provider_v1 import (
     is_v1_path,
     router as provider_v1_router,
 )
+from api.provider_workbench import router as provider_workbench_router
 from api.proxies import router as proxies_router
 from api.sms import router as sms_router
 from api.stats import router as stats_router
@@ -128,6 +129,7 @@ app.include_router(task_commands_router, prefix="/api")
 app.include_router(task_logs_router, prefix="/api")
 app.include_router(system_router, prefix="/api")
 app.include_router(provider_v1_router, prefix="/v1")
+app.include_router(provider_workbench_router, prefix="/api")
 
 
 _static_dir = os.path.join(os.path.dirname(__file__), "static")

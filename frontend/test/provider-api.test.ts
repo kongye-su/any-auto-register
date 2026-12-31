@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  KEY_SCOPES, buildKeyPayload, buildQuery, keyStatus, logQueries, logsPath, pageBounds,
-  parseIpWhitelist, providerError, toggleScope, workbenchPath, type KeyForm,
+  KEY_SCOPES, buildKeyPayload, buildQuery, buildWorkbenchPayload, keyStatus, logQueries, logsPath, pageBounds,
+  parseIpWhitelist, parseWorkbenchExtra, providerError, toggleScope, workbenchDomain, workbenchPath, type KeyForm,
 } from '../src/lib/provider-api.ts'
 
 const form: KeyForm = {
@@ -95,4 +95,97 @@ test('API failures expose plain text, FastAPI details and validation messages', 
   assert.equal(providerError(new Error('{"detail":"invalid CIDR"}')), 'invalid CIDR')
   assert.equal(providerError(new Error('{"detail":[{"msg":"first"},{"msg":"second"}]}')), 'first、second')
   assert.equal(providerError(new Error('{"message":"failed"}')), 'failed')
+})
+
+function inputs(values: Record<string, string>) {
+  const data = new FormData()
+  for (const [name, value] of Object.entries(values)) data.set(name, value)
+  return data
+}
+
+test('workbench opens the domain of a linked session and defaults to mailbox', () => {
+  assert.equal(workbenchDomain(' sms_a+b/c '), 'sms')
+  for (const id of ['mbx_123', 'unknown', '', null]) assert.equal(workbenchDomain(id), 'mailbox')
+})
+
+test('allocation and rental omit blank options and rental requires a service', () => {
+  assert.deepEqual(buildWorkbenchPayload('mailbox/allocate', inputs({ provider_key: ' ' })), {})
+  assert.deepEqual(buildWorkbenchPayload('mailbox/allocate', inputs({ provider_key: ' mail ' })), { provider_key: 'mail' })
+  assert.throws(() => buildWorkbenchPayload('sms/rent', inputs({ service: ' ' })), /服务标识/)
+  assert.deepEqual(buildWorkbenchPayload('sms/rent', inputs({ service: ' app ', country: ' ' })), { service: 'app' })
+  assert.deepEqual(buildWorkbenchPayload('sms/rent', inputs({ service: ' app ', country: ' gb ', provider_key: ' text ' })),
+    { service: 'app', country: 'gb', provider_key: 'text' })
+})
+
+test('mailbox waits distinguish session, saved resource and direct targets', () => {
+  const options = { timeout: '60', keyword: ' confirm ', code_pattern: ' [0-9]+ ', ignore_existing: 'on' }
+  assert.deepEqual(buildWorkbenchPayload('mailbox/wait-code', inputs({ ...options, session_id: ' mbx_a ' })), {
+    session_id: 'mbx_a', timeout: 60, keyword: 'confirm', code_pattern: '[0-9]+', ignore_existing: true,
+  })
+  assert.deepEqual(buildWorkbenchPayload('mailbox/wait-link', inputs({ ...options, account_resource_id: '42' })), {
+    account_resource_id: 42, timeout: 60, keyword: 'confirm', ignore_existing: true,
+  })
+  const direct = { provider_key: 'mail', email: 'a@example.org', external_id: 'ref' }
+  assert.deepEqual(buildWorkbenchPayload('mailbox/wait-code', inputs({ ...direct, extra: '{"meta":[1]}', timeout: '120' })), {
+    ...direct, extra: { meta: [1] }, timeout: 120, ignore_existing: false,
+  })
+  for (const name of ['email', 'external_id'] as const) {
+    const target = { provider_key: 'mail', [name]: direct[name] }
+    assert.deepEqual(buildWorkbenchPayload('mailbox/wait-link', inputs({ ...target, timeout: '1', extra: ' ', keyword: '' })),
+      { ...target, timeout: 1, ignore_existing: false })
+  }
+})
+
+test('mailbox rejects missing, ambiguous and incomplete targets', () => {
+  const session = { session_id: 'mbx_a' }
+  const account = { account_resource_id: '1' }
+  const direct = { provider_key: 'mail', external_id: 'x' }
+  for (const target of [{}, { ...session, ...account }, { ...session, ...direct }, { ...account, ...direct }]) {
+    assert.throws(() => buildWorkbenchPayload('mailbox/wait-code', inputs({ ...target, timeout: '60' })), /目标/)
+  }
+  for (const id of ['', '0', '-1', '1.5', 'x', '9007199254740992']) {
+    assert.throws(() => buildWorkbenchPayload('mailbox/wait-link', inputs({ account_resource_id: id })), /账号邮箱资源/)
+  }
+  assert.throws(() => buildWorkbenchPayload('mailbox/wait-code', inputs({ session_id: ' ' })), /会话/)
+  assert.throws(() => buildWorkbenchPayload('mailbox/wait-code', inputs({ email: 'a@example.org' })), /服务商/)
+  assert.throws(() => buildWorkbenchPayload('mailbox/wait-link', inputs({ provider_key: 'p', email: ' ' })), /邮箱或外部 ID/)
+})
+
+test('extra accepts only blank text or a JSON object', () => {
+  assert.equal(parseWorkbenchExtra('  '), undefined)
+  assert.deepEqual(parseWorkbenchExtra(' {} '), {})
+  assert.throws(() => parseWorkbenchExtra('{'), /语法/)
+  for (const extra of ['[]', 'null', 'true', '0', '"text"']) {
+    assert.throws(() => buildWorkbenchPayload('mailbox/wait-link', inputs({ provider_key: 'mail', external_id: 'x', extra })), /对象/)
+  }
+})
+
+test('SMS waits use one target and terminal actions ignore timeout and mailbox options', () => {
+  const session = { session_id: 'sms_1' }
+  const direct = { provider_key: 'sms', external_id: '000123' }
+  for (const target of [session, direct]) {
+    assert.deepEqual(buildWorkbenchPayload('sms/wait-code', inputs({ ...target, timeout: '120', keyword: 'ignored' })),
+      { ...target, timeout: 120 })
+    for (const action of ['sms/complete', 'sms/cancel'] as const) {
+      assert.deepEqual(buildWorkbenchPayload(action, inputs({ ...target, timeout: '0' })), target)
+    }
+  }
+  const invalid: Record<string, string>[] = [{}, { ...session, ...direct }, { account_resource_id: '9' }]
+  for (const target of invalid) {
+    assert.throws(() => buildWorkbenchPayload('sms/complete', inputs(target)), /目标/)
+  }
+  assert.throws(() => buildWorkbenchPayload('sms/cancel', inputs({ provider_key: 'sms', external_id: ' ' })), /外部 ID/)
+  assert.throws(() => buildWorkbenchPayload('sms/wait-code', inputs({ external_id: 'x' })), /服务商/)
+})
+
+test('all waits accept only integer seconds from 1 through 180', () => {
+  for (const action of ['mailbox/wait-code', 'mailbox/wait-link', 'sms/wait-code'] as const) {
+    for (const timeout of ['', '0', '-1', '1.5', '181', 'Infinity', 'abc']) {
+      assert.throws(() => buildWorkbenchPayload(action, inputs({ session_id: 'id', timeout })), /1–180/)
+    }
+    for (const timeout of ['1', '180']) {
+      const result = buildWorkbenchPayload(action, inputs({ session_id: 'id', timeout }))
+      assert.ok('timeout' in result && result.timeout === Number(timeout))
+    }
+  }
 })
