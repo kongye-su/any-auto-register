@@ -5,7 +5,7 @@ from typing import Any, Callable, Optional, Protocol
 import random
 import string
 
-from core.registration import (
+from platforms.registration import (
     BrowserRegistrationFlow,
     ProtocolMailboxFlow,
     ProtocolOAuthFlow,
@@ -343,7 +343,7 @@ class BasePlatform(ABC):
     @classmethod
     def get_capability_actions(cls) -> list:
         """Map declared capabilities to action definitions with per-platform overrides."""
-        from core.capability_registry import CapabilityRegistry
+        from platforms.capability_registry import CapabilityRegistry
 
         overrides = getattr(cls, "capability_overrides", {}) or {}
         actions = []

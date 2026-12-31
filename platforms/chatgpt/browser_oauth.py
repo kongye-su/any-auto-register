@@ -3,7 +3,7 @@ import time
 
 from curl_cffi import requests as curl_requests
 
-from core.oauth_browser import (
+from platforms.oauth_browser import (
     OAuthBrowser,
     browser_login_method_text,
     finalize_oauth_email,

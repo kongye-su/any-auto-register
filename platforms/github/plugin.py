@@ -5,7 +5,7 @@ import json
 import secrets
 import string
 
-from core.registration import BrowserRegistrationAdapter, OtpSpec, RegistrationResult
+from platforms.registration import BrowserRegistrationAdapter, OtpSpec, RegistrationResult
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from platforms.github.account_status import GithubAccountStatusClient, extract_session_cookie

@@ -13,7 +13,7 @@ ORG_ONLY_SIGNUP_MARKERS = (
     "email/password signup is only available for specific organizations",
     "please use google, github, linkedin, or microsoft to sign up",
 )
-from core.oauth_browser import (
+from platforms.oauth_browser import (
     try_click_provider_on_page,
 )
 

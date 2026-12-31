@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any, Protocol
 
 from providers import create_provider
 from providers.captcha import solver_manager
@@ -13,7 +14,6 @@ from db.config_store import config_store
 from db.database import ProviderDefinitionModel
 from app.providers.proxy_pool import ProxyPool
 from providers.proxy.base import BaseProxyProvider
-from core.registration.models import RegistrationContext
 from db.provider_definitions_repository import ProviderDefinitionsRepository
 from db.provider_settings_repository import ProviderSettingsRepository
 
@@ -264,7 +264,19 @@ def create_sms_driver(driver_type: str, config: dict) -> BaseSmsProvider:
     return create_provider("sms", driver_type, config)
 
 
-def build_phone_callbacks(ctx: RegistrationContext):
+class PhoneCallbackContext(Protocol):
+    platform_name: str
+
+    @property
+    def proxy(self) -> str | None: ...
+
+    @property
+    def extra(self) -> dict[str, Any]: ...
+
+    def log(self, message: str) -> None: ...
+
+
+def build_phone_callbacks(ctx: PhoneCallbackContext):
     definition, config = resolve_sms_provider(ctx.extra)
     if definition is None:
         ctx.log("[SMS] 未配置 SMS provider，phone_callback=None")

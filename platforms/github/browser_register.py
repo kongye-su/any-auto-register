@@ -10,7 +10,7 @@ from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
-from core.chromium import Chromium
+from platforms.chromium import Chromium
 
 from platforms.github.account_status import KEY_COOKIE_NAMES, extract_session_cookie, has_key_session_cookie
 from platforms.github.errors import (

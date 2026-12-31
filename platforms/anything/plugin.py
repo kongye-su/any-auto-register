@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
-from core.registration import LinkSpec, ProtocolMailboxAdapter, RegistrationResult
+from platforms.registration import LinkSpec, ProtocolMailboxAdapter, RegistrationResult
 from platforms import register
 from platforms.anything.core import (
     ANYTHING_BASE,

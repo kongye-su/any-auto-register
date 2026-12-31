@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import random
 
-from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, RegistrationResult
-from core.registration.helpers import resolve_timeout
+from platforms.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, RegistrationResult
+from platforms.registration.helpers import resolve_timeout
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from platforms import register

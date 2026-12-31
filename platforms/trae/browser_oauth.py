@@ -2,7 +2,7 @@
 import time
 
 from platforms.executors.protocol import ProtocolExecutor
-from core.oauth_browser import (
+from platforms.oauth_browser import (
     OAuthBrowser,
     browser_login_method_text,
     finalize_oauth_email,

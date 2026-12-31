@@ -1,8 +1,8 @@
 """ChatGPT / Codex CLI 平台插件"""
 import secrets
 from types import SimpleNamespace
-from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
-from core.registration.helpers import resolve_timeout
+from platforms.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
+from platforms.registration.helpers import resolve_timeout
 from core.schemas import Account, AccountStatus, RefreshedTokens
 from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from platforms import register

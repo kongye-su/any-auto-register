@@ -1,7 +1,7 @@
 """OpenBlockLabs OAuth 浏览器流程。"""
 import time
 
-from core.oauth_browser import (
+from platforms.oauth_browser import (
     OAuthBrowser,
     browser_login_method_text,
     finalize_oauth_email,

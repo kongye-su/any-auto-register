@@ -1,7 +1,7 @@
 """OpenAI 专用 HTTP 客户端"""
 from typing import Any, Dict, Optional, Tuple
 
-from core.http_client import HTTPClient, HTTPClientError, RequestConfig
+from platforms.http_client import HTTPClient, HTTPClientError, RequestConfig
 from .constants import ERROR_MESSAGES
 import logging
 logger = logging.getLogger(__name__)

@@ -3,7 +3,7 @@ from urllib.parse import parse_qs, urlparse
 
 import cbor2
 
-from core.oauth_browser import (
+from platforms.oauth_browser import (
     OAuthBrowser,
     browser_login_method_text,
     finalize_oauth_email,

@@ -48,7 +48,7 @@ def list_platforms() -> list[dict]:
 
 def _load_all() -> None:
     for _finder, name, ispkg in pkgutil.iter_modules(__path__, __name__ + "."):
-        if not ispkg or name.endswith(".executors"):
+        if not ispkg or name.endswith((".executors", ".registration")):
             continue
         try:
             importlib.import_module(f"{name}.plugin")

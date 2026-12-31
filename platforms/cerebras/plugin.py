@@ -1,7 +1,7 @@
 """Cerebras Cloud 平台插件"""
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
-from core.registration import OtpSpec, ProtocolMailboxAdapter, RegistrationResult
+from platforms.registration import OtpSpec, ProtocolMailboxAdapter, RegistrationResult
 from platforms import register
 
 
