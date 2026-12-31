@@ -4,7 +4,7 @@ import re
 
 from providers.mailbox.base import BaseMailbox, MailboxAccount
 from providers.mailbox._utils import extract_verification_link
-from providers.registry import register_provider
+from providers import register_provider
 
 logger = logging.getLogger(__name__)
 DEFAULT_INSTANT_MAIL_API_URL = "https://api.internal.temp-mail.io/api"

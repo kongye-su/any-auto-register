@@ -6,7 +6,7 @@ from contextlib import nullcontext
 import requests
 
 from providers.sms.herosms import HeroSmsProvider
-from providers.registry import register_provider
+from providers import register_provider
 
 
 @register_provider("sms", "smsbower_api")

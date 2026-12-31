@@ -1,6 +1,6 @@
 """Manual captcha solver — blocks waiting for human input."""
 from providers.captcha.base import BaseCaptcha
-from providers.registry import register_provider
+from providers import register_provider
 
 
 @register_provider("captcha", "manual")

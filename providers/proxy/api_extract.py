@@ -8,7 +8,7 @@ from typing import Optional
 
 import requests
 from providers.proxy.base import BaseProxyProvider
-from providers.registry import register_provider
+from providers import register_provider
 
 logger = logging.getLogger(__name__)
 

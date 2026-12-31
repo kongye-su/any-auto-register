@@ -126,6 +126,6 @@ def test_import_targets_resolve_nested_and_relative_imports():
 def test_platform_provider_contract_check():
     assert _is_allowed_platform_provider_import("providers.mailbox.base")
     assert _is_allowed_platform_provider_import("providers.captcha.base")
-    assert not _is_allowed_platform_provider_import("providers.registry")
+    assert not _is_allowed_platform_provider_import("providers")
     assert not _is_allowed_platform_provider_import("providers.mailbox.duckmail")
     assert not _is_allowed_platform_provider_import("providers.captcha.solver_manager")

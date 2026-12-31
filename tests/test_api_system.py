@@ -4,7 +4,7 @@ import pytest
 
 from app.system import system as system_module
 from app.system.system import SystemService
-from providers import registry
+from app.providers import provider_factory
 from providers.captcha import solver_manager
 from providers.captcha.local_solver import LocalSolverCaptcha
 
@@ -58,13 +58,13 @@ def test_solver_autostart_is_opt_in_and_applies_on_next_startup(client, monkeypa
     monkeypatch.setattr(solver_manager, "startup", starts.append)
     monkeypatch.setattr(solver_manager, "is_running", lambda: False)
 
-    registry.startup_all(autostart_solver=config_store.get(solver_manager.AUTOSTART_KEY) == "true")
+    provider_factory.startup_all(autostart_solver=config_store.get(solver_manager.AUTOSTART_KEY) == "true")
     assert starts == [False]
     assert client.get("/api/solver/status").json() == {"running": False, "autostart": False}
     assert client.patch("/api/solver/settings", json={"autostart": True}).json() == {"autostart": True}
     assert starts == [False]
     assert client.get("/api/solver/status").json() == {"running": False, "autostart": True}
-    registry.startup_all(autostart_solver=config_store.get(solver_manager.AUTOSTART_KEY) == "true")
+    provider_factory.startup_all(autostart_solver=config_store.get(solver_manager.AUTOSTART_KEY) == "true")
     assert starts == [False, True]
 
 

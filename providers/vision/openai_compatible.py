@@ -7,7 +7,7 @@ from typing import Any
 
 from providers.vision.base import BaseVision
 from core.tls import insecure_request
-from providers.registry import register_provider
+from providers import register_provider
 
 _ANSWER_PATTERNS = (
     re.compile(r"(?im)\bANSWER\s*[:=]\s*(\d+)\b"),

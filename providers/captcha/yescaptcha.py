@@ -1,7 +1,7 @@
 """YesCaptcha — cloud Turnstile solver."""
 from providers.captcha.base import BaseCaptcha
 from core.tls import insecure_request
-from providers.registry import register_provider
+from providers import register_provider
 
 
 @register_provider("captcha", "yescaptcha_api")

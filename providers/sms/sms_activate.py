@@ -6,7 +6,7 @@ import time
 import requests
 
 from providers.sms.base import BaseSmsProvider, SmsActivation
-from providers.registry import register_provider
+from providers import register_provider
 
 
 SMS_ACTIVATE_SERVICES = {

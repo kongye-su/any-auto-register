@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 
+from providers import create_provider
 from providers.captcha.base import BaseCaptcha
 from providers.mailbox.base import BaseMailbox, FallbackMailbox
 from providers.sms.base import BaseSmsProvider, PhoneCallbackController
@@ -13,14 +14,20 @@ from providers.proxy.base import BaseProxyProvider
 from core.registration.models import RegistrationContext
 from db.provider_definitions_repository import ProviderDefinitionsRepository
 from db.provider_settings_repository import ProviderSettingsRepository
-from providers.registry import create_provider, load_all
 
 logger = logging.getLogger(__name__)
 
 
-def _create_driver(provider_type: str, driver_type: str, config: dict):
-    load_all()
-    return create_provider(provider_type, driver_type, config)
+def startup_all(autostart_solver: bool = False) -> None:
+    from providers.captcha import solver_manager
+
+    solver_manager.startup(bool(autostart_solver))
+
+
+def shutdown_all() -> None:
+    from providers.captcha import solver_manager
+
+    solver_manager.shutdown()
 
 
 def create_configured_provider(definition: ProviderDefinitionModel, values: dict):
@@ -28,7 +35,7 @@ def create_configured_provider(definition: ProviderDefinitionModel, values: dict
     config = ProviderSettingsRepository.with_field_defaults(definition, values)
     if definition.driver_type == "generic_http_mailbox" and definition.provider_type == "mailbox":
         config["pipeline_config"] = definition.get_metadata()
-    return _create_driver(definition.provider_type, definition.driver_type, config)
+    return create_provider(definition.provider_type, definition.driver_type, config)
 
 
 def _auth_fields(definition: ProviderDefinitionModel) -> list[str]:
@@ -52,7 +59,7 @@ def has_captcha_configured(provider_key: str, extra: dict) -> bool:
 
 def create_captcha_solver(provider_key: str, extra: dict) -> BaseCaptcha:
     if provider_key == "manual":
-        return _create_driver("captcha", "manual", extra)
+        return create_provider("captcha", "manual", extra)
     definition = ProviderDefinitionsRepository().get_by_key("captcha", provider_key)
     if definition is None:
         raise RuntimeError(f"验证码 provider 不存在: {provider_key}")
@@ -174,7 +181,7 @@ def resolve_sms_provider(extra: dict) -> tuple[ProviderDefinitionModel | None, d
 
 
 def create_sms_driver(driver_type: str, config: dict) -> BaseSmsProvider:
-    return _create_driver("sms", driver_type, config)
+    return create_provider("sms", driver_type, config)
 
 
 def build_phone_callbacks(ctx: RegistrationContext):

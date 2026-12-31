@@ -1,6 +1,6 @@
 """2Captcha — cloud Turnstile solver."""
 from providers.captcha.base import BaseCaptcha
-from providers.registry import register_provider
+from providers import register_provider
 
 
 @register_provider("captcha", "twocaptcha_api")

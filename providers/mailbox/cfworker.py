@@ -1,7 +1,7 @@
 """CFWorkerMailbox email provider."""
 from providers.mailbox.base import BaseMailbox, MailboxAccount
 from providers.mailbox._utils import extract_verification_link
-from providers.registry import register_provider
+from providers import register_provider
 
 
 @register_provider("mailbox", "cfworker_admin_api")

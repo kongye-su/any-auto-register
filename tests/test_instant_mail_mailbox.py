@@ -8,8 +8,8 @@ import pytest
 import requests
 
 from api.provider_settings import get_instant_mail_domains
+from providers import get_provider_class
 from providers.mailbox.instant_mail import InstantMailMailbox
-from providers.registry import get_provider_class, load_all
 
 
 def test_hd_cipher_matches_reference_client_fixtures():
@@ -106,7 +106,6 @@ def test_instant_mail_creates_mailbox_and_reads_messages(monkeypatch):
 
 
 def test_instant_mail_provider_is_registered():
-    load_all()
     assert get_provider_class("mailbox", "instant_mail_api") is InstantMailMailbox
 
 

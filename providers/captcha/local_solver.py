@@ -1,6 +1,6 @@
 """Local Turnstile solver (Camoufox / patchright)."""
 from providers.captcha.base import BaseCaptcha
-from providers.registry import register_provider
+from providers import register_provider
 from . import solver_manager
 
 

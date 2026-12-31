@@ -26,7 +26,7 @@ import requests
 
 from providers.mailbox.base import BaseMailbox, MailboxAccount
 from providers.mailbox._utils import extract_verification_link
-from providers.registry import register_provider
+from providers import register_provider
 
 
 GRAPH_TOKEN_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/token"

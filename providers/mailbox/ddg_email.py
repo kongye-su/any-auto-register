@@ -4,7 +4,7 @@ import re
 from providers.mailbox.base import BaseMailbox, MailboxAccount
 from core.tls import insecure_request
 from providers.mailbox.cfworker import CFWorkerMailbox
-from providers.registry import register_provider
+from providers import register_provider
 
 
 @register_provider("mailbox", "ddg_email")

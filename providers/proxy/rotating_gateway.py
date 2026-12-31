@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Optional
 
 from providers.proxy.base import BaseProxyProvider
-from providers.registry import register_provider
+from providers import register_provider
 
 
 @register_provider("proxy", "rotating_gateway")

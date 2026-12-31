@@ -12,7 +12,7 @@ from typing import Callable
 import requests
 
 from providers.sms.base import BaseSmsProvider, SmsActivation
-from providers.registry import register_provider
+from providers import register_provider
 
 
 logger = logging.getLogger(__name__)

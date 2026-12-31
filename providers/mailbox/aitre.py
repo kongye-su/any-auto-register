@@ -1,7 +1,7 @@
 """AitreMailbox email provider."""
 from providers.mailbox.base import BaseMailbox, MailboxAccount
 from providers.mailbox._utils import extract_verification_link
-from providers.registry import register_provider
+from providers import register_provider
 
 DEFAULT_AITRE_API_URL = "https://mail.aitre.cc/api/tempmail"
 

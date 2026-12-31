@@ -2,7 +2,7 @@
 from providers.mailbox.base import BaseMailbox, MailboxAccount
 from core.tls import insecure_request
 from providers.mailbox._utils import extract_verification_link
-from providers.registry import register_provider
+from providers import register_provider
 
 
 @register_provider("mailbox", "duckmail_api")
