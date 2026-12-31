@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 from sqlmodel import Session
 
 import main
@@ -45,15 +46,23 @@ def setup_provider(kind, provider_key, monkeypatch, driver="fake"):
 
 
 def test_routes_are_sync_and_gateway_errors_are_structured(http):
-    routes = [route for route in provider_v1.router.routes if getattr(route, "path", "").startswith(("/mailbox", "/captcha", "/sms", "/proxy", "/vision"))]
-    assert len(routes) == 11
+    routes = provider_v1.router.routes
+    assert len(routes) == 12
     assert all(not inspect.iscoroutinefunction(route.endpoint) for route in routes)
+    assert all(issubclass(route.response_model, BaseModel) for route in routes)
     token = key(http)
     response = http.post("/v1/mailbox/accounts", headers=headers(token), json={"action": "allocate", "provider_key": "missing"})
     assert (response.status_code, response.json()["code"]) == (503, "PROVIDER_UNAVAILABLE")
     assert response.headers["X-Request-Id"] == response.json()["request_id"]
-    response = http.post("/v1/vision/answer", headers=headers(token), json={"action": "answer", "prompt": "x", "images": [], "timeout": 121})
+    response = http.post("/v1/vision/answers", headers=headers(token), json={"action": "answer", "prompt": "x", "images": []})
     assert (response.status_code, response.json()["code"]) == (400, "BAD_REQUEST")
+
+
+def test_removed_routes_return_not_found(http):
+    auth = headers(key(http))
+    for path in ("/v1/sms/activations/example/cancel", "/v1/proxy/acquire", "/v1/vision/answer"):
+        response = http.post(path, headers=auth, follow_redirects=False)
+        assert (response.status_code, response.json()["code"]) == (404, "NOT_FOUND"), path
 
 
 def test_mailbox_allocate_persist_wait_rebuild_and_ownership(http, monkeypatch):
@@ -67,8 +76,10 @@ def test_mailbox_allocate_persist_wait_rebuild_and_ownership(http, monkeypatch):
     monkeypatch.setattr(provider_service.provider_factory, "create_mailbox", lambda key: mailbox)
     one, two = key(http), key(http)
     alloc_resp = http.post("/v1/mailbox/accounts", headers=headers(one), json={"action": "allocate", "provider_key": "mail-one"})
+    assert alloc_resp.status_code == 201
     result = alloc_resp.json()
-    assert result["provider_key"] == "mail-one" and "context_json" not in result
+    assert set(result) == {"mailbox_id", "email", "provider_key", "expires_at"}
+    assert result["provider_key"] == "mail-one"
     alloc_logs = __import__("app.providers.provider_api_logs", fromlist=["list_logs"]).list_logs(
         request_id=alloc_resp.headers["X-Request-Id"],
     )["items"]
@@ -125,7 +136,10 @@ def test_sms_lifecycle_and_owner(http, monkeypatch):
     sms = Sms()
     monkeypatch.setattr(provider_service.provider_factory, "create_configured_provider", lambda *args: sms)
     one, two = key(http), key(http)
-    rented = http.post("/v1/sms/activations", headers=headers(one), json={"service": "x"}).json()
+    response = http.post("/v1/sms/activations", headers=headers(one), json={"service": "x"})
+    assert response.status_code == 201
+    rented = response.json()
+    assert set(rented) == {"id", "phone_number", "country", "provider_key", "expires_at"}
     wrong = http.post(f"/v1/sms/activations/{rented['id']}/wait-code", headers=headers(two), json={})
     assert (wrong.status_code, wrong.json()["code"]) == (404, "HANDLE_NOT_FOUND")
     with provider_service._lock: provider_service._cache.clear()
@@ -134,7 +148,8 @@ def test_sms_lifecycle_and_owner(http, monkeypatch):
     row = ProviderSessionsRepository().get(rented["id"])
     assert done.json() == {"ok": True} and row.status == "completed" and row.closed_at
     cancelled = http.post("/v1/sms/activations", headers=headers(one), json={"service": "x"}).json()
-    stopped = http.post(f"/v1/sms/activations/{cancelled['id']}/cancel", headers=headers(one), json={})
+    stopped = http.delete(f"/v1/sms/activations/{cancelled['id']}", headers=headers(one))
+    assert stopped.status_code == 200 and sms.cancelled == "upstream"
     cancelled_row = ProviderSessionsRepository().get(cancelled["id"])
     assert stopped.json() == {"ok": True} and cancelled_row.status == "cancelled" and cancelled_row.closed_at
     monkeypatch.setattr(sms, "get_code", lambda *args, **kwargs: (_ for _ in ()).throw(TimeoutError()))
@@ -149,22 +164,35 @@ def test_proxy_and_vision_contracts(http, monkeypatch):
     monkeypatch.setattr(provider_service.provider_factory, "create_proxy_provider", lambda key: type("Proxy", (), {"get_proxy": lambda self: "http://proxy"})())
     monkeypatch.setattr(provider_service.provider_factory, "list_enabled_vision_providers", lambda extra: [type("Vision", (), {"provider_key": "vision-one", "answer_images": lambda self, **kwargs: {"answer": 2, "raw": "ok"}})()])
     token = key(http, ["proxy", "vision"])
-    assert http.post("/v1/proxy/acquire", headers=headers(token), json={"provider_key": "proxy-one"}).json() == {"proxy_url": "http://proxy", "source": "proxy-one"}
-    answer = http.post("/v1/vision/answer", headers=headers(token), json={"prompt": "choose", "images": ["YWJj"]}).json()
-    assert answer == {"answer": 2, "raw": "ok", "error": "", "provider_key": "vision-one"}
-    response = http.post("/v1/vision/answer", headers=headers(token), json={"prompt": "choose", "images": ["super-secret-base64"]})
+    lease = http.post("/v1/proxies/leases", headers=headers(token), json={"provider_key": "proxy-one"})
+    assert lease.status_code == 200
+    assert lease.json() == {"proxy_url": "http://proxy", "source": "proxy-one"}
+    answer = http.post("/v1/vision/answers", headers=headers(token), json={"prompt": "choose", "images": ["YWJj"]})
+    assert answer.status_code == 200
+    assert answer.json() == {"answer": 2, "raw": "ok", "error": "", "provider_key": "vision-one"}
+    response = http.post("/v1/vision/answers", headers=headers(token), json={"prompt": "choose", "images": ["super-secret-base64"]})
     log = __import__("app.providers.provider_api_logs", fromlist=["list_logs"]).list_logs(request_id=response.headers["X-Request-Id"])["items"][0]
     assert "images" not in str(log["request_summary"])
-    assert http.post("/v1/vision/answer", headers=headers(token), json={"prompt": "x", "images": ["a"], "timeout": 121}).json()["code"] == "BAD_REQUEST"
+    for timeout in (121, True, "60"):
+        response = http.post("/v1/vision/answers", headers=headers(token), json={"prompt": "x", "images": ["a"], "timeout": timeout})
+        assert (response.status_code, response.json()["code"]) == (400, "BAD_REQUEST")
 
 
 def test_proxy_static_fallback_and_empty_pool(http, monkeypatch):
     monkeypatch.setattr(provider_service, "_settings", type("Settings", (), {"list_enabled": lambda self, kind: []})())
     monkeypatch.setattr(provider_service, "ProxiesRepository", lambda: type("Repo", (), {"list": lambda self: [type("Proxy", (), {"is_active": True, "url": "http://static"})()]})())
-    assert provider_service.acquire_proxy() == {"proxy_url": "http://static", "source": "static_pool"}
-    with pytest.raises(provider_service.ProviderUnavailableError): provider_service.acquire_proxy(allow_static_fallback=False)
+    path = "/v1/proxies/leases"
+    denied = http.post(path, headers=headers(key(http, ["vision"])))
+    assert (denied.status_code, denied.json()["code"]) == (403, "SCOPE_FORBIDDEN")
+    auth = headers(key(http, ["proxy"]))
+    for response in (http.post(path, headers=auth), http.post(path, headers=auth, json={})):
+        assert response.status_code == 200
+        assert response.json() == {"proxy_url": "http://static", "source": "static_pool"}
+    assert http.post(path, headers=auth, json={"action": "rent"}).status_code == 400
+    assert http.post(path, headers=auth, json={"allow_static_fallback": False}).status_code == 503
     monkeypatch.setattr(provider_service, "ProxiesRepository", lambda: type("Repo", (), {"list": lambda self: []})())
-    with pytest.raises(provider_service.ProviderUnavailableError): provider_service.acquire_proxy()
+    empty = http.post(path, headers=auth)
+    assert (empty.status_code, empty.json()["code"]) == (503, "PROVIDER_UNAVAILABLE")
 
 
 def test_captcha_upstream_error_and_oversized_image_request(http, monkeypatch):

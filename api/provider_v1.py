@@ -5,19 +5,27 @@ import logging
 import secrets
 from datetime import datetime
 from time import perf_counter
+from typing import Literal
 
 from fastapi import APIRouter, Body, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, StrictBool, StrictInt
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from api.schemas import OkResponse, V1ErrorResponse
 from app.providers import api_keys, provider_api_logs, provider_service
 
-router = APIRouter(tags=["provider-v1"])
+
+def _errors(*statuses: int) -> dict:
+    return {status: {"model": V1ErrorResponse} for status in statuses}
+
+
+router = APIRouter(responses=_errors(400, 401, 403, 413, 500))
 logger = logging.getLogger(__name__)
 MAX_BODY_BYTES = 10 * 1024 * 1024
 
@@ -134,6 +142,8 @@ class V1GatewayMiddleware:
         state.api_key_id = None
         state.request_summary = {}
         domain = scope["path"].split("/", 3)[2] if scope["path"].startswith("/v1/") else ""
+        if domain == "proxies":
+            domain = "proxy"
         state.provider_type = domain if domain in api_keys.PROVIDER_TYPES else ""
         state.action = "discover" if scope["path"] == "/v1/providers" else ""
         client_ip = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
@@ -221,7 +231,7 @@ def _run(
 ) -> dict:
     request.state.action = action
     request.state.provider_type = provider_type
-    request.state.request_summary = summary
+    request.state.request_summary = {"action": action, **summary}
     try:
         result = operation()
     except tuple(_PROVIDER_ERRORS) as exc:
@@ -237,7 +247,19 @@ def _run(
     return result
 
 
-@router.get("/providers")
+class ProviderInfo(BaseModel):
+    provider_type: str
+    provider_key: str
+    label: str
+    description: str
+    is_default: bool
+
+
+class ProvidersResponse(BaseModel):
+    items: list[ProviderInfo]
+
+
+@router.get("/providers", response_model=ProvidersResponse, tags=["Providers"], summary="List authorized providers")
 def discover_providers(request: Request, provider_type: str | None = None):
     items = api_keys.discover_providers(request.state.scopes, provider_type)
     request.state.response_summary = {"count": len(items)}
@@ -246,180 +268,284 @@ def discover_providers(request: Request, provider_type: str | None = None):
     return {"items": items}
 
 
-@router.post("/mailbox/accounts")
-def allocate_mailbox(request: Request, body: dict = Body(default_factory=dict)):
-    if body.get("action", "allocate") != "allocate":
-        raise V1ApiError(400, "BAD_REQUEST", "action must be allocate")
+class ProviderRequest(BaseModel):
+    provider_key: str | None = None
+
+
+class MailboxAllocateRequest(ProviderRequest):
+    action: Literal["allocate"] = "allocate"
+
+
+class MailboxAccountResponse(BaseModel):
+    mailbox_id: str
+    email: str
+    provider_key: str
+    expires_at: datetime
+
+
+class WaitRequest(BaseModel):
+    timeout: StrictInt = Field(default=120, ge=1, le=180)
+
+
+class MailboxWaitRequest(WaitRequest):
+    keyword: str = ""
+    ignore_existing: StrictBool = False
+
+
+class MailboxCodeRequest(MailboxWaitRequest):
+    action: Literal["wait_code"] = "wait_code"
+    code_pattern: str | None = None
+
+
+class MailboxLinkRequest(MailboxWaitRequest):
+    action: Literal["wait_link"] = "wait_link"
+
+
+class CodeResponse(BaseModel):
+    code: str
+
+
+class LinkResponse(BaseModel):
+    link: str
+
+
+@router.post(
+    "/mailbox/accounts", status_code=201, response_model=MailboxAccountResponse,
+    tags=["Mailbox"], summary="Allocate a mailbox account", responses=_errors(502, 503),
+)
+def allocate_mailbox(request: Request, body: MailboxAllocateRequest = Body(default_factory=MailboxAllocateRequest)):
     return _run(
         request,
-        "allocate",
+        body.action,
         "mailbox",
-        lambda: provider_service.allocate_mailbox(request.state.api_key_id, body.get("provider_key")),
-        {"action": "allocate", "provider_key": body.get("provider_key")},
+        lambda: provider_service.allocate_mailbox(request.state.api_key_id, body.provider_key),
+        {"provider_key": body.provider_key},
     )
 
 
-@router.post("/mailbox/accounts/{mailbox_id}/wait-code")
-def wait_mailbox_code(mailbox_id: str, request: Request, body: dict = Body(default_factory=dict)):
-    if body.get("action", "wait_code") != "wait_code":
-        raise V1ApiError(400, "BAD_REQUEST", "action must be wait_code")
-    result = _run(
+@router.post(
+    "/mailbox/accounts/{mailbox_id}/wait-code", response_model=CodeResponse, tags=["Mailbox"],
+    summary="Wait for an email verification code", responses=_errors(404, 501, 502, 504),
+)
+def wait_mailbox_code(
+    mailbox_id: str, request: Request, body: MailboxCodeRequest = Body(default_factory=MailboxCodeRequest),
+):
+    return _run(
         request,
-        "wait_code",
+        body.action,
         "mailbox",
         lambda: provider_service.wait_mailbox_code(
             mailbox_id,
             api_key_id=request.state.api_key_id,
-            keyword=body.get("keyword", ""),
-            timeout=body.get("timeout", 120),
-            code_pattern=body.get("code_pattern"),
-            ignore_existing=bool(body.get("ignore_existing", False)),
+            keyword=body.keyword,
+            timeout=body.timeout,
+            code_pattern=body.code_pattern,
+            ignore_existing=body.ignore_existing,
         ),
-        {"action": "wait_code", "keyword": body.get("keyword", "")},
+        {"keyword": body.keyword},
     )
-    return {"code": result["code"]}
 
 
-@router.post("/mailbox/accounts/{mailbox_id}/wait-link")
-def wait_mailbox_link(mailbox_id: str, request: Request, body: dict = Body(default_factory=dict)):
-    if body.get("action", "wait_link") != "wait_link":
-        raise V1ApiError(400, "BAD_REQUEST", "action must be wait_link")
-    result = _run(
+@router.post(
+    "/mailbox/accounts/{mailbox_id}/wait-link", response_model=LinkResponse, tags=["Mailbox"],
+    summary="Wait for an email verification link", responses=_errors(404, 501, 502, 504),
+)
+def wait_mailbox_link(
+    mailbox_id: str, request: Request, body: MailboxLinkRequest = Body(default_factory=MailboxLinkRequest),
+):
+    return _run(
         request,
-        "wait_link",
+        body.action,
         "mailbox",
         lambda: provider_service.wait_mailbox_link(
             mailbox_id,
             api_key_id=request.state.api_key_id,
-            keyword=body.get("keyword", ""),
-            timeout=body.get("timeout", 120),
-            ignore_existing=bool(body.get("ignore_existing", False)),
+            keyword=body.keyword,
+            timeout=body.timeout,
+            ignore_existing=body.ignore_existing,
         ),
-        {"action": "wait_link", "keyword": body.get("keyword", "")},
+        {"keyword": body.keyword},
     )
-    return {"link": result["link"]}
 
 
-@router.post("/captcha/turnstile")
-def solve_turnstile(request: Request, body: dict = Body(default_factory=dict)):
-    if body.get("action", "solve_turnstile") != "solve_turnstile":
-        raise V1ApiError(400, "BAD_REQUEST", "action must be solve_turnstile")
+class TurnstileRequest(ProviderRequest):
+    action: Literal["solve_turnstile"] = "solve_turnstile"
+    page_url: str
+    site_key: str
+
+
+class TurnstileResponse(BaseModel):
+    token: str
+    provider_key: str
+
+
+class ImageCaptchaRequest(ProviderRequest):
+    action: Literal["solve_image"] = "solve_image"
+    image_b64: str
+
+
+class ImageCaptchaResponse(BaseModel):
+    text: str
+    provider_key: str
+
+
+@router.post(
+    "/captcha/turnstile", response_model=TurnstileResponse, tags=["Captcha"],
+    summary="Solve a Turnstile challenge", responses=_errors(501, 502, 503, 504),
+)
+def solve_turnstile(request: Request, body: TurnstileRequest):
     return _run(
         request,
-        "solve_turnstile",
+        body.action,
         "captcha",
-        lambda: provider_service.solve_turnstile(
-            body.get("page_url", ""), body.get("site_key", ""), body.get("provider_key"),
-        ),
-        {"action": "solve_turnstile", "provider_key": body.get("provider_key")},
+        lambda: provider_service.solve_turnstile(body.page_url, body.site_key, body.provider_key),
+        {"provider_key": body.provider_key},
     )
 
 
-@router.post("/captcha/image")
-def solve_image(request: Request, body: dict = Body(default_factory=dict)):
-    if body.get("action", "solve_image") != "solve_image":
-        raise V1ApiError(400, "BAD_REQUEST", "action must be solve_image")
+@router.post(
+    "/captcha/image", response_model=ImageCaptchaResponse, tags=["Captcha"],
+    summary="Solve an image captcha", responses=_errors(501, 502, 503, 504),
+)
+def solve_image(request: Request, body: ImageCaptchaRequest):
     return _run(
         request,
-        "solve_image",
+        body.action,
         "captcha",
-        lambda: provider_service.solve_image(body.get("image_b64", ""), body.get("provider_key")),
-        {"action": "solve_image", "provider_key": body.get("provider_key")},
+        lambda: provider_service.solve_image(body.image_b64, body.provider_key),
+        {"provider_key": body.provider_key},
     )
 
 
-@router.post("/sms/activations")
-def rent_sms(request: Request, body: dict = Body(default_factory=dict)):
-    if body.get("action", "rent") != "rent":
-        raise V1ApiError(400, "BAD_REQUEST", "action must be rent")
+class SmsRentRequest(ProviderRequest):
+    action: Literal["rent"] = "rent"
+    service: str
+    country: str = ""
+
+
+class SmsActivationResponse(BaseModel):
+    id: str
+    phone_number: str
+    country: str
+    provider_key: str
+    expires_at: datetime
+
+
+class SmsCodeRequest(WaitRequest):
+    action: Literal["wait_code"] = "wait_code"
+
+
+class SmsCompleteRequest(BaseModel):
+    action: Literal["complete"] = "complete"
+
+
+@router.post(
+    "/sms/activations", status_code=201, response_model=SmsActivationResponse, tags=["SMS"],
+    summary="Rent an SMS number", responses=_errors(502, 503),
+)
+def rent_sms(request: Request, body: SmsRentRequest):
     return _run(
         request,
-        "rent",
+        body.action,
         "sms",
-        lambda: provider_service.rent_sms(
-            request.state.api_key_id,
-            body.get("service", ""),
-            body.get("country", ""),
-            body.get("provider_key"),
-        ),
-        {"action": "rent", "service": body.get("service", ""), "country": body.get("country", "")},
+        lambda: provider_service.rent_sms(request.state.api_key_id, body.service, body.country, body.provider_key),
+        {"service": body.service, "country": body.country},
     )
 
 
-@router.post("/sms/activations/{activation_id}/wait-code")
-def wait_sms_code(activation_id: str, request: Request, body: dict = Body(default_factory=dict)):
-    if body.get("action", "wait_code") != "wait_code":
-        raise V1ApiError(400, "BAD_REQUEST", "action must be wait_code")
-    result = _run(
+@router.post(
+    "/sms/activations/{activation_id}/wait-code", response_model=CodeResponse, tags=["SMS"],
+    summary="Wait for an SMS verification code", responses=_errors(404, 502, 504),
+)
+def wait_sms_code(activation_id: str, request: Request, body: SmsCodeRequest = Body(default_factory=SmsCodeRequest)):
+    return _run(
         request,
-        "wait_code",
+        body.action,
         "sms",
-        lambda: provider_service.wait_sms_code(
-            activation_id, api_key_id=request.state.api_key_id, timeout=body.get("timeout", 120),
-        ),
-        {"action": "wait_code", "timeout": body.get("timeout", 120)},
+        lambda: provider_service.wait_sms_code(activation_id, api_key_id=request.state.api_key_id, timeout=body.timeout),
+        {"timeout": body.timeout},
     )
-    return {"code": result["code"]}
 
 
-@router.post("/sms/activations/{activation_id}/complete")
-def complete_sms(activation_id: str, request: Request, body: dict = Body(default_factory=dict)):
-    if body.get("action", "complete") != "complete":
-        raise V1ApiError(400, "BAD_REQUEST", "action must be complete")
-    result = _run(
+@router.post(
+    "/sms/activations/{activation_id}/complete", response_model=OkResponse, tags=["SMS"],
+    summary="Complete an SMS activation", responses=_errors(404, 502),
+)
+def complete_sms(
+    activation_id: str, request: Request, body: SmsCompleteRequest = Body(default_factory=SmsCompleteRequest),
+):
+    return _run(
         request,
-        "complete",
+        body.action,
         "sms",
         lambda: provider_service.complete_sms(activation_id, api_key_id=request.state.api_key_id),
-        {"action": "complete"},
+        {},
         activation_id,
     )
-    return {"ok": result["ok"]}
 
 
-@router.post("/sms/activations/{activation_id}/cancel")
-def cancel_sms(activation_id: str, request: Request, body: dict = Body(default_factory=dict)):
-    if body.get("action", "cancel") != "cancel":
-        raise V1ApiError(400, "BAD_REQUEST", "action must be cancel")
-    result = _run(
+@router.delete(
+    "/sms/activations/{activation_id}", response_model=OkResponse, tags=["SMS"],
+    summary="Cancel an SMS activation", responses=_errors(404, 502),
+)
+def cancel_sms(activation_id: str, request: Request):
+    return _run(
         request,
         "cancel",
         "sms",
         lambda: provider_service.cancel_sms(activation_id, api_key_id=request.state.api_key_id),
-        {"action": "cancel"},
+        {},
         activation_id,
     )
-    return {"ok": result["ok"]}
 
 
-@router.post("/proxy/acquire")
-def acquire_proxy(request: Request, body: dict = Body(default_factory=dict)):
-    if body.get("action", "acquire") != "acquire":
-        raise V1ApiError(400, "BAD_REQUEST", "action must be acquire")
+class ProxyLeaseRequest(ProviderRequest):
+    action: Literal["acquire"] = "acquire"
+    allow_static_fallback: StrictBool = True
+
+
+class ProxyLeaseResponse(BaseModel):
+    proxy_url: str
+    source: str
+
+
+@router.post(
+    "/proxies/leases", response_model=ProxyLeaseResponse, tags=["Proxy"],
+    summary="Acquire a proxy lease", responses=_errors(503),
+)
+def acquire_proxy(request: Request, body: ProxyLeaseRequest = Body(default_factory=ProxyLeaseRequest)):
     return _run(
         request,
-        "acquire",
+        body.action,
         "proxy",
-        lambda: provider_service.acquire_proxy(
-            body.get("provider_key"), bool(body.get("allow_static_fallback", True)),
-        ),
-        {"action": "acquire", "provider_key": body.get("provider_key")},
+        lambda: provider_service.acquire_proxy(body.provider_key, body.allow_static_fallback),
+        {"provider_key": body.provider_key},
     )
 
 
-@router.post("/vision/answer")
-def answer_vision(request: Request, body: dict = Body(default_factory=dict)):
-    if body.get("action", "answer") != "answer":
-        raise V1ApiError(400, "BAD_REQUEST", "action must be answer")
+class VisionAnswerRequest(ProviderRequest):
+    action: Literal["answer"] = "answer"
+    prompt: str
+    images: list[str] = Field(min_length=1)
+    timeout: StrictInt = Field(default=60, ge=1, le=120)
+
+
+class VisionAnswerResponse(BaseModel):
+    answer: int | None
+    raw: str
+    error: str
+    provider_key: str
+
+
+@router.post(
+    "/vision/answers", response_model=VisionAnswerResponse, tags=["Vision"],
+    summary="Answer a question about images", responses=_errors(501, 502, 503, 504),
+)
+def answer_vision(request: Request, body: VisionAnswerRequest):
     return _run(
         request,
-        "answer",
+        body.action,
         "vision",
-        lambda: provider_service.answer_vision(
-            body.get("prompt", ""),
-            body.get("images", []),
-            body.get("timeout", 60),
-            body.get("provider_key"),
-        ),
-        {"action": "answer", "provider_key": body.get("provider_key")},
+        lambda: provider_service.answer_vision(body.prompt, body.images, body.timeout, body.provider_key),
+        {"provider_key": body.provider_key},
     )

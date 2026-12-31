@@ -8,9 +8,9 @@
 
 ## 2. 对外 `/v1/*` API Key 服务接口 RESTful 对齐与类型化
 
-- [ ] 2.1 更新 `api/provider_v1.py`：将 `POST /v1/mailbox/accounts` 与 `POST /v1/sms/activations` 状态码改为 `201`，将 `POST /v1/sms/activations/{activation_id}/cancel` 改为 `DELETE /v1/sms/activations/{activation_id}`，将 `POST /v1/proxy/acquire` 改为 `POST /v1/proxies/leases`，将 `POST /v1/vision/answer` 改为 `POST /v1/vision/answers`，移除旧路由
-- [ ] 2.2 为 `api/provider_v1.py` 全部 12 个端点补齐强类型 Pydantic `response_model`、summary、tag 与 `responses` 错误声明（`400`/`401`/`403`/`404`/`413`/`501`/`502`/`503`/`504`），同步更新 `tests/test_provider_v1_api.py` 与 `tests/test_api_keys.py` 并运行 `pytest tests/test_provider_v1_api.py tests/test_api_keys.py -v` 全部通过
-- [ ] 2.3 运行 `python scripts/export_openapi.py` 生成首版 `docs/openapi-v1.yaml`，验证其中仅含 12 个 `/v1/*` 端点、无空响应 Schema 且 `tests/test_openapi_docs.py` 中 v1 校验通过
+- [x] 2.1 更新 `api/provider_v1.py`：将 `POST /v1/mailbox/accounts` 与 `POST /v1/sms/activations` 状态码改为 `201`，将 `POST /v1/sms/activations/{activation_id}/cancel` 改为 `DELETE /v1/sms/activations/{activation_id}`，将 `POST /v1/proxy/acquire` 改为 `POST /v1/proxies/leases`，将 `POST /v1/vision/answer` 改为 `POST /v1/vision/answers`，移除旧路由
+- [x] 2.2 为 `api/provider_v1.py` 全部 12 个端点补齐强类型 Pydantic `response_model`、summary、tag 与 `responses` 错误声明（`400`/`401`/`403`/`404`/`413`/`501`/`502`/`503`/`504`），同步更新 `tests/test_provider_v1_api.py` 与 `tests/test_api_keys.py` 并运行 `pytest tests/test_provider_v1_api.py tests/test_api_keys.py -v` 全部通过
+- [x] 2.3 运行 `python scripts/export_openapi.py` 生成首版 `docs/openapi-v1.yaml`，验证其中仅含 12 个 `/v1/*` 端点、无空响应 Schema 且 `tests/test_openapi_docs.py` 中 v1 校验通过
 
 ## 3. 认证、系统、健康与配置域 RESTful 整理
 

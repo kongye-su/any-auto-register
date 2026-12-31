@@ -1,0 +1,1678 @@
+openapi: 3.1.0
+info:
+  title: Account Manager
+  version: 2.0.0
+paths:
+  /v1/providers:
+    get:
+      tags:
+      - Providers
+      summary: List authorized providers
+      operationId: discover_providers_v1_providers_get
+      parameters:
+      - name: provider_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Type
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProvidersResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Bad Request
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Unauthorized
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Forbidden
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Content Too Large
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Internal Server Error
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+      security:
+      - ApiKeyAuth: []
+      - BearerApiKeyAuth: []
+      description: 'Scope: results are filtered by the API key''s scopes.'
+  /v1/mailbox/accounts:
+    post:
+      tags:
+      - Mailbox
+      summary: Allocate a mailbox account
+      operationId: allocate_mailbox_v1_mailbox_accounts_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MailboxAllocateRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailboxAccountResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '413':
+          description: Content Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+      security:
+      - ApiKeyAuth: []
+      - BearerApiKeyAuth: []
+      description: 'Scope: mailbox (or *).'
+  /v1/mailbox/accounts/{mailbox_id}/wait-code:
+    post:
+      tags:
+      - Mailbox
+      summary: Wait for an email verification code
+      operationId: wait_mailbox_code_v1_mailbox_accounts__mailbox_id__wait_code_post
+      parameters:
+      - name: mailbox_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Mailbox Id
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MailboxCodeRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodeResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Bad Request
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Unauthorized
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Forbidden
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Content Too Large
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Internal Server Error
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Not Found
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Not Implemented
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Bad Gateway
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '504':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Gateway Timeout
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+      security:
+      - ApiKeyAuth: []
+      - BearerApiKeyAuth: []
+      description: 'Scope: mailbox (or *).'
+  /v1/mailbox/accounts/{mailbox_id}/wait-link:
+    post:
+      tags:
+      - Mailbox
+      summary: Wait for an email verification link
+      operationId: wait_mailbox_link_v1_mailbox_accounts__mailbox_id__wait_link_post
+      parameters:
+      - name: mailbox_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Mailbox Id
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MailboxLinkRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Bad Request
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Unauthorized
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Forbidden
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Content Too Large
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Internal Server Error
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Not Found
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '501':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Not Implemented
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Bad Gateway
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '504':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Gateway Timeout
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+      security:
+      - ApiKeyAuth: []
+      - BearerApiKeyAuth: []
+      description: 'Scope: mailbox (or *).'
+  /v1/captcha/turnstile:
+    post:
+      tags:
+      - Captcha
+      summary: Solve a Turnstile challenge
+      operationId: solve_turnstile_v1_captcha_turnstile_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TurnstileRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TurnstileResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '413':
+          description: Content Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '501':
+          description: Not Implemented
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '504':
+          description: Gateway Timeout
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+      security:
+      - ApiKeyAuth: []
+      - BearerApiKeyAuth: []
+      description: 'Scope: captcha (or *).'
+  /v1/captcha/image:
+    post:
+      tags:
+      - Captcha
+      summary: Solve an image captcha
+      operationId: solve_image_v1_captcha_image_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImageCaptchaRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImageCaptchaResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '413':
+          description: Content Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '501':
+          description: Not Implemented
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '504':
+          description: Gateway Timeout
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+      security:
+      - ApiKeyAuth: []
+      - BearerApiKeyAuth: []
+      description: 'Scope: captcha (or *).'
+  /v1/sms/activations:
+    post:
+      tags:
+      - SMS
+      summary: Rent an SMS number
+      operationId: rent_sms_v1_sms_activations_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmsRentRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmsActivationResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '413':
+          description: Content Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+      security:
+      - ApiKeyAuth: []
+      - BearerApiKeyAuth: []
+      description: 'Scope: sms (or *).'
+  /v1/sms/activations/{activation_id}/wait-code:
+    post:
+      tags:
+      - SMS
+      summary: Wait for an SMS verification code
+      operationId: wait_sms_code_v1_sms_activations__activation_id__wait_code_post
+      parameters:
+      - name: activation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Activation Id
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmsCodeRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodeResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Bad Request
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Unauthorized
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Forbidden
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Content Too Large
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Internal Server Error
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Not Found
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Bad Gateway
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '504':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Gateway Timeout
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+      security:
+      - ApiKeyAuth: []
+      - BearerApiKeyAuth: []
+      description: 'Scope: sms (or *).'
+  /v1/sms/activations/{activation_id}/complete:
+    post:
+      tags:
+      - SMS
+      summary: Complete an SMS activation
+      operationId: complete_sms_v1_sms_activations__activation_id__complete_post
+      parameters:
+      - name: activation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Activation Id
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmsCompleteRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Bad Request
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Unauthorized
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Forbidden
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Content Too Large
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Internal Server Error
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Not Found
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Bad Gateway
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+      security:
+      - ApiKeyAuth: []
+      - BearerApiKeyAuth: []
+      description: 'Scope: sms (or *).'
+  /v1/sms/activations/{activation_id}:
+    delete:
+      tags:
+      - SMS
+      summary: Cancel an SMS activation
+      operationId: cancel_sms_v1_sms_activations__activation_id__delete
+      parameters:
+      - name: activation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Activation Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Bad Request
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Unauthorized
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Forbidden
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Content Too Large
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Internal Server Error
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Not Found
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          description: Bad Gateway
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+      security:
+      - ApiKeyAuth: []
+      - BearerApiKeyAuth: []
+      description: 'Scope: sms (or *).'
+  /v1/proxies/leases:
+    post:
+      tags:
+      - Proxy
+      summary: Acquire a proxy lease
+      operationId: acquire_proxy_v1_proxies_leases_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProxyLeaseRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyLeaseResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '413':
+          description: Content Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+      security:
+      - ApiKeyAuth: []
+      - BearerApiKeyAuth: []
+      description: 'Scope: proxy (or *).'
+  /v1/vision/answers:
+    post:
+      tags:
+      - Vision
+      summary: Answer a question about images
+      operationId: answer_vision_v1_vision_answers_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VisionAnswerRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VisionAnswerResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '413':
+          description: Content Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '501':
+          description: Not Implemented
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        '504':
+          description: Gateway Timeout
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V1ErrorResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+      security:
+      - ApiKeyAuth: []
+      - BearerApiKeyAuth: []
+      description: 'Scope: vision (or *).'
+components:
+  schemas:
+    CodeResponse:
+      properties:
+        code:
+          type: string
+          title: Code
+      type: object
+      required:
+      - code
+      title: CodeResponse
+    ImageCaptchaRequest:
+      properties:
+        provider_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Key
+        action:
+          type: string
+          const: solve_image
+          title: Action
+          default: solve_image
+        image_b64:
+          type: string
+          title: Image B64
+      type: object
+      required:
+      - image_b64
+      title: ImageCaptchaRequest
+    ImageCaptchaResponse:
+      properties:
+        text:
+          type: string
+          title: Text
+        provider_key:
+          type: string
+          title: Provider Key
+      type: object
+      required:
+      - text
+      - provider_key
+      title: ImageCaptchaResponse
+    LinkResponse:
+      properties:
+        link:
+          type: string
+          title: Link
+      type: object
+      required:
+      - link
+      title: LinkResponse
+    MailboxAccountResponse:
+      properties:
+        mailbox_id:
+          type: string
+          title: Mailbox Id
+        email:
+          type: string
+          title: Email
+        provider_key:
+          type: string
+          title: Provider Key
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+      type: object
+      required:
+      - mailbox_id
+      - email
+      - provider_key
+      - expires_at
+      title: MailboxAccountResponse
+    MailboxAllocateRequest:
+      properties:
+        provider_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Key
+        action:
+          type: string
+          const: allocate
+          title: Action
+          default: allocate
+      type: object
+      title: MailboxAllocateRequest
+    MailboxCodeRequest:
+      properties:
+        timeout:
+          type: integer
+          maximum: 180.0
+          minimum: 1.0
+          title: Timeout
+          default: 120
+        keyword:
+          type: string
+          title: Keyword
+          default: ''
+        ignore_existing:
+          type: boolean
+          title: Ignore Existing
+          default: false
+        action:
+          type: string
+          const: wait_code
+          title: Action
+          default: wait_code
+        code_pattern:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Code Pattern
+      type: object
+      title: MailboxCodeRequest
+    MailboxLinkRequest:
+      properties:
+        timeout:
+          type: integer
+          maximum: 180.0
+          minimum: 1.0
+          title: Timeout
+          default: 120
+        keyword:
+          type: string
+          title: Keyword
+          default: ''
+        ignore_existing:
+          type: boolean
+          title: Ignore Existing
+          default: false
+        action:
+          type: string
+          const: wait_link
+          title: Action
+          default: wait_link
+      type: object
+      title: MailboxLinkRequest
+    OkResponse:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+          default: true
+      type: object
+      title: OkResponse
+    ProviderInfo:
+      properties:
+        provider_type:
+          type: string
+          title: Provider Type
+        provider_key:
+          type: string
+          title: Provider Key
+        label:
+          type: string
+          title: Label
+        description:
+          type: string
+          title: Description
+        is_default:
+          type: boolean
+          title: Is Default
+      type: object
+      required:
+      - provider_type
+      - provider_key
+      - label
+      - description
+      - is_default
+      title: ProviderInfo
+    ProvidersResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ProviderInfo'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: ProvidersResponse
+    ProxyLeaseRequest:
+      properties:
+        provider_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Key
+        action:
+          type: string
+          const: acquire
+          title: Action
+          default: acquire
+        allow_static_fallback:
+          type: boolean
+          title: Allow Static Fallback
+          default: true
+      type: object
+      title: ProxyLeaseRequest
+    ProxyLeaseResponse:
+      properties:
+        proxy_url:
+          type: string
+          title: Proxy Url
+        source:
+          type: string
+          title: Source
+      type: object
+      required:
+      - proxy_url
+      - source
+      title: ProxyLeaseResponse
+    SmsActivationResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        phone_number:
+          type: string
+          title: Phone Number
+        country:
+          type: string
+          title: Country
+        provider_key:
+          type: string
+          title: Provider Key
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+      type: object
+      required:
+      - id
+      - phone_number
+      - country
+      - provider_key
+      - expires_at
+      title: SmsActivationResponse
+    SmsCodeRequest:
+      properties:
+        timeout:
+          type: integer
+          maximum: 180.0
+          minimum: 1.0
+          title: Timeout
+          default: 120
+        action:
+          type: string
+          const: wait_code
+          title: Action
+          default: wait_code
+      type: object
+      title: SmsCodeRequest
+    SmsCompleteRequest:
+      properties:
+        action:
+          type: string
+          const: complete
+          title: Action
+          default: complete
+      type: object
+      title: SmsCompleteRequest
+    SmsRentRequest:
+      properties:
+        provider_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Key
+        action:
+          type: string
+          const: rent
+          title: Action
+          default: rent
+        service:
+          type: string
+          title: Service
+        country:
+          type: string
+          title: Country
+          default: ''
+      type: object
+      required:
+      - service
+      title: SmsRentRequest
+    TurnstileRequest:
+      properties:
+        provider_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Key
+        action:
+          type: string
+          const: solve_turnstile
+          title: Action
+          default: solve_turnstile
+        page_url:
+          type: string
+          title: Page Url
+        site_key:
+          type: string
+          title: Site Key
+      type: object
+      required:
+      - page_url
+      - site_key
+      title: TurnstileRequest
+    TurnstileResponse:
+      properties:
+        token:
+          type: string
+          title: Token
+        provider_key:
+          type: string
+          title: Provider Key
+      type: object
+      required:
+      - token
+      - provider_key
+      title: TurnstileResponse
+    V1ErrorResponse:
+      properties:
+        code:
+          title: Code
+          type: string
+        message:
+          title: Message
+          type: string
+        request_id:
+          title: Request Id
+          type: string
+      required:
+      - code
+      - message
+      - request_id
+      title: V1ErrorResponse
+      type: object
+    VisionAnswerRequest:
+      properties:
+        provider_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Key
+        action:
+          type: string
+          const: answer
+          title: Action
+          default: answer
+        prompt:
+          type: string
+          title: Prompt
+        images:
+          items:
+            type: string
+          type: array
+          minItems: 1
+          title: Images
+        timeout:
+          type: integer
+          maximum: 120.0
+          minimum: 1.0
+          title: Timeout
+          default: 60
+      type: object
+      required:
+      - prompt
+      - images
+      title: VisionAnswerRequest
+    VisionAnswerResponse:
+      properties:
+        answer:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Answer
+        raw:
+          type: string
+          title: Raw
+        error:
+          type: string
+          title: Error
+        provider_key:
+          type: string
+          title: Provider Key
+      type: object
+      required:
+      - answer
+      - raw
+      - error
+      - provider_key
+      title: VisionAnswerResponse
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    BearerApiKeyAuth:
+      type: http
+      scheme: bearer
