@@ -64,6 +64,104 @@ export type SessionItem = ProviderRecord & {
 
 export type ProviderPage<T> = { items: T[]; total: number; page: number; page_size: number }
 
+export type WorkbenchDomain = typeof SESSION_TYPES[number]
+export type WorkbenchAction = 'mailbox/allocate' | 'mailbox/wait-code' | 'mailbox/wait-link'
+  | 'sms/rent' | 'sms/wait-code' | 'sms/complete' | 'sms/cancel'
+
+export type ProviderOption = {
+  provider_type: string
+  provider_key: string
+  label: string
+  description: string
+  is_default: boolean
+}
+
+export type AccountResourceItem = {
+  id: number
+  account_id: number
+  account_email: string
+  platform: string
+  provider_type: string
+  provider_key: string
+  resource_id: string
+  resource_value: string
+}
+
+export function workbenchDomain(sessionId: string | null): WorkbenchDomain {
+  return sessionId?.trim().startsWith('sms_') ? 'sms' : 'mailbox'
+}
+
+export function parseWorkbenchExtra(text: string) {
+  if (!text.trim()) return undefined
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    throw new Error('extra 的 JSON 语法有误')
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('extra 必须是 JSON 对象')
+  }
+  return value
+}
+
+function field(form: FormData, name: string) {
+  return form.get(name)?.toString().trim() || ''
+}
+
+function workbenchTarget(form: FormData, sms: boolean) {
+  const session = form.has('session_id')
+  const account = form.has('account_resource_id')
+  const direct = ['provider_key', 'external_id', 'email', 'extra'].some(name => form.has(name))
+  if ([session, account, direct].filter(Boolean).length !== 1 || (sms && account)) {
+    throw new Error('请选择且仅选择一个有效目标')
+  }
+  if (session) {
+    const session_id = field(form, 'session_id')
+    if (!session_id) throw new Error('请选择已有会话')
+    return { session_id }
+  }
+  if (account) {
+    const account_resource_id = Number(field(form, 'account_resource_id'))
+    if (!Number.isSafeInteger(account_resource_id) || account_resource_id < 1) throw new Error('请选择账号邮箱资源')
+    return { account_resource_id }
+  }
+  const provider_key = field(form, 'provider_key')
+  const external_id = field(form, 'external_id')
+  if (!provider_key) throw new Error('请选择服务商')
+  if (sms) {
+    if (!external_id) throw new Error('请输入外部 ID')
+    return { provider_key, external_id }
+  }
+  const email = field(form, 'email')
+  if (!email && !external_id) throw new Error('请输入邮箱或外部 ID')
+  const extra = parseWorkbenchExtra(field(form, 'extra'))
+  return { provider_key, ...(email && { email }), ...(external_id && { external_id }), ...(extra && { extra }) }
+}
+
+export function buildWorkbenchPayload(action: WorkbenchAction, form: FormData) {
+  if (action === 'mailbox/allocate' || action === 'sms/rent') {
+    const provider_key = field(form, 'provider_key')
+    const provider = provider_key ? { provider_key } : {}
+    if (action === 'mailbox/allocate') return provider
+    const service = field(form, 'service')
+    if (!service) throw new Error('请输入接码服务标识')
+    const country = field(form, 'country')
+    return { ...provider, service, ...(country && { country }) }
+  }
+  const target = workbenchTarget(form, action.startsWith('sms/'))
+  if (action === 'sms/complete' || action === 'sms/cancel') return target
+  const timeout = Number(field(form, 'timeout'))
+  if (!Number.isInteger(timeout) || timeout < 1 || timeout > 180) throw new Error('超时时间必须是 1–180 秒的整数')
+  if (action === 'sms/wait-code') return { ...target, timeout }
+  const keyword = field(form, 'keyword')
+  const code_pattern = action === 'mailbox/wait-code' && field(form, 'code_pattern')
+  return {
+    ...target, timeout, ignore_existing: form.has('ignore_existing'),
+    ...(keyword && { keyword }), ...(code_pattern && { code_pattern }),
+  }
+}
+
 export function buildQuery(filters: Record<string, string | number | null | undefined>) {
   const params = new URLSearchParams()
   for (const [name, value] of Object.entries(filters)) {

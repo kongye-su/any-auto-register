@@ -6,11 +6,13 @@ from datetime import datetime, timedelta, timezone
 from threading import Lock
 
 from app.providers import provider_factory
-from db.database import ProviderSessionModel, as_utc
+from db.database import AccountModel, AccountProviderResourceModel, ProviderSessionModel, as_utc, engine
 from db.provider_sessions_repository import ProviderSessionsRepository
 from db.provider_settings_repository import ProviderSettingsRepository
 from db.proxies_repository import ProxiesRepository
 from providers.mailbox.base import MailboxAccount, MailboxContextError
+from sqlalchemy import func
+from sqlmodel import Session, select
 
 
 class ProviderError(Exception):
@@ -159,6 +161,7 @@ def allocate_mailbox(api_key_id: int | None = None, provider_key: str | None = N
             _cache[handle] = ((mailbox, account, set(before_ids)), expires)
         return {
             "mailbox_id": handle,
+            "external_id": account.account_id or "",
             "email": account.email,
             "provider_key": resolved_key,
             "expires_at": expires,
@@ -178,6 +181,7 @@ def _wait_mailbox(
     ignore_existing: bool,
     link: bool,
     enforce_owner: bool,
+    use_stored_before_ids: bool = True,
 ) -> dict:
     validated_timeout = _validate_timeout(timeout, maximum=180)
     row, (mailbox, account, before_ids) = _load(handle, api_key_id, "mailbox", enforce_owner)
@@ -188,9 +192,14 @@ def _wait_mailbox(
                 handle,
                 context={"extra": account.extra or {}, "before_ids": list(before_ids)},
             )
+            effective_before_ids = set(before_ids)
+        elif use_stored_before_ids:
+            effective_before_ids = set(before_ids)
+        else:
+            effective_before_ids = set()
         if link:
             value = mailbox.wait_for_link(
-                account, keyword=keyword, timeout=validated_timeout, before_ids=before_ids,
+                account, keyword=keyword, timeout=validated_timeout, before_ids=effective_before_ids,
             )
             field = "link"
         else:
@@ -198,13 +207,13 @@ def _wait_mailbox(
                 account,
                 keyword=keyword,
                 timeout=validated_timeout,
-                before_ids=before_ids,
+                before_ids=effective_before_ids,
                 code_pattern=pattern,
             )
             field = "code"
         merged_result = {**row.get_result(), field: value}
         _sessions.update(handle, result=merged_result)
-        return {field: value, "provider_key": row.provider_key, "session_id": handle}
+        return {field: value, "provider_key": row.provider_key, "session_id": handle, "email": row.resource_value}
     except TimeoutError as exc:
         raise ProviderTimeoutError("Mailbox wait timed out") from exc
     except NotImplementedError as exc:
@@ -226,9 +235,18 @@ def wait_mailbox_code(
     code_pattern: str | None = None,
     ignore_existing: bool = False,
     enforce_owner: bool = True,
+    use_stored_before_ids: bool = True,
 ) -> dict:
     return _wait_mailbox(
-        mailbox_id, api_key_id, keyword, timeout, code_pattern, ignore_existing, False, enforce_owner,
+        mailbox_id,
+        api_key_id,
+        keyword,
+        timeout,
+        code_pattern,
+        ignore_existing,
+        False,
+        enforce_owner,
+        use_stored_before_ids,
     )
 
 
@@ -240,10 +258,122 @@ def wait_mailbox_link(
     timeout: int = 120,
     ignore_existing: bool = False,
     enforce_owner: bool = True,
+    use_stored_before_ids: bool = True,
 ) -> dict:
     return _wait_mailbox(
-        mailbox_id, api_key_id, keyword, timeout, None, ignore_existing, True, enforce_owner,
+        mailbox_id,
+        api_key_id,
+        keyword,
+        timeout,
+        None,
+        ignore_existing,
+        True,
+        enforce_owner,
+        use_stored_before_ids,
     )
+
+
+def list_account_resources(query: str = "", provider_type: str = "mailbox", limit: int = 30) -> dict:
+    if provider_type not in {"mailbox", "sms"}:
+        raise ProviderBadRequestError("provider_type must be mailbox or sms")
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+        raise ProviderBadRequestError("limit must be between 1 and 100")
+    limit = min(limit, 100)
+    statement = select(AccountProviderResourceModel, AccountModel).join(
+        AccountModel, AccountModel.id == AccountProviderResourceModel.account_id,
+    ).where(AccountProviderResourceModel.provider_type == provider_type)
+    if query.strip():
+        needle = query.strip()
+        statement = statement.where(
+            AccountProviderResourceModel.resource_value.icontains(needle, autoescape=True)
+            | AccountProviderResourceModel.resource_id.icontains(needle, autoescape=True)
+            | AccountModel.email.icontains(needle, autoescape=True)
+            | AccountProviderResourceModel.provider_key.icontains(needle, autoescape=True)
+        )
+    with Session(engine) as session:
+        total = session.exec(select(func.count()).select_from(statement.subquery())).one()
+        rows = session.exec(statement.order_by(AccountProviderResourceModel.id.desc()).limit(limit)).all()
+    items = [{
+        "id": row.id, "account_id": row.account_id, "account_email": account.email,
+        "platform": account.platform, "provider_type": row.provider_type,
+        "provider_key": row.provider_key, "resource_id": row.resource_id,
+        "resource_value": row.resource_value,
+    } for row, account in rows[:limit]]
+    return {"items": items, "total": total}
+
+
+def _account_resource_mailbox(resource_id: int):
+    with Session(engine) as session:
+        row = session.get(AccountProviderResourceModel, resource_id)
+        if row is None or row.provider_type != "mailbox":
+            raise ProviderHandleNotFoundError("Mailbox account resource not found")
+        account_row = session.get(AccountModel, row.account_id)
+        if account_row is None:
+            raise ProviderHandleNotFoundError("Mailbox account resource not found")
+        credentials = row.get_credentials()
+        extra = credentials.get("extra") or credentials.get("provider_resource") or credentials
+        account = MailboxAccount(
+            email=row.resource_value or account_row.email, account_id=row.resource_id, extra=extra,
+        )
+        key = row.provider_key
+    try:
+        return provider_factory.create_saved_mailbox(key), account, key
+    except Exception as exc:
+        raise ProviderUnavailableError(f"Mailbox provider {key} is unavailable") from exc
+
+
+def wait_mailbox_target(
+    *, session_id: str | None = None, account_resource_id: int | None = None,
+    provider_key: str | None = None, email: str = "", external_id: str = "", extra: dict | None = None,
+    keyword: str = "", timeout: int = 120, code_pattern: str | None = None,
+    ignore_existing: bool = True, link: bool = False,
+) -> dict:
+    direct_requested = any((provider_key, email, external_id, extra))
+    targets = sum((bool(session_id), account_resource_id is not None, direct_requested))
+    if targets != 1:
+        raise ProviderBadRequestError("Provide exactly one mailbox target")
+    if direct_requested and (not provider_key or not (email or external_id)):
+        raise ProviderBadRequestError("Direct mailbox target requires provider_key and email or external_id")
+    if session_id:
+        return (wait_mailbox_link if link else wait_mailbox_code)(
+            session_id,
+            api_key_id=None,
+            keyword=keyword,
+            timeout=timeout,
+            ignore_existing=ignore_existing,
+            enforce_owner=False,
+            use_stored_before_ids=False,
+            **({} if link else {"code_pattern": code_pattern}),
+        )
+    if account_resource_id is not None:
+        mailbox, account, key = _account_resource_mailbox(account_resource_id)
+    else:
+        key = _clean_key(provider_key)
+        try:
+            _enabled("mailbox", key)
+            mailbox = provider_factory.create_saved_mailbox(key)
+        except ProviderError:
+            raise
+        except Exception as exc:
+            raise ProviderUnavailableError(f"Mailbox provider {key} is unavailable") from exc
+        account = MailboxAccount(email=email, account_id=external_id, extra=extra or {})
+    validated_timeout = _validate_timeout(timeout)
+    before_ids = set()
+    try:
+        if ignore_existing:
+            before_ids.update(mailbox.get_current_ids(account) or [])
+        value = (mailbox.wait_for_link(account, keyword=keyword, timeout=validated_timeout, before_ids=before_ids)
+                 if link else mailbox.wait_for_code(account, keyword=keyword, timeout=validated_timeout,
+                    before_ids=before_ids, code_pattern=code_pattern))
+    except TimeoutError as exc:
+        raise ProviderTimeoutError("Mailbox wait timed out") from exc
+    except NotImplementedError as exc:
+        raise ProviderUnsupportedError("Mailbox operation is not supported") from exc
+    except ProviderError:
+        raise
+    except Exception as exc:
+        raise ProviderUpstreamError("Mailbox provider failed") from exc
+    return {"link" if link else "code": value, "provider_key": key, "session_id": None, "email": account.email}
 
 
 def _captcha(provider_key: str | None):
@@ -321,6 +451,7 @@ def rent_sms(
             _cache[handle] = (provider, expires)
         return {
             "id": handle,
+            "external_id": activation.activation_id,
             "phone_number": activation.phone_number,
             "country": resolved_country,
             "provider_key": key,
@@ -347,7 +478,12 @@ def wait_sms_code(
             raise ProviderTimeoutError("SMS code wait timed out")
         merged_result = {**row.get_result(), "code": code}
         _sessions.update(activation_id, result=merged_result)
-        return {"code": code, "provider_key": row.provider_key, "session_id": activation_id}
+        return {
+            "code": code,
+            "provider_key": row.provider_key,
+            "session_id": activation_id,
+            "external_id": row.external_id,
+        }
     except TimeoutError as exc:
         raise ProviderTimeoutError("SMS code wait timed out") from exc
     except ProviderError:
@@ -363,10 +499,16 @@ def _finish_sms(handle: str, api_key_id: int | None, complete: bool, enforce_own
             provider.report_success(row.external_id)
         else:
             provider.cancel(row.external_id)
-        _sessions.update(handle, status="completed" if complete else "cancelled", closed_at=_now())
+        status = "completed" if complete else "cancelled"
+        _sessions.update(handle, status=status, result={**row.get_result(), "status": status}, closed_at=_now())
         with _lock:
             _cache.pop(handle, None)
-        return {"ok": True, "provider_key": row.provider_key, "session_id": handle}
+        return {
+            "ok": True,
+            "provider_key": row.provider_key,
+            "session_id": handle,
+            "external_id": row.external_id,
+        }
     except ProviderError:
         raise
     except Exception as exc:
@@ -379,6 +521,36 @@ def complete_sms(activation_id: str, *, api_key_id: int | None = None, enforce_o
 
 def cancel_sms(activation_id: str, *, api_key_id: int | None = None, enforce_owner: bool = True) -> dict:
     return _finish_sms(activation_id, api_key_id, False, enforce_owner)
+
+
+def sms_external(provider_key: str, external_id: str, action: str, timeout: int = 120) -> dict:
+    key = _clean_key(provider_key)
+    if not key or not isinstance(external_id, str) or not external_id.strip():
+        raise ProviderBadRequestError("provider_key and external_id are required")
+    validated_timeout = _validate_timeout(timeout) if action == "wait_code" else timeout
+    try:
+        definition, setting = _enabled("sms", key)
+        provider = provider_factory.create_configured_provider(
+            definition, {**setting.get_config(), **setting.get_auth()},
+        )
+        if action == "wait_code":
+            code = provider.get_code(external_id, timeout=validated_timeout)
+            if not code:
+                raise ProviderTimeoutError("SMS code wait timed out")
+            return {"code": code, "provider_key": key, "session_id": None, "external_id": external_id}
+        if action == "complete":
+            provider.report_success(external_id)
+        else:
+            provider.cancel(external_id)
+        return {"ok": True, "provider_key": key, "session_id": None, "external_id": external_id}
+    except ProviderError:
+        raise
+    except TimeoutError as exc:
+        raise ProviderTimeoutError("SMS code wait timed out") from exc
+    except NotImplementedError as exc:
+        raise ProviderUnsupportedError("SMS operation is not supported") from exc
+    except Exception as exc:
+        raise ProviderUpstreamError("SMS provider failed") from exc
 
 
 def acquire_proxy(provider_key: str | None = None, allow_static_fallback: bool = True) -> dict:

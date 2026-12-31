@@ -9,6 +9,7 @@ import SettingsPage from '@/pages/SettingsPage'
 import TaskHistory from '@/pages/TaskHistory'
 import ApiKeys from '@/pages/ApiKeys'
 import ApiLogs from '@/pages/ApiLogs'
+import ProviderWorkbench from '@/pages/ProviderWorkbench'
 import UpdateBanner from '@/components/UpdateBanner'
 import {
   ChevronRight,
@@ -22,6 +23,7 @@ import {
   Sun,
   Monitor,
   Users,
+  Wrench,
   PanelLeftClose,
   PanelLeft,
   type LucideIcon,
@@ -38,6 +40,7 @@ const NAV_ITEMS: NavItem[] = [
   { path: '/history', label: '任务', icon: History },
   { path: '/keys', label: 'API 密钥', icon: KeyRound },
   { path: '/logs', label: 'API 日志', icon: ScrollText },
+  { path: '/workbench', label: '服务工作台', icon: Wrench },
 ]
 
 function Sidebar({
@@ -302,6 +305,7 @@ function Shell({
               <Route path="/history" element={<TaskHistory />} />
               <Route path="/keys" element={<ApiKeys />} />
               <Route path="/logs" element={<ApiLogs />} />
+              <Route path="/workbench" element={<ProviderWorkbench />} />
               <Route path="/settings" element={<SettingsPage theme={theme} setTheme={setTheme} />} />
             </Routes>
           </div>
