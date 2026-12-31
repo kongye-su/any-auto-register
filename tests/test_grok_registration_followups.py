@@ -165,7 +165,7 @@ def test_register_task_enqueues_one_oauth_followup_for_saved_protocol_account(mo
     monkeypatch.setattr(register.PlatformRuntime, "create_registration_platform", create_platform)
     monkeypatch.setattr(register.AccountsRepository, "save_registered_account", save_registered_account)
     monkeypatch.setattr(register.proxy_pool, "get_next", lambda: None)
-    monkeypatch.setattr(register, "_mark_outlook_mailbox_event", lambda *_args: None)
+    monkeypatch.setattr(register, "mark_outlook_mailbox_event", lambda *_args: None)
     monkeypatch.setattr(register, "_auto_followup_windsurf_payment", lambda **_kwargs: None)
     monkeypatch.setattr(register.TaskLogsRepository, "append", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(

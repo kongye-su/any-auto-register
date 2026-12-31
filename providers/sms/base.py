@@ -22,6 +22,9 @@ class SmsActivation:
 class BaseSmsProvider(ABC):
     """Base class for SMS verification code providers."""
 
+    api_key: str = ""
+    default_service: str = ""
+    default_country: str = ""
     auto_report_success_on_code = True
 
     @abstractmethod
@@ -69,6 +72,24 @@ class BaseSmsProvider(ABC):
 
     def rent_for_verification(self, *, service: str, country: str, log: Callable[[str], None]) -> SmsActivation:
         return self.get_number(service=service, country=country)
+
+    def get_balance(self) -> float:
+        raise NotImplementedError(f"{self.__class__.__name__} 暂不支持 get_balance()")
+
+    def get_countries(self) -> list:
+        raise NotImplementedError(f"{self.__class__.__name__} 暂不支持 get_countries()")
+
+    def get_services(self, country: str | int | None = None, lang: str = "cn") -> list:
+        raise NotImplementedError(f"{self.__class__.__name__} 暂不支持 get_services()")
+
+    def get_prices(self, service: str | None = None, country: str | int | None = None) -> dict:
+        raise NotImplementedError(f"{self.__class__.__name__} 暂不支持 get_prices()")
+
+    def get_top_countries(self, service: str | None = None) -> list[dict]:
+        raise NotImplementedError(f"{self.__class__.__name__} 暂不支持 get_top_countries()")
+
+    def get_best_country(self, service: str | None = None, *, min_stock: int = 20, max_price: float = 0) -> str | None:
+        raise NotImplementedError(f"{self.__class__.__name__} 暂不支持 get_best_country()")
 
 
 class PhoneCallbackController:

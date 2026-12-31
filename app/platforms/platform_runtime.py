@@ -17,9 +17,8 @@ from core.schemas import (
     PlatformDescriptor,
     RefreshedTokens,
 )
-from platforms.base import BasePlatform, OAuthWorker, RegisterConfig
+from platforms.base import BasePlatform, MailboxProtocol, OAuthWorker, RegisterConfig
 from platforms.registry import get, list_platforms, load_all
-from providers.mailbox.base import BaseMailbox
 
 from app.providers import provider_factory
 
@@ -204,7 +203,7 @@ class PlatformRuntime:
         )
 
     def create_registration_platform(
-        self, platform: str, config: RegisterConfig, *, mailbox: BaseMailbox | None,
+        self, platform: str, config: RegisterConfig, *, mailbox: MailboxProtocol | None,
     ) -> BasePlatform:
         return get(platform)(config=config, mailbox=mailbox)
 

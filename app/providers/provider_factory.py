@@ -4,8 +4,9 @@ from __future__ import annotations
 import logging
 
 from providers import create_provider
+from providers.captcha import solver_manager
 from providers.captcha.base import BaseCaptcha
-from providers.mailbox.base import BaseMailbox, FallbackMailbox
+from providers.mailbox.base import BaseMailbox, FallbackMailbox, MailboxAccount
 from providers.sms.base import BaseSmsProvider, PhoneCallbackController
 from providers.vision.base import BaseVision
 from db.config_store import config_store
@@ -23,34 +24,24 @@ SOLVER_AUTOSTART_KEY = "local_solver_autostart"
 
 
 def startup_all(autostart_solver: bool | None = None) -> None:
-    from providers.captcha import solver_manager
-
     if autostart_solver is None:
         autostart_solver = config_store.get(SOLVER_AUTOSTART_KEY) == "true"
     solver_manager.startup(bool(autostart_solver))
 
 
 def shutdown_all() -> None:
-    from providers.captcha import solver_manager
-
     solver_manager.shutdown()
 
 
 def is_solver_running() -> bool:
-    from providers.captcha import solver_manager
-
     return solver_manager.is_running()
 
 
 def get_solver_status() -> dict:
-    from providers.captcha import solver_manager
-
     return solver_manager.get_status()
 
 
 def restart_solver_async() -> None:
-    from providers.captcha import solver_manager
-
     solver_manager.restart_async()
 
 
@@ -140,6 +131,71 @@ def create_saved_mailbox(provider_key: str) -> BaseMailbox:
         raise RuntimeError(f"邮箱 provider 不存在: {provider_key}")
     config = ProviderSettingsRepository().resolve_runtime_settings("mailbox", provider_key)
     return create_configured_provider(definition, config)
+
+
+def _outlook_mailbox_account_from_platform_account(account) -> MailboxAccount | None:
+    extra = dict(getattr(account, "extra", {}) or {})
+    resources = list(extra.get("provider_resources") or [])
+    identity = dict(extra.get("identity") or {})
+    if isinstance(identity.get("provider_resource"), dict):
+        resources.append(identity["provider_resource"])
+    for item in resources:
+        if not isinstance(item, dict):
+            continue
+        provider_name = str(item.get("provider_name") or item.get("provider") or "").strip().lower()
+        if provider_name not in {"outlook_email", "outlook_email_api"}:
+            continue
+        handle = str(item.get("handle") or item.get("email") or getattr(account, "email", "") or "").strip()
+        resource_id = str(item.get("resource_identifier") or item.get("account_id") or "").strip()
+        if not handle:
+            continue
+        return MailboxAccount(
+            email=handle,
+            account_id=resource_id,
+            extra={"provider_resource": item},
+        )
+    return None
+
+
+def _resolve_outlook_mailbox_for_tagging(shared_mailbox, mailbox_account: MailboxAccount):
+    if shared_mailbox is not None:
+        if hasattr(shared_mailbox, "mark_registration_success") or hasattr(shared_mailbox, "mark_plus_success"):
+            return shared_mailbox
+        resolver = getattr(shared_mailbox, "_resolve_mailbox", None)
+        if callable(resolver):
+            try:
+                resolved = resolver(mailbox_account)
+                if hasattr(resolved, "mark_registration_success") or hasattr(resolved, "mark_plus_success"):
+                    return resolved
+            except Exception:
+                pass
+
+    try:
+        return create_saved_mailbox("outlook_email_api")
+    except Exception:
+        return None
+
+
+def mark_outlook_mailbox_event(shared_mailbox, account, event: str, log_fn) -> None:
+    mailbox_account = _outlook_mailbox_account_from_platform_account(account)
+    if mailbox_account is None:
+        return
+    mailbox = _resolve_outlook_mailbox_for_tagging(shared_mailbox, mailbox_account)
+    if mailbox is None:
+        return
+    try:
+        if event == "registration_success":
+            applied = mailbox.mark_registration_success(mailbox_account)
+            label = "注册成功"
+        elif event == "plus_success":
+            applied = mailbox.mark_plus_success(mailbox_account)
+            label = "Plus 开通成功"
+        else:
+            return
+        if applied:
+            log_fn(f"outlookEmail {label}后已打标签: {', '.join(applied)}")
+    except Exception as exc:
+        log_fn(f"outlookEmail 自动打标签失败（忽略）: {exc}", level="warning")
 
 
 def _create_vision_provider(definition: ProviderDefinitionModel, config: dict) -> BaseVision:

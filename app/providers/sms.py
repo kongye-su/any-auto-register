@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from app.providers.provider_factory import create_sms_driver
 from db.provider_settings_repository import ProviderSettingsRepository
-from providers.sms.herosms import HeroSmsProvider
+from providers.sms.base import BaseSmsProvider
 
 _SMS_PROVIDER_KEYS = {"herosms": "herosms", "smsbower": "smsbower_api"}
 
 
-def create_provider(name: str, *, api_key: str = "", service: str = "", country: str = "", proxy: str = "") -> HeroSmsProvider:
+def create_provider(name: str, *, api_key: str = "", service: str = "", country: str = "", proxy: str = "") -> BaseSmsProvider:
     provider_key = _SMS_PROVIDER_KEYS[name]
     config = ProviderSettingsRepository().resolve_runtime_settings("sms", provider_key)
     overrides = {f"{name}_api_key": api_key, "sms_service": service, "sms_country": country, "sms_proxy": proxy}

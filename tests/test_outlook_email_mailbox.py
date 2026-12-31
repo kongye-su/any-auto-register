@@ -417,7 +417,7 @@ def test_outlook_email_provider_definition_and_factory_are_wired():
 
 
 def test_register_success_marks_outlook_email_resource():
-    from app.tasks.task_handlers.register import _mark_outlook_mailbox_event
+    from app.providers.provider_factory import mark_outlook_mailbox_event
 
     account = SimpleNamespace(
         email="registered@outlook.com",
@@ -445,7 +445,7 @@ def test_register_success_marks_outlook_email_resource():
     log_lines: list[tuple[str, str]] = []
     logger = SimpleNamespace(log=lambda message, level="info": log_lines.append((level, message)))
 
-    _mark_outlook_mailbox_event(mailbox, account, "registration_success", logger)
+    mark_outlook_mailbox_event(mailbox, account, "registration_success", logger.log)
 
     assert mailbox.marked == [("registered@outlook.com", "42")]
     assert log_lines == [("info", "outlookEmail 注册成功后已打标签: 已注册")]
