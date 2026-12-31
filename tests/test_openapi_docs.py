@@ -1,0 +1,169 @@
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+from fastapi import FastAPI
+from fastapi.openapi.models import OpenAPI
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
+
+from api.openapi import build_api_openapi, build_v1_openapi, iter_routes
+from api.schemas import V1ErrorResponse
+from db.database import ApiCallLogModel, engine
+from main import app
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILDERS = {"v1": build_v1_openapi, "api": build_api_openapi}
+
+
+def find_shadowed_routes(app: FastAPI) -> list[tuple[str, str, str]]:
+    """Return (path, method, earlier matching path) in registration order."""
+    previous = []
+    shadowed = []
+    for route in iter_routes(app.routes):
+        if not getattr(route, "methods", None):
+            continue
+        for earlier in previous:
+            if earlier.path_regex.fullmatch(route.path):
+                for method in sorted(earlier.methods & route.methods):
+                    shadowed.append((route.path, method, earlier.path))
+        previous.append(route)
+    return shadowed
+
+
+def test_route_shadowing():
+    sample = FastAPI()
+    sample.get("/tasks/{task_id}")(lambda: None)
+    sample.post("/tasks/logs")(lambda: None)
+    sample.get("/tasks/logs")(lambda: None)
+    assert find_shadowed_routes(sample) == [("/tasks/logs", "GET", "/tasks/{task_id}")]
+    # shortcut: /api/tasks/logs is shadowed, check both domains after the Wave 3B move.
+    assert not [item for item in find_shadowed_routes(app) if item[0].startswith("/v1/")]
+
+
+@pytest.mark.parametrize("domain", BUILDERS)
+def test_domain_contract_and_drift(domain):
+    spec = BUILDERS[domain](app)
+    assert OpenAPI.model_validate(spec).openapi == "3.1.0"
+    expected = {
+        (path, method)
+        for path, methods in app.openapi()["paths"].items()
+        if path.startswith(f"/{domain}/")
+        for method in methods
+    }
+    actual = {(path, method) for path, methods in spec["paths"].items() for method in methods}
+    assert actual and actual == expected
+    assert f"/{domain}/openapi.json" not in spec["paths"]
+    assert "/v1/docs" not in spec["paths"]
+    document = ROOT / "docs" / f"openapi-{domain}.yaml"
+    published = document.exists()
+    if published:
+        saved = yaml.safe_load(document.read_text(encoding="utf-8"))
+        assert saved == spec, f"{document} is out of sync. Run scripts/export_openapi.py --only {domain}"
+    for path, method in actual:
+        operation = spec["paths"][path][method]
+        assert operation["summary"] and operation["tags"]
+        if not published:
+            continue
+        for status, response in operation["responses"].items():
+            content = response.get("content", {})
+            if status.startswith("2") and "application/json" in content:
+                assert content["application/json"].get("schema"), (method, path, status)
+
+
+def test_schema_and_spa_routes_are_excluded():
+    sample = FastAPI()
+    for path in ("/v1/docs", "/v1/openapi.json", "/api/openapi.json", "/{full_path:path}"):
+        sample.get(path)(lambda: None)
+    assert build_v1_openapi(sample)["paths"] == {}
+    assert build_api_openapi(sample)["paths"] == {}
+
+
+def test_v1_security_scopes_and_responses():
+    spec = build_v1_openapi(app)
+    assert spec["components"]["securitySchemes"] == {
+        "ApiKeyAuth": {"type": "apiKey", "in": "header", "name": "X-API-Key"},
+        "BearerApiKeyAuth": {"type": "http", "scheme": "bearer"},
+    }
+    schemas = spec["components"]["schemas"]
+    assert schemas["V1ErrorResponse"] == V1ErrorResponse.model_json_schema()
+    assert "LoginRequest" not in schemas
+    for path, methods in spec["paths"].items():
+        for operation in methods.values():
+            assert operation["security"] == [{"ApiKeyAuth": []}, {"BearerApiKeyAuth": []}]
+            assert "scope" in operation["description"].lower(), path
+            responses = operation["responses"]
+            assert {"400", "401", "403", "413"} <= responses.keys()
+            assert "422" not in responses
+            for status, response in responses.items():
+                assert response["headers"]["X-Request-Id"]["schema"]["type"] == "string"
+                if status.startswith(("4", "5")):
+                    assert response["content"]["application/json"]["schema"] == {
+                        "$ref": "#/components/schemas/V1ErrorResponse"
+                    }
+    wait = spec["paths"]["/v1/mailbox/accounts/{mailbox_id}/wait-link"]["post"]
+    assert "mailbox" in wait["description"]
+    assert {"404", "501", "502", "504"} <= wait["responses"].keys()
+    assert "503" in spec["paths"]["/v1/mailbox/accounts"]["post"]["responses"]
+
+
+def test_management_security():
+    spec = build_api_openapi(app)
+    assert spec["components"]["securitySchemes"] == {
+        "SessionCookieAuth": {"type": "apiKey", "in": "cookie", "name": "_auth"},
+        "SessionBearerAuth": {"type": "http", "scheme": "bearer"},
+    }
+    protected = [{"SessionCookieAuth": []}, {"SessionBearerAuth": []}]
+    public = {"/api/health", "/api/ready", "/api/auth/session"}
+    for path, methods in spec["paths"].items():
+        for operation in methods.values():
+            assert operation["security"] == ([] if path in public else protected), path
+
+    sample = FastAPI()
+    for method in ("GET", "POST", "DELETE", "PATCH"):
+        sample.add_api_route("/api/auth/session", lambda: None, methods=[method])
+    session = build_api_openapi(sample)["paths"]["/api/auth/session"]
+    for method in ("get", "post", "delete"):
+        assert session[method]["security"] == []
+    assert session["patch"]["security"] == protected
+
+
+def test_v1_schema_is_public_and_unaudited(monkeypatch):
+    monkeypatch.setenv("APP_PASSWORD", "docs-test-password")
+    client = TestClient(app)
+    response = client.get("/v1/openapi.json")
+    assert response.status_code == 200
+    assert response.json() == build_v1_openapi(app)
+    assert "docs-test-password" not in response.text
+    with Session(engine) as session:
+        assert session.exec(select(ApiCallLogModel)).first() is None
+    assert client.get("/v1/providers").status_code == 401
+
+
+def test_management_schema_uses_session_auth(monkeypatch):
+    client = TestClient(app)
+    monkeypatch.delenv("APP_PASSWORD", raising=False)
+    response = client.get("/api/openapi.json")
+    assert response.status_code == 200
+    assert response.json() == build_api_openapi(app)
+    monkeypatch.setenv("APP_PASSWORD", "docs-test-password")
+    assert client.get("/api/openapi.json").status_code == 401
+    login = client.post(app.url_path_for("auth_login"), json={"password": "docs-test-password"})
+    assert login.is_success
+    authenticated = client.get("/api/openapi.json")
+    assert authenticated.status_code == 200
+    assert authenticated.json() == response.json()
+
+
+def test_deterministic_export(tmp_path):
+    script = ROOT / "scripts" / "export_openapi.py"
+    for directory in (tmp_path / "first", tmp_path / "second"):
+        subprocess.run([sys.executable, str(script), "--output-dir", str(directory)], check=True)
+    for domain, build in BUILDERS.items():
+        name = f"openapi-{domain}.yaml"
+        data = (tmp_path / "first" / name).read_bytes()
+        assert data.endswith(b"\n")
+        assert data == (tmp_path / "second" / name).read_bytes()
+        assert yaml.safe_load(data) == build(app)

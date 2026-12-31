@@ -2,9 +2,9 @@
 
 ## 1. OpenAPI 基础设施与公共 Schema
 
-- [ ] 1.1 在 `requirements.txt` 中添加 `pyyaml>=6.0`，新增 `api/schemas.py` 定义公共 Pydantic 模型（分页、通用操作结果、管理端错误 `ErrorDetail`、外部 `/v1` 错误 `V1ErrorResponse`），并运行 `python -c "import yaml, api.schemas"` 验证导入正常
-- [ ] 1.2 新增 `api/openapi.py` 实现 `build_v1_openapi(app)` 与 `build_api_openapi(app)`，按 `/v1/*` 与 `/api/*` 分域过滤路由并注入对应安全方案（`ApiKeyAuth`/`BearerApiKeyAuth` 与 `SessionCookieAuth`/`SessionBearerAuth`）、`X-Request-Id` 响应头及错误模型，验证生成结果均为合法 OAS 3.1.0 结构且零跨界泄漏
-- [ ] 1.3 在 `main.py` 暴露 `GET /v1/openapi.json`（在 `V1GatewayMiddleware` 放行免 Key 读取且不写 `api_call_logs`）与 `GET /api/openapi.json`，新增 `scripts/export_openapi.py` 导出 `docs/openapi-v1.yaml` 与 `docs/openapi-api.yaml`，并新增 `tests/test_openapi_docs.py` 覆盖免鉴权读取、零路由遮蔽与防漂移校验
+- [x] 1.1 在 `requirements.txt` 中添加 `pyyaml>=6.0`，新增 `api/schemas.py` 定义公共 Pydantic 模型（分页、通用操作结果、管理端错误 `ErrorDetail`、外部 `/v1` 错误 `V1ErrorResponse`），并运行 `python -c "import yaml, api.schemas"` 验证导入正常
+- [x] 1.2 新增 `api/openapi.py` 实现 `build_v1_openapi(app)` 与 `build_api_openapi(app)`，按 `/v1/*` 与 `/api/*` 分域过滤路由并注入对应安全方案（`ApiKeyAuth`/`BearerApiKeyAuth` 与 `SessionCookieAuth`/`SessionBearerAuth`）、`X-Request-Id` 响应头及错误模型，验证生成结果均为合法 OAS 3.1.0 结构且零跨界泄漏
+- [x] 1.3 在 `main.py` 暴露 `GET /v1/openapi.json`（在 `V1GatewayMiddleware` 放行免 Key 读取且不写 `api_call_logs`）与 `GET /api/openapi.json`，新增 `scripts/export_openapi.py` 导出 `docs/openapi-v1.yaml` 与 `docs/openapi-api.yaml`，并新增 `tests/test_openapi_docs.py` 覆盖免鉴权读取、零路由遮蔽与防漂移校验
 
 ## 2. 对外 `/v1/*` API Key 服务接口 RESTful 对齐与类型化
 

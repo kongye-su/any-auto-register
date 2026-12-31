@@ -119,7 +119,11 @@ class V1GatewayMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not is_v1_path(scope["path"]):
+        if (
+            scope["type"] != "http"
+            or not is_v1_path(scope["path"])
+            or (scope["method"] == "GET" and scope["path"] == "/v1/openapi.json")
+        ):
             await self.app(scope, receive, send)
             return
 

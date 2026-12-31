@@ -34,6 +34,7 @@ from api.config import router as config_router
 from api.health import router as health_router
 from api.lifecycle import router as lifecycle_router
 from api.oauth import router as oauth_router
+from api.openapi import build_api_openapi, build_v1_openapi
 from api.platforms import router as platforms_router
 from api.provider_definitions import router as provider_definitions_router
 from api.provider_settings import router as provider_settings_router
@@ -130,6 +131,16 @@ app.include_router(task_logs_router, prefix="/api")
 app.include_router(system_router, prefix="/api")
 app.include_router(provider_v1_router, prefix="/v1")
 app.include_router(provider_workbench_router, prefix="/api")
+
+
+@app.get("/v1/openapi.json", include_in_schema=False)
+def v1_openapi():
+    return build_v1_openapi(app)
+
+
+@app.get("/api/openapi.json", include_in_schema=False)
+def api_openapi():
+    return build_api_openapi(app)
 
 
 _static_dir = os.path.join(os.path.dirname(__file__), "static")
