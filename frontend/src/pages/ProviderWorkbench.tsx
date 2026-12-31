@@ -4,7 +4,7 @@ import { Copy, History, LoaderCircle, Mail, MessageSquare, RefreshCw, Trash2 } f
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
-  SESSION_TYPES, buildQuery, buildWorkbenchPayload, parseWorkbenchExtra, providerError, workbenchDomain,
+  SESSION_TYPES, buildQuery, buildWorkbenchPayload, mailboxDirectFields, providerError, workbenchDomain,
   type AccountResourceItem, type ProviderOption, type ProviderPage, type SessionItem, type WorkbenchAction, type WorkbenchDomain,
 } from '@/lib/provider-api'
 import { apiFetch, cn } from '@/lib/utils'
@@ -136,25 +136,6 @@ function SessionPicker({ domain, id, onSelect, created, revision }: {
   )
 }
 
-function ExtraField() {
-  const [error, setError] = useState('')
-  return (
-    <details>
-      <summary className="cursor-pointer text-[var(--text-secondary)]">附加参数 extra（可选 JSON 对象）</summary>
-      <textarea name="extra" aria-label="extra JSON" rows={3} className="control-surface control-surface-mono mt-2"
-        placeholder="{}" aria-invalid={!!error} onChange={e => {
-          try {
-            parseWorkbenchExtra(e.target.value)
-            setError('')
-          } catch (err) {
-            setError(providerError(err))
-          }
-        }} />
-      {error && <p role="alert" className="text-xs text-red-500">{error}</p>}
-    </details>
-  )
-}
-
 function ResultHistory({ entries, clear }: { entries: Entry[]; clear: () => void }) {
   return (
     <Card className="min-w-0 p-0">
@@ -185,6 +166,7 @@ function Workbench({ initialId }: { initialId: string }) {
   const [domain, setDomain] = useState(workbenchDomain(initialId))
   const [source, setSource] = useState<Source>('session')
   const [sessionIds, setSessionIds] = useState({ mailbox: domain === 'mailbox' ? initialId : '', sms: domain === 'sms' ? initialId : '' })
+  const [directProviderKeys, setDirectProviderKeys] = useState<Record<WorkbenchDomain, string>>({ mailbox: '', sms: '' })
   const [created, setCreated] = useState<Partial<Record<WorkbenchDomain, Session>>>({})
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState<WorkbenchAction>()
@@ -194,7 +176,13 @@ function Workbench({ initialId }: { initialId: string }) {
   const sms = domain === 'sms'
   const creating = source === 'create'
   const loading = providers.loading
+  const directProviderKey = directProviderKeys[domain]
+  const selectedDirectProvider = source === 'direct'
+    ? providers.data?.[domain].find(item => item.provider_key === directProviderKey)
+    : undefined
+  const directFields = !sms && selectedDirectProvider ? mailboxDirectFields(selectedDirectProvider) : undefined
   const selectSession = (id: string) => setSessionIds(previous => ({ ...previous, [domain]: id }))
+  const selectDirectProvider = (key: string) => setDirectProviderKeys(previous => ({ ...previous, [domain]: key }))
   const refresh = () => setRevision(value => value + 1)
 
   async function run(action: WorkbenchAction, form: FormData) {
@@ -202,7 +190,7 @@ function Workbench({ initialId }: { initialId: string }) {
     setError('')
     let body: string
     try {
-      body = JSON.stringify(buildWorkbenchPayload(action, form))
+      body = JSON.stringify(buildWorkbenchPayload(action, form, directFields))
     } catch (err) {
       setError(providerError(err))
       return
@@ -302,7 +290,13 @@ function Workbench({ initialId }: { initialId: string }) {
               {(creating || source === 'direct') && (
                 <div key={source} className="space-y-4">
                   <label className="block">服务商
-                    <select name="provider_key" defaultValue="" className="control-surface mt-2">
+                    <select
+                      name="provider_key"
+                      value={creating ? undefined : (selectedDirectProvider?.provider_key || '')}
+                      defaultValue={creating ? '' : undefined}
+                      onChange={creating ? undefined : e => selectDirectProvider(e.target.value)}
+                      className="control-surface mt-2"
+                    >
                       <option value="">{creating ? '默认策略' : '请选择服务商'}</option>
                       {providers.data?.[domain].map(item => (
                         <option key={item.provider_key} value={item.provider_key} title={item.description}>
@@ -318,14 +312,27 @@ function Workbench({ initialId }: { initialId: string }) {
                       <label>国家或地区（可选）<input name="country" className="control-surface mt-2" /></label>
                     </div>
                   )}
-                  {!creating && (
-                    <>
-                      {!sms && <label className="block">邮箱<input name="email" className="control-surface mt-2" /></label>}
-                      <label className="block">外部 ID{sms && '（activation_id）'}
-                        <input name="external_id" className="control-surface mt-2" />
-                      </label>
-                      {!sms && <ExtraField />}
-                    </>
+                  {!creating && sms && (
+                    <label className="block">外部 ID（activation_id）
+                      <input name="external_id" className="control-surface mt-2" />
+                    </label>
+                  )}
+                  {!creating && !sms && (
+                    selectedDirectProvider && directFields ? (
+                      <div key={selectedDirectProvider.provider_key} className="space-y-4">
+                        {directFields.includes('email') && (
+                          <label className="block">邮箱<input name="email" className="control-surface mt-2" /></label>
+                        )}
+                        {directFields.includes('external_id') && (
+                          <label className="block">
+                            外部 ID{selectedDirectProvider.external_id_label && `（${selectedDirectProvider.external_id_label}）`}
+                            <input name="external_id" className="control-surface mt-2" />
+                          </label>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[var(--text-muted)]">请先选择服务商，将根据服务商自动显示所需字段。</p>
+                    )
                   )}
                 </div>
               )}
