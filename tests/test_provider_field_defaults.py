@@ -96,7 +96,6 @@ def test_custom_key_is_preserved_in_settings_and_runtime(instant_mail_definition
     ("captcha", "yescaptcha_api", ["yescaptcha_key"]),
     ("captcha", "twocaptcha_api", ["twocaptcha_key"]),
     ("sms", "sms_activate_api", ["sms_activate_api_key"]),
-    ("proxy", "api_extract", ["proxy_username", "proxy_password"]),
 ])
 def test_save_routes_marked_fields_to_auth(provider_type, provider_key, keys):
     definitions = ProviderDefinitionsRepository()

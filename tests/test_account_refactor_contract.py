@@ -64,22 +64,9 @@ def test_config_options_include_dynamic_proxy_providers(client):
     assert response.status_code == 200
     data = response.json()
     keys = {item["value"] for item in data["proxy_providers"]}
-    assert {"api_extract", "rotating_gateway"} <= keys
-    assert data["proxy_drivers"]
+    assert not {"api_extract", "rotating_gateway"} & keys
+    assert data["proxy_drivers"] == []
     assert isinstance(data["proxy_settings"], list)
-
-
-def test_proxy_provider_test_endpoint_uses_selected_driver(client, monkeypatch):
-    from providers.proxy.api_extract import ApiExtractProvider
-
-    monkeypatch.setattr(ApiExtractProvider, "get_proxy", lambda self: "http://127.0.0.1:8080")
-    response = client.post("/api/provider-settings/test", json={
-        "provider_type": "proxy", "provider_key": "api_extract",
-        "config": {"proxy_api_url": "https://proxy.example/api"},
-    })
-    assert response.status_code == 200
-    assert response.json()["ok"] is True
-    assert response.json()["proxy"] == "http://127.0.0.1:8080"
 
 
 def test_phase_one_plugins_declare_capabilities_and_override_api_is_removed():
