@@ -6,6 +6,7 @@ import { TaskLogPanel } from '@/components/tasks/TaskLogPanel'
 import { Button } from '@/components/ui/button'
 import {
   buildGrokOAuthRequest,
+  GROK_OAUTH_TASKS_PATH,
   clampGrokOAuthConcurrency,
   type GrokOAuthMode,
 } from '@/lib/grok-oauth'
@@ -59,7 +60,7 @@ export function GrokOAuthModal({
     setStarting(true)
     setError('')
     try {
-      const task = await apiFetch('/oauth/grok', {
+      const task = await apiFetch(GROK_OAUTH_TASKS_PATH, {
         method: 'POST',
         body: JSON.stringify(buildGrokOAuthRequest(selectedIds, {
           mode,

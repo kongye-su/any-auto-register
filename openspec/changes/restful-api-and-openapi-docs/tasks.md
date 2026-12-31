@@ -19,8 +19,8 @@
 
 ## 4. 账号、平台动作与 OAuth 域 RESTful 整理
 
-- [ ] 4.1 重构 `api/accounts.py` 与 `api/account_checks.py`：将 20 个导出路由收敛为 `GET /api/accounts/exports` 与 `POST /api/accounts/exports`（统一 `format` 字段），将 12 个导入路由收敛为 `POST /api/accounts/imports`，将 `POST /api/accounts/delete` 改为 `DELETE /api/accounts` 与 `DELETE /api/accounts/{account_id}`，将 `POST /api/accounts/check` 改为 `POST /api/accounts/checks`（`202`），`POST /api/accounts` 返回 `201`，补齐全部响应模型并运行 `pytest tests/test_api_accounts.py tests/test_api_account_imports.py tests/test_api_account_checks.py -v` 通过
-- [ ] 4.2 重构 `api/actions.py`、`api/platforms.py` 与 `api/oauth.py`：调整为 `GET /api/platforms/{platform}/actions`、`GET /api/platforms/{platform}/capabilities`、`POST /api/accounts/{account_id}/actions/{action_id}`（`202`）与 `POST /api/platforms/grok/oauth-tasks`（`202`），补齐强类型响应模型；同步更新 `tests/test_api_platforms.py`、`tests/test_grok_oauth_api.py` 及前端账号/导出/导入/OAuth 组件并验证后端与 `npm test` 均通过
+- [x] 4.1 重构 `api/accounts.py` 与 `api/account_checks.py`：将 20 个导出路由收敛为 `GET /api/accounts/exports` 与 `POST /api/accounts/exports`（统一 `format` 字段），将 12 个导入路由收敛为 `POST /api/accounts/imports`，将 `POST /api/accounts/delete` 改为 `DELETE /api/accounts` 与 `DELETE /api/accounts/{account_id}`，将 `POST /api/accounts/check` 改为 `POST /api/accounts/checks`（`202`），`POST /api/accounts` 返回 `201`，补齐全部响应模型并运行 `pytest tests/test_api_accounts.py tests/test_api_account_imports.py tests/test_api_account_checks.py -v` 通过
+- [x] 4.2 重构 `api/actions.py`、`api/platforms.py` 与 `api/oauth.py`：调整为 `GET /api/platforms/{platform}/actions`、`GET /api/platforms/{platform}/capabilities`、`POST /api/accounts/{account_id}/actions/{action_id}`（`202`）与 `POST /api/platforms/grok/oauth-tasks`（`202`），补齐强类型响应模型；同步更新 `tests/test_api_platforms.py`、`tests/test_grok_oauth_api.py` 及前端账号/导出/导入/OAuth 组件并验证后端与 `npm test` 均通过
 
 ## 5. 任务、任务日志、代理与生命周期域 RESTful 整理
 

@@ -34,12 +34,14 @@ export type GrokExportFilters = {
 }
 
 export function buildGrokExportRequest(
+  format: GrokExportMode,
   selectedIds: number[],
   filters: GrokExportFilters,
 ) {
   const hasSelection = selectedIds.length > 0
   return {
     platform: 'grok',
+    format,
     ids: hasSelection ? selectedIds : [],
     select_all: !hasSelection,
     account_type: hasSelection ? null : filters.accountType || null,

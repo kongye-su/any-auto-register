@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import io
-from typing import Optional
+from datetime import datetime
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PositiveInt, model_validator
 
+from api.schemas import DeletedCountResponse, ErrorDetail
 from app.accounts.account_exports import AccountExportsService, ExportArtifact
 from app.accounts.account_imports import AccountImportService
 from app.accounts.accounts import (
@@ -17,6 +19,36 @@ router = APIRouter(prefix="/accounts", tags=["accounts"])
 service = AccountsService()
 exports_service = AccountExportsService()
 imports_service = AccountImportService()
+
+
+_EXPORT_FORMATS = {
+    "json": ("export_chatgpt_json", None),
+    "csv": ("export_chatgpt_csv", None),
+    "sub2api": ("export_chatgpt_sub2api", None),
+    "cpa": ("export_chatgpt_cpa", None),
+    "kiro-go": ("export_kiro_go", "kiro"),
+    "any2api": ("export_any2api", None),
+    "grok-sso": ("export_grok_sso", "grok"),
+    "grok-cpa": ("export_grok_cpa", "grok"),
+    "grok": ("export_grok", "grok"),
+    "chatgpt": ("export_chatgpt", "chatgpt"),
+    "kiro": ("export_kiro", "kiro"),
+    "cursor": ("export_cursor", "cursor"),
+    "windsurf": ("export_windsurf", "windsurf"),
+    "anything": ("export_anything", "anything"),
+    "blink": ("export_blink", "blink"),
+    "cerebras": ("export_cerebras", "cerebras"),
+    "openblocklabs": ("export_openblocklabs", "openblocklabs"),
+    "tavily": ("export_tavily", "tavily"),
+    "trae": ("export_trae", "trae"),
+}
+_PLATFORM_IMPORTS = {
+    "chatgpt", "kiro", "cursor", "windsurf", "anything", "blink", "cerebras",
+    "openblocklabs", "tavily", "trae", "grok",
+}
+_BAD_REQUEST = {400: {"model": ErrorDetail}}
+_NOT_FOUND = {404: {"model": ErrorDetail}}
+
 
 class AccountCreateRequest(BaseModel):
     platform: str
@@ -43,15 +75,19 @@ class AccountUpdateRequest(BaseModel):
 
 
 class ImportRequest(BaseModel):
-    platform: Optional[str] = None
-    lines: list[str] = Field(default_factory=list)
+    platform: str = Field(min_length=1, pattern=r"\S")
+    lines: list[str] | None = None
+    text: str | None = None
 
-
-class PlatformImportRequest(BaseModel):
-    text: str = ""
+    @model_validator(mode="after")
+    def require_one_source(self) -> ImportRequest:
+        if (self.lines is None) == (self.text is None):
+            raise ValueError("Provide either lines or text")
+        return self
 
 
 class BatchExportRequest(BaseModel):
+    format: str = Field(json_schema_extra={"enum": list(_EXPORT_FORMATS)})
     platform: str = "chatgpt"
     ids: list[int] = Field(default_factory=list)
     select_all: bool = False
@@ -61,22 +97,108 @@ class BatchExportRequest(BaseModel):
     subscription_plan: Optional[str] = None
     credential_status: Optional[str] = None
     oauth_status: Optional[str] = None
-    email_service_filter: Optional[str] = None
     search_filter: Optional[str] = None
 
 
 class AccountDeleteRequest(BaseModel):
     platform: str
-    ids: list[int] = Field(default_factory=list)
+    ids: list[PositiveInt]
+
+
+class AccountStateResponse(BaseModel):
+    account_status: str
+    actual_email: str
+    checked_at: datetime | None
+    check_error: str
+    updated_at: datetime
+
+
+class AccountSubscriptionResponse(BaseModel):
+    subscription_status: str
+    subscription_plan: str
+    expires_at: datetime | None
+    usage: dict[str, Any]
+    updated_at: datetime
+
+
+class AccountCredentialsResponse(BaseModel):
+    data: dict[str, Any]
+    status: str | None
+    checked_at: datetime | None
+    check_error: str
+    updated_at: datetime
+
+
+class AccountOAuthResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    expires_at: datetime | None
+    last_refresh_at: datetime | None
+    extra: dict[str, Any]
+    status: str | None
+    checked_at: datetime | None
+    check_error: str
+
+
+class AccountProviderResourceResponse(BaseModel):
+    id: int
+    provider_type: str
+    provider_key: str
+    resource_id: str
+    resource_value: str
+    credentials: dict[str, Any]
+
+
+class AccountResponse(BaseModel):
+    id: int
+    platform: str
+    email: str
+    password: str
+    account_type: str
+    extra: dict[str, Any]
+    state: AccountStateResponse | None
+    subscription: AccountSubscriptionResponse | None
+    credentials: AccountCredentialsResponse | None
+    oauth: AccountOAuthResponse | None
+    provider_resources: list[AccountProviderResourceResponse]
+    display_summary: dict[str, Any]
+    created_at: datetime | None
+
+
+class AccountListResponse(BaseModel):
+    total: int
+    page: int
+    items: list[AccountResponse]
+
+
+class AccountStatsResponse(BaseModel):
+    total: int
+    by_platform: dict[str, int]
+    by_account_type: dict[str, int]
+    by_account_status: dict[str, int]
+    by_subscription_status: dict[str, int]
+    by_subscription_plan: dict[str, int]
+    by_credential_status: dict[str, int]
+    by_oauth_status: dict[str, int]
+
+
+class AccountImportResponse(BaseModel):
+    created: int
+    platform: str | None = None
+    skipped: int = 0
+    status: Literal["ok", "partial", "not_implemented"] = "ok"
+    message: str | None = None
+    received_lines: int = 0
+    received_items: int = 0
+    errors: list[str] = Field(default_factory=list)
+
+
+class AccountDeleteResponse(DeletedCountResponse):
+    requested: int
 
 
 def _stream_artifact(artifact: ExportArtifact) -> StreamingResponse:
-    if isinstance(artifact.content, io.BytesIO):
-        body = artifact.content
-    elif isinstance(artifact.content, bytes):
-        body = iter([artifact.content])
-    else:
-        body = iter([artifact.content])
+    body = artifact.content if isinstance(artifact.content, io.BytesIO) else iter([artifact.content])
     return StreamingResponse(
         body,
         media_type=artifact.media_type,
@@ -84,7 +206,15 @@ def _stream_artifact(artifact: ExportArtifact) -> StreamingResponse:
     )
 
 
-@router.get("")
+def _download_response(*media_types: str) -> dict:
+    return {
+        "description": "Account export attachment",
+        "headers": {"Content-Disposition": {"schema": {"type": "string"}}},
+        "content": {media_type: {"schema": {"type": "string", "format": "binary"}} for media_type in media_types},
+    }
+
+
+@router.get("", response_model=AccountListResponse, summary="List accounts")
 def list_accounts(
     platform: str = "", account_type: str = "", account_status: str = "",
     subscription_status: str = "", subscription_plan: str = "",
@@ -101,7 +231,9 @@ def list_accounts(
     ))
 
 
-@router.post("")
+@router.post(
+    "", status_code=201, response_model=AccountResponse, summary="Create an account", responses=_BAD_REQUEST,
+)
 def create_account(body: AccountCreateRequest):
     try:
         return service.create_account(AccountCreateCommand(**body.model_dump()))
@@ -109,12 +241,15 @@ def create_account(body: AccountCreateRequest):
         raise HTTPException(400, str(exc)) from exc
 
 
-@router.get("/stats")
+@router.get("/stats", response_model=AccountStatsResponse, summary="Get account statistics")
 def get_stats():
     return service.get_stats()
 
 
-@router.get("/export")
+@router.get(
+    "/exports", response_class=StreamingResponse, summary="Download an account CSV",
+    responses={200: _download_response("text/csv")},
+)
 def export_accounts(
     platform: str = "",
     account_status: str = "",
@@ -136,523 +271,47 @@ def export_accounts(
     )
 
 
-@router.post("/export/json")
-def export_accounts_json(body: BatchExportRequest):
+@router.post(
+    "/exports", response_class=StreamingResponse, summary="Export accounts in a selected format",
+    responses={200: _download_response("application/json", "text/csv", "text/plain", "application/zip"), **_BAD_REQUEST},
+)
+def export_selected_accounts(body: BatchExportRequest):
+    exporter = _EXPORT_FORMATS.get(body.format)
+    if exporter is None:
+        raise HTTPException(400, f"Unknown export format: {body.format}")
+    method, platform = exporter
+    selection = AccountExportSelection(
+        platform=platform if platform is not None else body.platform,
+        ids=body.ids,
+        select_all=body.select_all,
+        account_type=body.account_type or "",
+        account_status=body.account_status or "",
+        subscription_status=body.subscription_status or "",
+        subscription_plan=body.subscription_plan or "",
+        credential_status=body.credential_status or "",
+        oauth_status=body.oauth_status or "",
+        email=body.search_filter or "",
+    )
     try:
-        artifact = exports_service.export_chatgpt_json(
-            AccountExportSelection(
-                platform=body.platform,
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
+        artifact = getattr(exports_service, method)(selection)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return _stream_artifact(artifact)
 
 
-@router.post("/export/csv")
-def export_accounts_csv(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_chatgpt_csv(
-            AccountExportSelection(
-                platform=body.platform,
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/sub2api")
-def export_accounts_sub2api(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_chatgpt_sub2api(
-            AccountExportSelection(
-                platform=body.platform,
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/cpa")
-def export_accounts_cpa(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_chatgpt_cpa(
-            AccountExportSelection(
-                platform=body.platform,
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/kiro-go")
-def export_accounts_kiro_go(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_kiro_go(
-            AccountExportSelection(
-                platform="kiro",
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/any2api")
-def export_accounts_any2api(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_any2api(
-            AccountExportSelection(
-                platform=body.platform,
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/grok-sso")
-def export_accounts_grok_sso(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_grok_sso(
-            AccountExportSelection(
-                platform="grok",
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/grok-cpa")
-def export_accounts_grok_cpa(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_grok_cpa(
-            AccountExportSelection(
-                platform="grok",
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/grok")
-def export_accounts_grok(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_grok(
-            AccountExportSelection(
-                platform="grok",
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/chatgpt")
-def export_accounts_chatgpt(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_chatgpt(
-            AccountExportSelection(
-                platform="chatgpt",
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/kiro")
-def export_accounts_kiro(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_kiro(
-            AccountExportSelection(
-                platform="kiro",
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/cursor")
-def export_accounts_cursor(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_cursor(
-            AccountExportSelection(
-                platform="cursor",
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/windsurf")
-def export_accounts_windsurf(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_windsurf(
-            AccountExportSelection(
-                platform="windsurf",
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/anything")
-def export_accounts_anything(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_anything(
-            AccountExportSelection(
-                platform="anything",
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/blink")
-def export_accounts_blink(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_blink(
-            AccountExportSelection(
-                platform="blink",
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/cerebras")
-def export_accounts_cerebras(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_cerebras(
-            AccountExportSelection(
-                platform="cerebras",
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/openblocklabs")
-def export_accounts_openblocklabs(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_openblocklabs(
-            AccountExportSelection(
-                platform="openblocklabs",
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/tavily")
-def export_accounts_tavily(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_tavily(
-            AccountExportSelection(
-                platform="tavily",
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/export/trae")
-def export_accounts_trae(body: BatchExportRequest):
-    try:
-        artifact = exports_service.export_trae(
-            AccountExportSelection(
-                platform="trae",
-                ids=body.ids,
-                select_all=body.select_all,
-                account_type=body.account_type or "",
-                account_status=body.account_status or "",
-                subscription_status=body.subscription_status or "",
-                subscription_plan=body.subscription_plan or "",
-                credential_status=body.credential_status or "",
-                oauth_status=body.oauth_status or "",
-                
-                
-                email=body.search_filter or "",
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return _stream_artifact(artifact)
-
-
-@router.post("/import")
+@router.post(
+    "/imports", response_model=AccountImportResponse, response_model_exclude_unset=True,
+    summary="Import accounts from lines or platform data",
+)
 def import_accounts(body: ImportRequest):
-    return service.import_accounts(body.platform, body.lines)
+    if body.text is None:
+        return service.import_accounts(body.platform, body.lines or [])
+    if body.platform in _PLATFORM_IMPORTS:
+        return getattr(imports_service, f"import_{body.platform}")(body.text)
+    return service.import_accounts(body.platform, body.text.splitlines())
 
 
-@router.post("/import/chatgpt")
-def import_accounts_chatgpt(body: PlatformImportRequest):
-    return imports_service.import_chatgpt(body.text)
-
-
-@router.post("/import/kiro")
-def import_accounts_kiro(body: PlatformImportRequest):
-    return imports_service.import_kiro(body.text)
-
-
-@router.post("/import/cursor")
-def import_accounts_cursor(body: PlatformImportRequest):
-    return imports_service.import_cursor(body.text)
-
-
-@router.post("/import/windsurf")
-def import_accounts_windsurf(body: PlatformImportRequest):
-    return imports_service.import_windsurf(body.text)
-
-
-@router.post("/import/anything")
-def import_accounts_anything(body: PlatformImportRequest):
-    return imports_service.import_anything(body.text)
-
-
-@router.post("/import/blink")
-def import_accounts_blink(body: PlatformImportRequest):
-    return imports_service.import_blink(body.text)
-
-
-@router.post("/import/cerebras")
-def import_accounts_cerebras(body: PlatformImportRequest):
-    return imports_service.import_cerebras(body.text)
-
-
-@router.post("/import/openblocklabs")
-def import_accounts_openblocklabs(body: PlatformImportRequest):
-    return imports_service.import_openblocklabs(body.text)
-
-
-@router.post("/import/tavily")
-def import_accounts_tavily(body: PlatformImportRequest):
-    return imports_service.import_tavily(body.text)
-
-
-@router.post("/import/trae")
-def import_accounts_trae(body: PlatformImportRequest):
-    return imports_service.import_trae(body.text)
-
-
-@router.post("/import/grok")
-def import_accounts_grok(body: PlatformImportRequest):
-    return imports_service.import_grok(body.text)
-
-
-@router.post("/delete")
+@router.delete("", response_model=AccountDeleteResponse, summary="Delete accounts", responses=_BAD_REQUEST)
 def delete_accounts(body: AccountDeleteRequest):
     try:
         return service.delete_accounts(AccountDeleteCommand(platform=body.platform, ids=body.ids))
@@ -660,21 +319,36 @@ def delete_accounts(body: AccountDeleteRequest):
         raise HTTPException(400, str(exc)) from exc
 
 
-@router.get("/{account_id}")
-def get_account(account_id: int):
+def _require_account(account_id: int) -> dict:
     item = service.get_account(account_id)
     if not item:
         raise HTTPException(404, "账号不存在")
     return item
 
 
-@router.patch("/{account_id}")
+@router.get(
+    "/{account_id:int}", response_model=AccountResponse, summary="Get an account", responses=_NOT_FOUND,
+)
+def get_account(account_id: int):
+    return _require_account(account_id)
+
+
+@router.patch(
+    "/{account_id:int}", response_model=AccountResponse, summary="Update an account", responses=_NOT_FOUND,
+)
 def update_account(account_id: int, body: AccountUpdateRequest):
-    payload = body.model_dump()
-    payload["state"] = payload.get("state")
-    item = service.update_account(account_id, AccountUpdateCommand(**payload))
+    item = service.update_account(account_id, AccountUpdateCommand(**body.model_dump()))
     if not item:
         raise HTTPException(404, "账号不存在")
     return item
 
 
+@router.delete(
+    "/{account_id:int}", response_model=AccountDeleteResponse, summary="Delete an account", responses=_NOT_FOUND,
+)
+def delete_account(account_id: int):
+    item = _require_account(account_id)
+    result = service.delete_accounts(AccountDeleteCommand(platform=item["platform"], ids=[account_id]))
+    if not result["deleted"]:
+        raise HTTPException(404, "账号不存在")
+    return result

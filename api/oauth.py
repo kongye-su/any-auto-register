@@ -5,10 +5,12 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from api.account_checks import AcceptedTaskResponse
+from api.schemas import ErrorDetail
 from app.accounts.grok_oauth import GrokOAuthTaskService
 
 
-router = APIRouter(prefix="/oauth", tags=["oauth"])
+router = APIRouter(prefix="/platforms", tags=["oauth"])
 service = GrokOAuthTaskService()
 
 
@@ -19,7 +21,10 @@ class GrokOAuthRequest(BaseModel):
     use_proxy: bool = False
 
 
-@router.post("/grok")
+@router.post(
+    "/grok/oauth-tasks", status_code=202, response_model=AcceptedTaskResponse,
+    summary="Queue a Grok OAuth task", responses={400: {"model": ErrorDetail}},
+)
 def authorize_grok_accounts(body: GrokOAuthRequest):
     try:
         return service.create_oauth_task(

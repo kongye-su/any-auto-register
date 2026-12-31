@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
+import pytest
+
 from app.accounts.account_imports import AccountImportService
 from core.datetime_utils import ensure_utc_datetime
 from db.database import AccountModel, engine
@@ -184,9 +186,37 @@ def test_grok_schema_v2_import_persists_oauth_credentials_with_new_account_id():
     assert ensure_utc_datetime(stored.last_refresh_at) == datetime(2026, 7, 14, 11, 45, tzinfo=timezone.utc)
 
 
-def test_platform_import_routes_registered():
-    from api.accounts import router
+def test_import_generic_lines(client):
+    response = client.post("/api/accounts/imports", json={
+        "platform": "chatgpt",
+        "lines": ["one@example.com secret", "invalid"],
+    })
+    assert response.status_code == 200
+    assert response.json() == {"created": 1}
+    accounts = client.get("/api/accounts", params={"platform": "chatgpt"}).json()["items"]
+    assert [account["email"] for account in accounts] == ["one@example.com"]
 
-    paths = {getattr(route, "path", "") for route in router.routes}
-    assert "/accounts/import/grok" in paths
-    assert "/accounts/import" in paths
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_import_platform_text(client, platform):
+    text = _grok_backup(_grok_payload("grok-import@example.com", "secret")) if platform == "grok" else "sample"
+    response = client.post("/api/accounts/imports", json={"platform": platform, "text": text})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["platform"] == platform
+    if platform == "grok":
+        assert data["status"] == "ok"
+        assert data["created"] == 1
+    else:
+        assert data["status"] == "not_implemented"
+        assert data["created"] == 0
+
+
+@pytest.mark.parametrize("source", [{}, {"lines": [], "text": ""}])
+def test_import_requires_exactly_one_source(client, source):
+    assert client.post("/api/accounts/imports", json={"platform": "grok", **source}).status_code == 422
+
+
+def test_legacy_import_routes_removed(client):
+    for path in ["/api/accounts/import", *(f"/api/accounts/import/{platform}" for platform in PLATFORMS)]:
+        assert client.post(path, json={}).status_code in {404, 405}

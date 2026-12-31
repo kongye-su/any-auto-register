@@ -1,3 +1,5 @@
+export const GROK_OAUTH_TASKS_PATH = '/platforms/grok/oauth-tasks'
+
 export const GROK_OAUTH_MODES = ['authorize', 'refresh'] as const
 
 export type GrokOAuthMode = (typeof GROK_OAUTH_MODES)[number]

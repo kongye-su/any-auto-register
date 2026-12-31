@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { getPlatforms } from '@/lib/app-data'
 import { apiFetch } from '@/lib/utils'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Badge, type BadgeProps } from '@/components/ui/badge'
@@ -24,21 +23,6 @@ type AccountStats = {
   by_credential_status: Distribution
   by_oauth_status: Distribution
 }
-
-type DesktopState = {
-  available?: boolean
-  app_name?: string
-  display_name?: string
-  installed?: boolean
-  configured?: boolean
-  running?: boolean
-  ready?: boolean
-  message?: string
-  ready_label?: string
-  status_label?: string
-}
-
-const DESKTOP_PLATFORMS = ['cursor', 'kiro', 'chatgpt']
 
 const STATUS_VARIANT: Record<string, BadgeProps['variant']> = {
   with_credentials: 'default',
@@ -67,26 +51,12 @@ const STATUS_LABELS: Record<string, string> = {
 
 export default function Dashboard() {
   const [stats, setStats] = useState<AccountStats | null>(null)
-  const [desktopStates, setDesktopStates] = useState<Record<string, DesktopState>>({})
   const [loading, setLoading] = useState(false)
 
   const load = async () => {
     setLoading(true)
     try {
-      const [data, platforms] = await Promise.all([
-        apiFetch('/accounts/stats'),
-        getPlatforms().catch(() => []),
-      ])
-      setStats(data)
-      const desktopEntries = await Promise.all(
-        (platforms || [])
-          .filter((item: { name: string }) => DESKTOP_PLATFORMS.includes(item.name))
-          .map(async (item: { name: string; display_name: string }) => {
-            const state: DesktopState = await apiFetch(`/platforms/${item.name}/desktop-state`).catch(() => ({ available: false }))
-            return [item.name, { ...state, display_name: item.display_name }] as const
-          }),
-      )
-      setDesktopStates(Object.fromEntries(desktopEntries))
+      setStats(await apiFetch('/accounts/stats'))
     } finally {
       setLoading(false)
     }
@@ -137,80 +107,36 @@ export default function Dashboard() {
         ))}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(300px,0.55fr)]">
-        <Card>
-          <CardHeader className="flex-row items-center justify-between space-y-0">
-            <CardTitle>平台分布</CardTitle>
-            <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-              <RefreshCw className={`mr-1 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-              刷新
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {platformEntries.length > 0 ? platformEntries.map(([platform, count]) => {
-              const countValue = Number(count) || 0
-              const ratio = totalCount > 0 ? Math.round((countValue / totalCount) * 100) : 0
-              return (
-                <div key={platform} className="rounded-lg border border-[var(--border-soft)] bg-[var(--bg-pane)]/45 px-3 py-2.5">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className={`text-sm font-medium ${PLATFORM_COLORS[platform] || 'text-[var(--text-secondary)]'}`}>
-                      {platform}
-                    </span>
-                    <span className="text-xs text-[var(--text-muted)]">{countValue} / {ratio}%</span>
-                  </div>
-                  <div className="progress-track mt-3">
-                    <div className="progress-fill" style={{ width: `${ratio}%` }} />
-                  </div>
+      <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0">
+          <CardTitle>平台分布</CardTitle>
+          <Button variant="outline" size="sm" onClick={load} disabled={loading}>
+            <RefreshCw className={`mr-1 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            刷新
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {platformEntries.length > 0 ? platformEntries.map(([platform, count]) => {
+            const countValue = Number(count) || 0
+            const ratio = totalCount > 0 ? Math.round((countValue / totalCount) * 100) : 0
+            return (
+              <div key={platform} className="rounded-lg border border-[var(--border-soft)] bg-[var(--bg-pane)]/45 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className={`text-sm font-medium ${PLATFORM_COLORS[platform] || 'text-[var(--text-secondary)]'}`}>
+                    {platform}
+                  </span>
+                  <span className="text-xs text-[var(--text-muted)]">{countValue} / {ratio}%</span>
                 </div>
-              )
-            }) : (
-              <div className="empty-state-panel">{stats ? '暂无平台分布数据' : '正在加载统计数据...'}</div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader><CardTitle>桌面应用状态</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            {DESKTOP_PLATFORMS.map((platform) => {
-              const state = desktopStates[platform]
-              const label = state?.app_name || state?.display_name || platform
-              const badges: { label: string; variant: BadgeProps['variant'] }[] = state
-                ? [
-                    { label: state.installed ? '已安装' : '未安装', variant: state.installed ? 'success' : 'secondary' },
-                    { label: state.configured ? '已配置' : '未配置', variant: state.configured ? 'success' : 'warning' },
-                    { label: state.running ? '已打开' : '未打开', variant: state.running ? 'success' : 'secondary' },
-                    { label: state.ready ? '已就绪' : '未就绪', variant: state.ready ? 'success' : 'warning' },
-                  ]
-                : []
-              return (
-                <div key={platform} className="rounded-lg border border-[var(--border-soft)] bg-[var(--bg-pane)]/45 p-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-semibold text-[var(--text-primary)]">{label}</div>
-                      <div className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
-                        {state?.available === false
-                          ? (state?.message || '当前平台暂未接入桌面状态探测')
-                          : (state?.ready_label || state?.status_label || '桌面账号切换与本地就绪状态')}
-                      </div>
-                    </div>
-                    <Badge variant={state?.ready ? 'success' : 'secondary'}>
-                      {state?.ready ? '就绪' : '待命'}
-                    </Badge>
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {badges.length > 0 ? badges.map((badge) => (
-                      <Badge key={badge.label} variant={badge.variant}>{badge.label}</Badge>
-                    )) : (
-                      <span className="text-xs text-[var(--text-muted)]">加载中...</span>
-                    )}
-                  </div>
+                <div className="progress-track mt-3">
+                  <div className="progress-fill" style={{ width: `${ratio}%` }} />
                 </div>
-              )
-            })}
-          </CardContent>
-        </Card>
-      </div>
+              </div>
+            )
+          }) : (
+            <div className="empty-state-panel">{stats ? '暂无平台分布数据' : '正在加载统计数据...'}</div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle>状态分布</CardTitle></CardHeader>

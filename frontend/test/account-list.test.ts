@@ -6,6 +6,7 @@ import * as accountList from '../src/lib/account-list.ts'
 const {
   ACCOUNT_PAGE_SIZE,
   ACCOUNT_PAGE_SIZE_STORAGE_KEY,
+  buildAccountActionPath,
   buildAccountDetailPath,
   buildAccountListParams,
   clampAccountPage,
@@ -25,6 +26,10 @@ const {
   toggleIdInSelection,
   toggleIdsInSelection,
 } = accountList
+
+test('buildAccountActionPath uses the account ID and encodes the action', () => {
+  assert.equal(buildAccountActionPath(42, 'check status'), '/accounts/42/actions/check%20status')
+})
 
 test('account pages default to 30 rows and expose the supported sizes', () => {
   assert.equal(ACCOUNT_PAGE_SIZE, 30)

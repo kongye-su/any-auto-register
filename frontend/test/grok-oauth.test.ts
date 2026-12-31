@@ -4,7 +4,12 @@ import test from 'node:test'
 import {
   buildGrokOAuthRequest,
   clampGrokOAuthConcurrency,
+  GROK_OAUTH_TASKS_PATH,
 } from '../src/lib/grok-oauth.ts'
+
+test('Grok OAuth submits to the platform task resource', () => {
+  assert.equal(GROK_OAUTH_TASKS_PATH, '/platforms/grok/oauth-tasks')
+})
 
 test('OAuth concurrency stays within the backend worker limit', () => {
   assert.equal(clampGrokOAuthConcurrency(0), 1)

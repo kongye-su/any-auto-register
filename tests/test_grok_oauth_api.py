@@ -6,7 +6,6 @@ import time
 import pytest
 from sqlmodel import Session
 
-from api import oauth as oauth_api
 from app.accounts.grok_oauth import GrokOAuthTaskService
 from app.tasks.task_commands import TaskCommandsService
 from app.tasks.task_handlers import oauth
@@ -55,33 +54,38 @@ def test_task_service_filters_explicit_ids_in_query_without_post_validation():
     assert captured == [([grok_id], "refresh")]
 
 
-def test_oauth_grok_endpoint_passes_selection_and_mode(client, monkeypatch):
-    calls: list[tuple[list[int], str, int, bool]] = []
-    monkeypatch.setattr(
-        oauth_api.service,
-        "create_oauth_task",
-        lambda ids, mode, concurrency, use_proxy: calls.append(
-            (ids, mode, concurrency, use_proxy)
-        ) or {"task_id": "task-api", "status": "pending"},
-    )
-
+def test_oauth_grok_endpoint_queues_task_with_requested_options(client):
+    first = _create_model(platform="grok", email="first@example.com")
+    second = _create_model(platform="grok", email="second@example.com")
     response = client.post(
-        "/api/oauth/grok",
+        "/api/platforms/grok/oauth-tasks",
         json={
-            "ids": [4, 2],
+            "ids": [second, first],
             "mode": "refresh",
             "concurrency": 3,
             "use_proxy": True,
         },
     )
 
-    assert response.status_code == 200
-    assert response.json()["task_id"] == "task-api"
-    assert calls == [([4, 2], "refresh", 3, True)]
+    assert response.status_code == 202
+    task = response.json()
+    assert task["platform"] == "grok"
+    assert task["progress_detail"]["total"] == 2
+    with Session(engine) as session:
+        assert session.get(TaskModel, task["task_id"]).get_payload() == {
+            "account_ids": [first, second],
+            "mode": "refresh",
+            "concurrency": 3,
+            "use_proxy": True,
+        }
+
+
+def test_legacy_oauth_route_removed(client):
+    assert client.post("/api/oauth/grok", json={"ids": []}).status_code in {404, 405}
 
 
 def test_oauth_grok_endpoint_rejects_invalid_mode(client):
-    response = client.post("/api/oauth/grok", json={"ids": [], "mode": "replace"})
+    response = client.post("/api/platforms/grok/oauth-tasks", json={"ids": [], "mode": "replace"})
 
     assert response.status_code == 422
 
@@ -89,7 +93,7 @@ def test_oauth_grok_endpoint_rejects_invalid_mode(client):
 def test_oauth_grok_endpoint_rejects_out_of_range_concurrency(client):
     for concurrency in (0, 6):
         response = client.post(
-            "/api/oauth/grok",
+            "/api/platforms/grok/oauth-tasks",
             json={"ids": [], "mode": "authorize", "concurrency": concurrency},
         )
 

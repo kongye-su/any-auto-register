@@ -5,7 +5,7 @@ import { getConfig, getConfigOptions, getPlatforms, type AppConfig, type Platfor
 import type { ConfigOptionsResponse } from '@/lib/config-options'
 import { getCaptchaStrategyLabel } from '@/lib/config-options'
 import { apiDownload, apiFetch, triggerBrowserDownload } from '@/lib/utils'
-import { ACCOUNT_PAGE_SIZE_OPTIONS, DEFAULT_ACCOUNT_SORT_FIELD, DEFAULT_ACCOUNT_SORT_ORDER, buildAccountDetailPath, buildAccountListParams, clampAccountPage, getAccountPageCount, getIdsInIndexRange, isoToLocalDateTimeInputValue, nextAccountSortState, readAccountPageSize, resolveAccountTimeRange, toggleIdInSelection, toggleIdsInSelection, writeAccountPageSize, type AccountSortField, type AccountSortOrder, type AccountTimePreset, type AccountTimeRangeValue } from '@/lib/account-list'
+import { ACCOUNT_PAGE_SIZE_OPTIONS, DEFAULT_ACCOUNT_SORT_FIELD, DEFAULT_ACCOUNT_SORT_ORDER, buildAccountActionPath, buildAccountDetailPath, buildAccountListParams, clampAccountPage, getAccountPageCount, getIdsInIndexRange, isoToLocalDateTimeInputValue, nextAccountSortState, readAccountPageSize, resolveAccountTimeRange, toggleIdInSelection, toggleIdsInSelection, writeAccountPageSize, type AccountSortField, type AccountSortOrder, type AccountTimePreset, type AccountTimeRangeValue } from '@/lib/account-list'
 import { buildExecutorOptions, buildRegistrationOptions, hasReusableOAuthBrowser, pickOAuthExecutor } from '@/lib/registration'
 import { GrokExportModal } from '@/components/accounts/GrokExportModal'
 import type { GrokExportFilters } from '@/lib/grok-export'
@@ -72,10 +72,6 @@ type PlatformAction = {
   params?: { key: string; label?: string; type?: string; options?: string[] }[]
 }
 
-type ActionExecution =
-  | { sync: true; ok: boolean; error?: string; data?: unknown }
-  | { sync?: false; task_id: string }
-
 const platformActionsCache = new Map<string, PlatformAction[]>()
 const platformActionsPromiseCache = new Map<string, Promise<PlatformAction[]>>()
 
@@ -119,7 +115,7 @@ async function loadPlatformActions(platform: string, options?: { force?: boolean
   if (!force && platformActionsPromiseCache.has(key)) {
     return platformActionsPromiseCache.get(key) || []
   }
-  const pending = apiFetch(`/actions/${key}`)
+  const pending = apiFetch(`/platforms/${encodeURIComponent(key)}/actions`)
     .then((data: { actions?: PlatformAction[] }) => {
       const actions = Array.isArray(data?.actions) ? data.actions : []
       platformActionsCache.set(key, actions)
@@ -310,7 +306,7 @@ function RegisterModal({
         }
         extra.mail_provider = defaultMailboxProvider.provider_key
       }
-      const res = await apiFetch('/tasks/register', {
+      const res = await apiFetch('/tasks', {
         method: 'POST',
         body: JSON.stringify({
           platform, count: regCount, concurrency,
@@ -888,27 +884,8 @@ function ActionMenu({
   const runAction = (action: PlatformAction, params: Record<string, string>) => {
     setRunning(action.id)
     setActionTaskStatus(null)
-    apiFetch(`/actions/${acc.platform}/${acc.id}/${action.id}`, { method: 'POST', body: JSON.stringify({ params }) })
-      .then((resp: ActionExecution) => {
-        if (resp?.sync) {
-          setRunning(null)
-          if (!resp.ok) {
-            setToast({ type: 'error', text: resp.error || 'Operation failed' })
-            return
-          }
-          onChanged()
-          const actionUrl = getActionUrl(resp.data)
-          if (actionUrl) {
-            window.open(actionUrl, '_blank')
-            try {
-              navigator.clipboard.writeText(actionUrl)
-            } catch {
-              // Ignore clipboard errors
-            }
-          }
-          onResult(action.label, resp.data)
-          return
-        }
+    apiFetch(buildAccountActionPath(acc.id, action.id), { method: 'POST', body: JSON.stringify({ params }) })
+      .then((resp: TaskSnapshot) => {
         setActionTask({
           taskId: resp.task_id,
           title: `${acc.email} · ${action.label}`,
@@ -1113,7 +1090,7 @@ function ActionMenu({
                 onClick={() => {
                   setOpen(false)
                   if (confirm(`确认删除 ${acc.email}？`)) {
-                    apiFetch('/accounts/delete', { method: 'POST', body: JSON.stringify({ platform: acc.platform, ids: [acc.id] }) }).then(onDelete)
+                    apiFetch(buildAccountDetailPath(acc.id), { method: 'DELETE' }).then(onDelete)
                   }
                 }}
                 className="w-full px-3 py-2 text-left text-xs text-[#f0b0b0] transition-colors hover:bg-[rgba(239,68,68,0.08)] hover:text-[#ffd5d5]"
@@ -1127,7 +1104,7 @@ function ActionMenu({
       )}
       {actions.length === 0 && (
         <button
-          onClick={() => { if (confirm(`确认删除 ${acc.email}？`)) apiFetch('/accounts/delete', { method: 'POST', body: JSON.stringify({ platform: acc.platform, ids: [acc.id] }) }).then(onDelete) }}
+          onClick={() => { if (confirm(`确认删除 ${acc.email}？`)) apiFetch(buildAccountDetailPath(acc.id), { method: 'DELETE' }).then(onDelete) }}
           className="table-action-btn table-action-btn-danger"
         >
           删除
@@ -1320,18 +1297,17 @@ function ImportModal({ platform, platformLabel, onClose, onDone }: { platform: s
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<string | null>(null)
   // Platform is fixed by the current account page route/tab, not chosen in this dialog.
-  const importPath = platform ? `/accounts/import/${platform}` : ''
   const submit = async () => {
-    if (!platform || !importPath) {
+    if (!platform) {
       setResult('失败: 当前页面未绑定平台')
       return
     }
     setLoading(true)
     try {
       const trimmedText = text.trim()
-      const res = await apiFetch(importPath, {
+      const res = await apiFetch('/accounts/imports', {
         method: 'POST',
-        body: JSON.stringify({ text: trimmedText }),
+        body: JSON.stringify({ platform, text: trimmedText }),
       })
       if (res?.status === 'not_implemented') {
         setResult(res.message || `${platformLabel || platform} 导入尚未实现`)
@@ -1356,7 +1332,7 @@ function ImportModal({ platform, platformLabel, onClose, onDone }: { platform: s
         <h2 className="text-base font-semibold text-[var(--text-primary)] mb-2">批量导入 · {platformLabel || platform}</h2>
         <p className="text-xs text-[var(--text-muted)] mb-3">
           {platform === 'grok' ? (
-            <>粘贴 <code className="bg-[var(--bg-hover)] px-1 rounded">/export/grok</code> 导出的备份 JSON</>
+            <>粘贴 <code className="bg-[var(--bg-hover)] px-1 rounded">完整备份</code> 导出的备份 JSON</>
           ) : (
             <>每行格式: <code className="bg-[var(--bg-hover)] px-1 rounded">email password</code></>
           )}
@@ -1402,10 +1378,11 @@ function ExportMenu({
   const doExport = async (format: string) => {
     setLoading(format)
     try {
-      const { blob, filename } = await apiDownload(`/accounts/export/${format}`, {
+      const { blob, filename } = await apiDownload('/accounts/exports', {
         method: 'POST',
         body: JSON.stringify({
           platform,
+          format,
           ids: hasSelection ? selectedIds : [],
           select_all: !hasSelection,
           ...(!hasSelection && {
@@ -1908,7 +1885,7 @@ export default function Accounts() {
 
     setDetectingMode(true)
     try {
-      const task = await apiFetch('/accounts/check', {
+      const task = await apiFetch('/accounts/checks', {
         method: 'POST',
         body: JSON.stringify({ platform: tab, ids }),
       })
@@ -1956,8 +1933,8 @@ export default function Accounts() {
         deleteIds = data.items.map(item => item.id).filter(id => Number.isInteger(id) && id > 0)
       }
       if (deleteIds.length === 0) return
-      await apiFetch('/accounts/delete', {
-        method: 'POST',
+      await apiFetch('/accounts', {
+        method: 'DELETE',
         body: JSON.stringify({ platform: tab, ids: deleteIds }),
       })
       setSelectedIds(new Set())

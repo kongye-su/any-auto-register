@@ -14,7 +14,7 @@ from app.tasks.tasks_query import TasksQueryService
 from core.schemas import TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED, TASK_TYPE_ACCOUNT_CHECK
 from app.platforms import platform_runtime
 from app.accounts.account_checks import AccountChecksService
-from db.database import AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, engine
+from db.database import AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, TaskModel, engine
 from db.accounts_repository import AccountsRepository
 from sqlmodel import Session
 
@@ -49,61 +49,31 @@ def _service_with_task_spies(monkeypatch):
     return AccountChecksService(repository=AccountsRepository()), created
 
 
-def test_check_route_passes_validated_payload(monkeypatch):
-    captured: dict = {}
-
-    def check_async(platform: str, ids: list[int]) -> dict:
-        captured.update(platform=platform, ids=ids)
-        return {"task_id": "selected-task"}
-
-    monkeypatch.setattr(
-        account_checks_api.service,
-        "check_async",
-        check_async,
-        raising=False,
-    )
-
+@pytest.mark.parametrize("select_all", [False, True])
+def test_check_route_queues_selected_or_all_platform_accounts(select_all):
+    first = _create_account("grok", "first@example.com")
+    second = _create_account("grok", "second@example.com")
+    _create_account("chatgpt", "other@example.com")
+    payload = {"platform": "grok", "ids": [] if select_all else [second]}
+    expected_ids = [second, first] if select_all else [second]
     with _client() as client:
-        response = client.post(
-            "/api/accounts/check",
-            json={"platform": "grok", "ids": [7, 3]},
-        )
+        response = client.post("/api/accounts/checks", json=payload)
+        assert client.post("/api/accounts/check", json=payload).status_code in {404, 405}
 
-    assert response.status_code == 200
-    assert response.json() == {"task_id": "selected-task"}
-    assert captured == {"platform": "grok", "ids": [7, 3]}
-
-
-def test_check_route_empty_ids_checks_all_platform_accounts(monkeypatch):
-    captured: dict = {}
-
-    def check_async(platform: str, ids: list[int]) -> dict:
-        captured.update(platform=platform, ids=ids)
-        return {"task_id": "all-task"}
-
-    monkeypatch.setattr(
-        account_checks_api.service,
-        "check_async",
-        check_async,
-        raising=False,
-    )
-
-    with _client() as client:
-        response = client.post(
-            "/api/accounts/check",
-            json={"platform": "grok", "ids": []},
-        )
-
-    assert response.status_code == 200
-    assert response.json() == {"task_id": "all-task"}
-    assert captured == {"platform": "grok", "ids": []}
+    assert response.status_code == 202
+    task = response.json()
+    assert task["type"] == TASK_TYPE_ACCOUNT_CHECK
+    assert task["platform"] == "grok"
+    assert task["progress_detail"] == {"current": 0, "total": len(expected_ids)}
+    with Session(engine) as session:
+        assert session.get(TaskModel, task["task_id"]).get_payload()["account_ids"] == expected_ids
 
 
 @pytest.mark.parametrize("platform", ["", "   "])
 def test_check_route_rejects_empty_platform(platform):
     with _client() as client:
         response = client.post(
-            "/api/accounts/check",
+            "/api/accounts/checks",
             json={"platform": platform, "ids": [1]},
         )
 
@@ -123,7 +93,7 @@ def test_check_route_converts_service_value_error(monkeypatch):
 
     with _client() as client:
         response = client.post(
-            "/api/accounts/check",
+            "/api/accounts/checks",
             json={"platform": "grok", "ids": [1]},
         )
 
@@ -209,8 +179,6 @@ def test_service_empty_ids_checks_all_platform_accounts(monkeypatch):
 
 
 def test_check_task_stores_platform_separately_from_payload():
-    from db.database import TaskModel
-
     task = TaskCommandsService().create_account_check_task("grok", [9, 4])
     stored = TasksQueryService().get_task(task["task_id"])
     assert stored is not None

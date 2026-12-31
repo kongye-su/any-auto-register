@@ -6,7 +6,7 @@ import { apiDownload, apiFetch, checkAuthState } from '../src/lib/utils.ts'
 test('API requests and downloads use same-origin cookies without Authorization', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true }))
   await apiFetch('/stats/overview')
-  await apiDownload('/accounts/export', { method: 'POST', body: '{}' })
+  await apiDownload('/accounts/exports', { method: 'POST', body: '{}' })
   assert.equal(fetch.mock.callCount(), 2)
   for (const { arguments: [, opts] } of fetch.mock.calls) {
     assert.equal(opts?.credentials, 'same-origin')

@@ -8,13 +8,23 @@ import zipfile
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from api.accounts import router
 from app.accounts.account_exports import AccountExportsService
 from app.accounts.accounts import AccountExportSelection
 from db.database import AccountModel, engine
 from db.account_oauth_repository import AccountOAuthRepository
 from db.accounts_repository import AccountsRepository
 from sqlmodel import Session
+
+
+EXPORT_FORMATS = {
+    "json", "csv", "sub2api", "cpa", "kiro-go", "any2api", "grok-sso", "grok-cpa",
+    "grok", "chatgpt", "kiro", "cursor", "windsurf", "anything", "blink", "cerebras",
+    "openblocklabs", "tavily", "trae",
+}
 
 
 def _make_jwt(payload: dict) -> str:
@@ -50,7 +60,7 @@ def _set_account_statuses(account_id: int, *, lifecycle: str, validity: str, pla
 
 def test_create_account(client):
     resp = _create_account(client)
-    assert resp.status_code == 200
+    assert resp.status_code == 201
     data = resp.json()
     assert data["platform"] == "chatgpt"
     assert data["email"] == "test@example.com"
@@ -62,7 +72,7 @@ def test_create_account(client):
 
 def test_account_statuses_are_read_only_in_create_and_patch(client):
     created = _create_account(client, state={"account_status": "valid"}, subscription={"subscription_status": "trial"})
-    assert created.status_code == 200
+    assert created.status_code == 201
     account_id = created.json()["id"]
     assert created.json()["state"]["account_status"] == "valid"
     assert created.json()["subscription"]["subscription_status"] == "trial"
@@ -302,8 +312,8 @@ def test_delete_accounts_by_ids(client):
     second = _create_account(client, email="delete-b@example.com").json()
     third = _create_account(client, platform="cursor", email="keep@example.com").json()
 
-    resp = client.post(
-        "/api/accounts/delete",
+    resp = client.request(
+        "DELETE", "/api/accounts",
         json={"platform": "chatgpt", "ids": [first["id"], second["id"], 999999]},
     )
     assert resp.status_code == 200
@@ -321,8 +331,8 @@ def test_delete_accounts_platform_all_when_ids_empty(client):
     second = _create_account(client, email="all-b@example.com").json()
     other = _create_account(client, platform="cursor", email="other@example.com").json()
 
-    resp = client.post(
-        "/api/accounts/delete",
+    resp = client.request(
+        "DELETE", "/api/accounts",
         json={"platform": "chatgpt", "ids": []},
     )
     assert resp.status_code == 200
@@ -336,8 +346,69 @@ def test_delete_accounts_platform_all_when_ids_empty(client):
 
 
 def test_delete_accounts_requires_platform(client):
-    resp = client.post("/api/accounts/delete", json={"platform": "", "ids": [1]})
+    resp = client.request("DELETE", "/api/accounts", json={"platform": "", "ids": [1]})
     assert resp.status_code == 400
+
+
+@pytest.mark.parametrize("selection", [{}, {"ids": [0, -1]}])
+def test_batch_delete_requires_explicit_valid_ids(client, selection):
+    account = _create_account(client).json()
+    response = client.request("DELETE", "/api/accounts", json={"platform": "chatgpt", **selection})
+    assert response.status_code == 422
+    assert client.get(f"/api/accounts/{account['id']}").status_code == 200
+
+
+def test_delete_one_account(client):
+    account = _create_account(client, platform="cursor").json()
+    path = f"/api/accounts/{account['id']}"
+
+    response = client.delete(path)
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "deleted": 1, "requested": 1}
+    assert client.get(path).status_code == 404
+    assert client.delete(path).status_code == 404
+
+
+def test_csv_export_download(client):
+    _create_account(client, email="export@example.com")
+    _create_account(client, platform="cursor", email="other@example.com")
+
+    response = client.get("/api/accounts/exports", params={"platform": "chatgpt"})
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert response.headers["content-disposition"] == "attachment; filename=accounts.csv"
+    assert "export@example.com" in response.text
+    assert "other@example.com" not in response.text
+
+
+def test_export_rejects_unknown_format(client):
+    response = client.post("/api/accounts/exports", json={"format": "unknown"})
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Unknown export format: unknown"}
+
+
+def test_legacy_account_export_and_delete_routes_removed():
+    app = FastAPI()
+    app.include_router(router, prefix="/api")
+    with TestClient(app) as client:
+        assert client.get("/api/accounts/export").status_code in {404, 405}
+        assert client.post("/api/accounts/delete", json={}).status_code in {404, 405}
+        for export_format in EXPORT_FORMATS:
+            assert client.post(f"/api/accounts/export/{export_format}", json={}).status_code in {404, 405}
+
+
+@pytest.mark.parametrize("export_format", sorted(EXPORT_FORMATS - {
+    "kiro-go", "any2api", "grok-sso", "grok-cpa", "grok",
+}))
+def test_export_dispatches_remaining_formats(export_format):
+    app = FastAPI()
+    app.include_router(router, prefix="/api")
+    with TestClient(app) as client:
+        response = client.post("/api/accounts/exports", json={"format": export_format, "select_all": True})
+    assert response.status_code == 200
+    assert response.headers["content-disposition"].startswith("attachment; filename=")
+
 
 def test_update_account(client):
     create_resp = _create_account(client)
@@ -427,7 +498,8 @@ def test_export_kiro_go(client):
         "email": "kiro@test.com",
         "password": "",
     })
-    resp = client.post("/api/accounts/export/kiro-go", json={
+    resp = client.post("/api/accounts/exports", json={
+        "format": "kiro-go",
         "platform": "kiro",
         "select_all": True,
     })
@@ -439,7 +511,7 @@ def test_export_any2api_multi_platform(client):
     client.post("/api/accounts", json={"platform": "kiro", "email": "k@test.com", "password": ""})
     client.post("/api/accounts", json={"platform": "grok", "email": "g@test.com", "password": ""})
     client.post("/api/accounts", json={"platform": "cursor", "email": "c@test.com", "password": ""})
-    resp = client.post("/api/accounts/export/any2api", json={"select_all": True})
+    resp = client.post("/api/accounts/exports", json={"format": "any2api", "select_all": True})
     assert resp.status_code == 200
     assert "any2api_admin" in resp.headers.get("content-disposition", "")
 
@@ -474,8 +546,8 @@ def test_export_grok_sso_selected_accounts_without_header(client):
     ).json()["id"]
 
     resp = client.post(
-        "/api/accounts/export/grok-sso",
-        json={"platform": "grok", "ids": [first, second]},
+        "/api/accounts/exports",
+        json={"format": "grok-sso", "platform": "grok", "ids": [first, second]},
     )
 
     assert resp.status_code == 200
@@ -513,8 +585,8 @@ def test_export_grok_includes_registration_fields(client):
     )
 
     resp = client.post(
-        "/api/accounts/export/grok",
-        json={"ids": [exported]},
+        "/api/accounts/exports",
+        json={"format": "grok", "ids": [exported]},
     )
 
     assert resp.status_code == 200
@@ -664,8 +736,8 @@ def test_export_grok_cpa_endpoint_returns_zip_download(client):
     )
 
     response = client.post(
-        "/api/accounts/export/grok-cpa",
-        json={"platform": "grok", "ids": [account_id]},
+        "/api/accounts/exports",
+        json={"format": "grok-cpa", "platform": "grok", "ids": [account_id]},
     )
 
     assert response.status_code == 200

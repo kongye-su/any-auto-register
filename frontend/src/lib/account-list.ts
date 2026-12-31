@@ -240,6 +240,10 @@ export function buildAccountDetailPath(accountId: number) {
   return `/accounts/${positiveInteger(accountId, 0)}`
 }
 
+export function buildAccountActionPath(accountId: number, actionId: string) {
+  return `${buildAccountDetailPath(accountId)}/actions/${encodeURIComponent(actionId)}`
+}
+
 export function getInclusiveIndexRange(startIndex: number, endIndex: number): [number, number] {
   const start = Number.isFinite(startIndex) ? Math.floor(startIndex) : 0
   const end = Number.isFinite(endIndex) ? Math.floor(endIndex) : 0

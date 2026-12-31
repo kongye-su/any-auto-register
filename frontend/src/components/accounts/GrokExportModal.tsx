@@ -35,9 +35,9 @@ export function GrokExportModal({
   const startExport = async () => {
     setLoading(true)
     setError('')
-    const request = buildGrokExportRequest(selectedIds, filters)
+    const request = buildGrokExportRequest(mode, selectedIds, filters)
     try {
-      const { blob, filename } = await apiDownload(`/accounts/export/${mode}`, {
+      const { blob, filename } = await apiDownload('/accounts/exports', {
         method: 'POST',
         body: JSON.stringify(request),
       })
