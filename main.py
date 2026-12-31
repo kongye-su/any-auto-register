@@ -14,14 +14,20 @@ for _stream in (sys.stdout, sys.stderr):
         except Exception:
             pass
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
+from starlette.routing import Match
 
 from api.account_checks import router as account_checks_router
 from api.accounts import router as accounts_router
 from api.actions import router as actions_router
+from api.api_keys import router as api_keys_router
 from api.auth import AuthMiddleware
 from api.auth import router as auth_router
 from api.config import router as config_router
@@ -31,6 +37,15 @@ from api.oauth import router as oauth_router
 from api.platforms import router as platforms_router
 from api.provider_definitions import router as provider_definitions_router
 from api.provider_settings import router as provider_settings_router
+from api.provider_v1 import (
+    V1ApiError,
+    V1GatewayMiddleware,
+    handle_v1_error,
+    handle_v1_http_error,
+    handle_v1_validation_error,
+    is_v1_path,
+    router as provider_v1_router,
+)
 from api.proxies import router as proxies_router
 from api.sms import router as sms_router
 from api.stats import router as stats_router
@@ -76,10 +91,27 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(V1GatewayMiddleware)
+app.add_exception_handler(V1ApiError, handle_v1_error)
+
+
+@app.exception_handler(HTTPException)
+async def handle_http_error(request: Request, error: HTTPException):
+    if is_v1_path(request.url.path):
+        return await handle_v1_http_error(request, error)
+    return await http_exception_handler(request, error)
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_request_validation_error(request: Request, error: RequestValidationError):
+    if is_v1_path(request.url.path):
+        return await handle_v1_validation_error(request, error)
+    return await request_validation_exception_handler(request, error)
 
 app.include_router(accounts_router, prefix="/api")
 app.include_router(account_checks_router, prefix="/api")
 app.include_router(actions_router, prefix="/api")
+app.include_router(api_keys_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(config_router, prefix="/api")
 app.include_router(health_router, prefix="/api")
@@ -95,15 +127,30 @@ app.include_router(tasks_router, prefix="/api")
 app.include_router(task_commands_router, prefix="/api")
 app.include_router(task_logs_router, prefix="/api")
 app.include_router(system_router, prefix="/api")
+app.include_router(provider_v1_router, prefix="/v1")
 
 
 _static_dir = os.path.join(os.path.dirname(__file__), "static")
 if os.path.isdir(_static_dir):
     app.mount("/assets", StaticFiles(directory=os.path.join(_static_dir, "assets")), name="assets")
 
-    @app.get("/{full_path:path}", include_in_schema=False)
+    class _SpaRoute(APIRoute):
+        def matches(self, scope):
+            match, child_scope = super().matches(scope)
+            # The SPA's GET catch-all must not turn unmatched /v1 POSTs into 405s.
+            if match == Match.PARTIAL and is_v1_path(scope["path"]):
+                return Match.NONE, {}
+            return match, child_scope
+
     def spa_fallback(full_path: str):
+        if is_v1_path(f"/{full_path}"):
+            raise V1ApiError(404, "NOT_FOUND", "Not Found")
         return FileResponse(os.path.join(_static_dir, "index.html"))
+
+    app.router.add_api_route(
+        "/{full_path:path}", spa_fallback, methods=["GET"],
+        include_in_schema=False, route_class_override=_SpaRoute,
+    )
 
 
 if __name__ == "__main__":
