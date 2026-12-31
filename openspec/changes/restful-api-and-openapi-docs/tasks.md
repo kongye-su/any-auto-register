@@ -34,6 +34,6 @@
 
 ## 7. 全量 OAS 导出与端到端集成验收
 
-- [ ] 7.1 运行 `python scripts/export_openapi.py` 重新生成最终版 `docs/openapi-v1.yaml` 与 `docs/openapi-api.yaml`，验证连续执行两次结果字节级一致且所有端点均含明确类型 Schema 与中文/英文描述
-- [ ] 7.2 执行前端全量检查（`cd frontend && npm run lint && npm test && npm run build`）及前端-OpenAPI 路径交叉校验，确认 `frontend/src/` 内不存在任何悬空或旧路径调用
-- [ ] 7.3 执行全量后端测试 `pytest`（包含 `tests/test_architecture_layers.py` 与 `tests/test_openapi_docs.py`），确认全量通过且无路由遮蔽、无文档漂移
+- [x] 7.1 运行 `python scripts/export_openapi.py` 重新生成最终版 `docs/openapi-v1.yaml` 与 `docs/openapi-api.yaml`，验证连续执行两次结果字节级一致且所有端点均含明确类型 Schema 与中文/英文描述
+- [x] 7.2 执行前端全量检查（`cd frontend && npm run lint && npm test && npm run build`）及前端-OpenAPI 路径交叉校验，确认 `frontend/src/` 内不存在任何悬空或旧路径调用
+- [x] 7.3 执行全量后端测试 `pytest`（包含 `tests/test_architecture_layers.py` 与 `tests/test_openapi_docs.py`），确认全量通过且无路由遮蔽、无文档漂移

@@ -1,3 +1,4 @@
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -39,8 +40,7 @@ def test_route_shadowing():
     sample.post("/tasks/logs")(lambda: None)
     sample.get("/tasks/logs")(lambda: None)
     assert find_shadowed_routes(sample) == [("/tasks/logs", "GET", "/tasks/{task_id}")]
-    # shortcut: /api/tasks/logs is shadowed, check both domains after the Wave 3B move.
-    assert not [item for item in find_shadowed_routes(app) if item[0].startswith("/v1/")]
+    assert not find_shadowed_routes(app)
 
 
 @pytest.mark.parametrize("domain", BUILDERS)
@@ -58,19 +58,54 @@ def test_domain_contract_and_drift(domain):
     assert f"/{domain}/openapi.json" not in spec["paths"]
     assert "/v1/docs" not in spec["paths"]
     document = ROOT / "docs" / f"openapi-{domain}.yaml"
-    published = document.exists()
-    if published:
-        saved = yaml.safe_load(document.read_text(encoding="utf-8"))
-        assert saved == spec, f"{document} is out of sync. Run scripts/export_openapi.py --only {domain}"
+    assert document.exists(), f"{document} is missing. Run scripts/export_openapi.py"
+    saved = yaml.safe_load(document.read_text(encoding="utf-8"))
+    assert saved == spec, f"{document} is out of sync. Run scripts/export_openapi.py --only {domain}"
     for path, method in actual:
         operation = spec["paths"][path][method]
         assert operation["summary"] and operation["tags"]
-        if not published:
-            continue
         for status, response in operation["responses"].items():
             content = response.get("content", {})
             if status.startswith("2") and "application/json" in content:
-                assert content["application/json"].get("schema"), (method, path, status)
+                schema = content["application/json"].get("schema") or {}
+                assert any(key in schema for key in ("$ref", "type", "anyOf", "oneOf", "allOf")), (
+                    method, path, status, schema,
+                )
+
+
+def test_frontend_api_paths_match_openapi():
+    api_spec = yaml.safe_load((ROOT / "docs" / "openapi-api.yaml").read_text(encoding="utf-8"))
+    patterns = [
+        re.compile("^" + re.sub(r"\{[^}]+\}", r"[^/]+", path) + "$")
+        for path in api_spec["paths"]
+    ]
+
+    def _matches(raw_path: str) -> bool:
+        clean = raw_path.split("?", 1)[0]
+        if not (clean == "/api" or clean.startswith("/api/")):
+            clean = "/api" + ("" if clean.startswith("/") else "/") + clean
+        return any(rx.match(clean) for rx in patterns)
+
+    unmatched = []
+    for file in sorted((ROOT / "frontend" / "src").rglob("*.ts*")):
+        text = file.read_text(encoding="utf-8")
+        for pattern in (
+            r"""(?:apiFetch|apiDownload)\(\s*(['"`])(/[^'"`\n]*?)\1(?!\s*\+)""",
+            r"""fetch\(\s*API\s*\+\s*(['"`])(/[^'"`\n]*?)\1(?!\s*\+)""",
+            r"""EventSource\(\s*`\$\{API_BASE\}(/[^`\n]*?)`""",
+        ):
+            for match in re.finditer(pattern, text):
+                raw = match.group(match.lastindex)
+                normalized = re.sub(r"\$\{[^}]+\}", "placeholder", raw)
+                if not _matches(normalized):
+                    unmatched.append((file.relative_to(ROOT).as_posix(), raw))
+
+    seed_text = (ROOT / "db" / "provider_definitions_repository.py").read_text(encoding="utf-8")
+    for match in re.finditer(r'"asyncUrl":\s*"(/[^"]+)"', seed_text):
+        if not _matches(match.group(1)):
+            unmatched.append(("db/provider_definitions_repository.py", match.group(1)))
+
+    assert not unmatched, f"Frontend/seed paths missing from docs/openapi-api.yaml: {unmatched}"
 
 
 def test_schema_and_spa_routes_are_excluded():

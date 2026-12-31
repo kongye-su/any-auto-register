@@ -147,17 +147,23 @@ _static_dir = os.path.join(os.path.dirname(__file__), "static")
 if os.path.isdir(_static_dir):
     app.mount("/assets", StaticFiles(directory=os.path.join(_static_dir, "assets")), name="assets")
 
+    def _is_api_path(path: str) -> bool:
+        return path == "/api" or path.startswith("/api/")
+
     class _SpaRoute(APIRoute):
         def matches(self, scope):
             match, child_scope = super().matches(scope)
-            # The SPA's GET catch-all must not turn unmatched /v1 POSTs into 405s.
-            if match == Match.PARTIAL and is_v1_path(scope["path"]):
+            # The SPA's GET catch-all must not turn unmatched /v1 or /api non-GETs into 405s.
+            if match == Match.PARTIAL and (is_v1_path(scope["path"]) or _is_api_path(scope["path"])):
                 return Match.NONE, {}
             return match, child_scope
 
     def spa_fallback(full_path: str):
-        if is_v1_path(f"/{full_path}"):
+        path = f"/{full_path}"
+        if is_v1_path(path):
             raise V1ApiError(404, "NOT_FOUND", "Not Found")
+        if _is_api_path(path):
+            raise HTTPException(404, "Not Found")
         return FileResponse(os.path.join(_static_dir, "index.html"))
 
     app.router.add_api_route(

@@ -1,0 +1,6322 @@
+openapi: 3.1.0
+info:
+  title: Account Manager
+  version: 2.0.0
+paths:
+  /api/accounts:
+    get:
+      tags:
+      - accounts
+      summary: List accounts
+      operationId: list_accounts_api_accounts_get
+      parameters:
+      - name: platform
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Platform
+      - name: account_type
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Account Type
+      - name: account_status
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Account Status
+      - name: subscription_status
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Subscription Status
+      - name: subscription_plan
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Subscription Plan
+      - name: credential_status
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Credential Status
+      - name: oauth_status
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Oauth Status
+      - name: email
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Email
+      - name: created_after
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Created After
+      - name: created_before
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Created Before
+      - name: sort_by
+        in: query
+        required: false
+        schema:
+          type: string
+          default: created_at
+          title: Sort By
+      - name: sort_order
+        in: query
+        required: false
+        schema:
+          type: string
+          default: desc
+          title: Sort Order
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 30
+          title: Page Size
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountListResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    post:
+      tags:
+      - accounts
+      summary: Create an account
+      operationId: create_account_api_accounts_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountCreateRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Bad Request
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    delete:
+      tags:
+      - accounts
+      summary: Delete accounts
+      operationId: delete_accounts_api_accounts_delete
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountDeleteRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeleteResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Bad Request
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/accounts/stats:
+    get:
+      tags:
+      - accounts
+      summary: Get account statistics
+      operationId: get_stats_api_accounts_stats_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountStatsResponse'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/accounts/exports:
+    get:
+      tags:
+      - accounts
+      summary: Download an account CSV
+      operationId: export_accounts_api_accounts_exports_get
+      parameters:
+      - name: platform
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Platform
+      - name: account_status
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Account Status
+      - name: subscription_status
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Subscription Status
+      - name: subscription_plan
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Subscription Plan
+      responses:
+        '200':
+          description: Account export attachment
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    post:
+      tags:
+      - accounts
+      summary: Export accounts in a selected format
+      operationId: export_selected_accounts_api_accounts_exports_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchExportRequest'
+      responses:
+        '200':
+          description: Account export attachment
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: string
+                format: binary
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            text/plain:
+              schema:
+                type: string
+                format: binary
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Bad Request
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/accounts/imports:
+    post:
+      tags:
+      - accounts
+      summary: Import accounts from lines or platform data
+      operationId: import_accounts_api_accounts_imports_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountImportResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/accounts/{account_id}:
+    get:
+      tags:
+      - accounts
+      summary: Get an account
+      operationId: get_account_api_accounts__account_id__get
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Account Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    patch:
+      tags:
+      - accounts
+      summary: Update an account
+      operationId: update_account_api_accounts__account_id__patch
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Account Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountUpdateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    delete:
+      tags:
+      - accounts
+      summary: Delete an account
+      operationId: delete_account_api_accounts__account_id__delete
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Account Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeleteResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/accounts/checks:
+    post:
+      tags:
+      - account-checks
+      summary: Queue an account check
+      operationId: check_accounts_api_accounts_checks_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckAccountsRequest'
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptedTaskResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/platforms/{platform}/actions:
+    get:
+      tags:
+      - actions
+      summary: List platform actions
+      operationId: list_actions_api_platforms__platform__actions_get
+      parameters:
+      - name: platform
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Platform
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformActionsResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/platforms/{platform}/capabilities:
+    get:
+      tags:
+      - actions
+      summary: List platform capabilities
+      operationId: list_capabilities_api_platforms__platform__capabilities_get
+      parameters:
+      - name: platform
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Platform
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+                title: Response List Capabilities Api Platforms  Platform  Capabilities
+                  Get
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/accounts/{account_id}/actions/{action_id}:
+    post:
+      tags:
+      - actions
+      summary: Queue an account action
+      operationId: execute_action_api_accounts__account_id__actions__action_id__post
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Account Id
+      - name: action_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Action Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActionRequest'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptedTaskResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/api-keys:
+    get:
+      tags:
+      - provider-api-admin
+      - api-keys
+      summary: List API keys
+      operationId: list_keys_api_api_keys_get
+      parameters:
+      - name: search
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Search
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - active
+            - disabled
+            - expired
+            type: string
+          - type: 'null'
+          title: Status
+      - name: scope
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Scope
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyList'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    post:
+      tags:
+      - provider-api-admin
+      - api-keys
+      summary: Create an API key
+      operationId: create_key_api_api_keys_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeyCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyItem'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/api-keys/{key_id}:
+    patch:
+      tags:
+      - provider-api-admin
+      - api-keys
+      summary: Update an API key
+      operationId: update_key_api_api_keys__key_id__patch
+      parameters:
+      - name: key_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Key Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeyPatch'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyItem'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    delete:
+      tags:
+      - provider-api-admin
+      - api-keys
+      summary: Delete an API key
+      operationId: delete_key_api_api_keys__key_id__delete
+      parameters:
+      - name: key_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Key Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-api/stats:
+    get:
+      tags:
+      - provider-api-admin
+      - provider-api-audit
+      summary: Get provider API statistics
+      operationId: get_stats_api_provider_api_stats_get
+      parameters:
+      - name: days
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Days
+      - name: api_key_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Api Key Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderStats'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-api/logs:
+    get:
+      tags:
+      - provider-api-admin
+      - provider-api-audit
+      summary: List provider API logs
+      operationId: list_logs_api_provider_api_logs_get
+      parameters:
+      - name: api_key_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Api Key Id
+      - name: provider_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Type
+      - name: status_group
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - 2xx
+            - 4xx
+            - 5xx
+            type: string
+          - type: 'null'
+          title: Status Group
+      - name: status_code
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Status Code
+      - name: request_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Request Id
+      - name: session_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Session Id
+      - name: days
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Days
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 50
+          title: Page Size
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse_ProviderLog_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    delete:
+      tags:
+      - provider-api-admin
+      - provider-api-audit
+      summary: Delete old provider API logs
+      operationId: prune_logs_api_provider_api_logs_delete
+      parameters:
+      - name: before_days
+        in: query
+        required: true
+        schema:
+          type: integer
+          title: Before Days
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeletedCountResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-api/sessions:
+    get:
+      tags:
+      - provider-api-admin
+      - provider-api-audit
+      summary: List provider sessions
+      operationId: list_sessions_api_provider_api_sessions_get
+      parameters:
+      - name: provider_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Type
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      - name: api_key_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Api Key Id
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 50
+          title: Page Size
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse_ProviderSession_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/auth/session:
+    get:
+      tags:
+      - auth
+      - auth
+      summary: Check authentication session
+      description: Return whether the app requires a password and whether the caller
+        is authenticated.
+      operationId: auth_check_api_auth_session_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionCheckResponse'
+      security: []
+    post:
+      tags:
+      - auth
+      - auth
+      summary: Create authentication session
+      operationId: auth_login_api_auth_session_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/LoginRequest'
+              - type: 'null'
+              title: Body
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionCreatedResponse'
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionCreatedResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security: []
+    delete:
+      tags:
+      - auth
+      - auth
+      summary: Delete authentication session
+      operationId: auth_logout_api_auth_session_delete
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionDeletedResponse'
+      security: []
+  /api/config:
+    get:
+      tags:
+      - config
+      - config
+      summary: Get application configuration
+      operationId: get_config_api_config_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+                title: Response Get Config Api Config Get
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    put:
+      tags:
+      - config
+      - config
+      summary: Update application configuration
+      operationId: update_config_api_config_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigUpdateRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigUpdateResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/config/options:
+    get:
+      tags:
+      - config
+      - config
+      summary: Get configuration options
+      operationId: get_config_options_api_config_options_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigOptionsResponse'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/health:
+    get:
+      tags:
+      - health
+      - health
+      summary: Check service health
+      operationId: health_api_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+      security: []
+  /api/ready:
+    get:
+      tags:
+      - health
+      - health
+      summary: Check service readiness
+      operationId: ready_api_ready_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+      security: []
+  /api/lifecycle/settings:
+    get:
+      tags:
+      - lifecycle
+      summary: Get lifecycle settings
+      operationId: get_settings_api_lifecycle_settings_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleSettingsResponse'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    patch:
+      tags:
+      - lifecycle
+      summary: Update lifecycle settings
+      operationId: update_settings_api_lifecycle_settings_patch
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifecycleSettingsRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleSettingsResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/lifecycle/validity-checks:
+    post:
+      tags:
+      - lifecycle
+      summary: Run account validity checks
+      description: 手动触发账号有效性批量检测。
+      operationId: trigger_validity_check_api_lifecycle_validity_checks_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleCountsResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/lifecycle/token-refreshes:
+    post:
+      tags:
+      - lifecycle
+      summary: Refresh account tokens
+      description: 手动触发 token 批量刷新。
+      operationId: trigger_token_refresh_api_lifecycle_token_refreshes_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleCountsResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/lifecycle/trial-warnings:
+    post:
+      tags:
+      - lifecycle
+      summary: Flag expiring trials
+      description: 手动触发过期预警扫描。
+      operationId: trigger_expiry_warning_api_lifecycle_trial_warnings_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WarningRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleCountsResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/lifecycle/status:
+    get:
+      tags:
+      - lifecycle
+      summary: Get lifecycle status
+      description: 返回生命周期管理器运行状态。
+      operationId: lifecycle_status_api_lifecycle_status_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleStatusResponse'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/platforms/grok/oauth-tasks:
+    post:
+      tags:
+      - oauth
+      summary: Queue a Grok OAuth task
+      operationId: authorize_grok_accounts_api_platforms_grok_oauth_tasks_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GrokOAuthRequest'
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptedTaskResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/platforms:
+    get:
+      tags:
+      - platforms
+      summary: List platforms
+      operationId: list_platforms_api_platforms_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/PlatformResponse'
+                type: array
+                title: Response List Platforms Api Platforms Get
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-definitions:
+    get:
+      tags:
+      - provider-definitions
+      summary: List provider definitions
+      operationId: list_provider_definitions_api_provider_definitions_get
+      parameters:
+      - name: provider_type
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Provider Type
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProviderDefinitionResponse'
+                title: Response List Provider Definitions Api Provider Definitions
+                  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    post:
+      tags:
+      - provider-definitions
+      summary: Create provider definition
+      operationId: create_provider_definition_api_provider_definitions_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderDefinitionRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedProviderDefinition'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-definitions/drivers:
+    get:
+      tags:
+      - provider-definitions
+      summary: List provider driver templates
+      operationId: list_provider_drivers_api_provider_definitions_drivers_get
+      parameters:
+      - name: provider_type
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Provider Type
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProviderDriverResponse'
+                title: Response List Provider Drivers Api Provider Definitions Drivers
+                  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-definitions/{definition_id}:
+    put:
+      tags:
+      - provider-definitions
+      summary: Update provider definition
+      operationId: save_provider_definition_api_provider_definitions__definition_id__put
+      parameters:
+      - name: definition_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          exclusiveMinimum: 0
+          title: Definition Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderDefinitionRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedProviderDefinition'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    delete:
+      tags:
+      - provider-definitions
+      summary: Delete provider definition
+      operationId: delete_provider_definition_api_provider_definitions__definition_id__delete
+      parameters:
+      - name: definition_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Definition Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/providers/mailbox/instant-mail/domains:
+    get:
+      tags:
+      - provider-settings
+      summary: List Instant Mail domains
+      operationId: get_instant_mail_domains_api_providers_mailbox_instant_mail_domains_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/InstantMailDomain'
+                type: array
+                title: Response Get Instant Mail Domains Api Providers Mailbox Instant
+                  Mail Domains Get
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-settings:
+    get:
+      tags:
+      - provider-settings
+      summary: List provider settings
+      operationId: list_provider_settings_api_provider_settings_get
+      parameters:
+      - name: provider_type
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Provider Type
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProviderSettingResponse'
+                title: Response List Provider Settings Api Provider Settings Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    post:
+      tags:
+      - provider-settings
+      summary: Create provider setting
+      operationId: create_provider_setting_api_provider_settings_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderSettingCreateRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedProviderSetting'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Bad Request
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-settings/{definition_id}:
+    put:
+      tags:
+      - provider-settings
+      summary: Update provider setting
+      operationId: save_provider_setting_api_provider_settings__definition_id__put
+      parameters:
+      - name: definition_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Definition Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderSettingUpdateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedProviderSetting'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Bad Request
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    delete:
+      tags:
+      - provider-settings
+      summary: Delete provider setting
+      operationId: delete_provider_setting_api_provider_settings__definition_id__delete
+      parameters:
+      - name: definition_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Definition Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-settings/tests:
+    post:
+      tags:
+      - provider-settings
+      summary: Test provider configuration
+      operationId: test_provider_api_provider_settings_tests_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderTestRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ProviderTestSuccess'
+                - $ref: '#/components/schemas/ProviderTestFailure'
+                title: Response Test Provider Api Provider Settings Tests Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/proxies:
+    get:
+      tags:
+      - proxies
+      summary: List proxies
+      operationId: list_proxies_api_proxies_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProxyResponse'
+                title: Response List Proxies Api Proxies Get
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    post:
+      tags:
+      - proxies
+      summary: Create proxy
+      operationId: create_proxy_api_proxies_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProxyCreateRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Bad Request
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    delete:
+      tags:
+      - proxies
+      summary: Delete proxies
+      operationId: delete_proxies_api_proxies_delete
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - const: invalid
+            type: string
+          - type: 'null'
+          title: Status
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeletedCountResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/proxies/batch:
+    post:
+      tags:
+      - proxies
+      summary: Create proxies in batch
+      operationId: bulk_create_proxies_api_proxies_batch_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProxyBulkCreateRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyBatchResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/proxies/{proxy_id}:
+    delete:
+      tags:
+      - proxies
+      summary: Delete proxy
+      operationId: delete_proxy_api_proxies__proxy_id__delete
+      parameters:
+      - name: proxy_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Proxy Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeletedCountResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    patch:
+      tags:
+      - proxies
+      summary: Update proxy active state
+      operationId: update_proxy_api_proxies__proxy_id__patch
+      parameters:
+      - name: proxy_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Proxy Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProxyActiveRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyActiveResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/proxies/checks:
+    post:
+      tags:
+      - proxies
+      summary: Start proxy checks
+      operationId: check_proxies_api_proxies_checks_post
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyCheckResponse'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/providers/sms/{provider_key}/countries:
+    get:
+      tags:
+      - sms
+      summary: List SMS provider countries
+      operationId: sms_countries_api_providers_sms__provider_key__countries_get
+      parameters:
+      - name: provider_key
+        in: path
+        required: true
+        schema:
+          enum:
+          - herosms
+          - smsbower
+          type: string
+          title: Provider Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmsCountriesResponse'
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Bad Gateway
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/providers/sms/{provider_key}/services:
+    get:
+      tags:
+      - sms
+      summary: List SMS provider services
+      operationId: sms_services_api_providers_sms__provider_key__services_get
+      parameters:
+      - name: provider_key
+        in: path
+        required: true
+        schema:
+          enum:
+          - herosms
+          - smsbower
+          type: string
+          title: Provider Key
+      - name: country
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Country
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmsServicesResponse'
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Bad Gateway
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/providers/sms/{provider_key}/balance:
+    post:
+      tags:
+      - sms
+      summary: Query SMS provider balance
+      operationId: sms_balance_api_providers_sms__provider_key__balance_post
+      parameters:
+      - name: provider_key
+        in: path
+        required: true
+        schema:
+          enum:
+          - herosms
+          - smsbower
+          type: string
+          title: Provider Key
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/SmsQueryRequest'
+              - type: 'null'
+              title: Body
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmsBalanceResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Bad Request
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Bad Gateway
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/providers/sms/{provider_key}/prices:
+    post:
+      tags:
+      - sms
+      summary: Query SMS provider prices
+      operationId: sms_prices_api_providers_sms__provider_key__prices_post
+      parameters:
+      - name: provider_key
+        in: path
+        required: true
+        schema:
+          enum:
+          - herosms
+          - smsbower
+          type: string
+          title: Provider Key
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/SmsQueryRequest'
+              - type: 'null'
+              title: Body
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmsPricesResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Bad Request
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Bad Gateway
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/providers/sms/herosms/top-countries:
+    post:
+      tags:
+      - sms
+      summary: List top HeroSMS countries by price and stock
+      operationId: herosms_top_countries_api_providers_sms_herosms_top_countries_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/HeroSmsBestCountryRequest'
+              - type: 'null'
+              title: Body
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeroSmsTopCountriesResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/providers/sms/herosms/best-country:
+    post:
+      tags:
+      - sms
+      summary: Find the best HeroSMS country for a service
+      operationId: herosms_best_country_api_providers_sms_herosms_best_country_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/HeroSmsBestCountryRequest'
+              - type: 'null'
+              title: Body
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeroSmsBestCountryResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/stats/overview:
+    get:
+      tags:
+      - stats
+      - stats
+      summary: Get registration overview statistics
+      operationId: stats_overview_api_stats_overview_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatsOverviewResponse'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/stats/by-platform:
+    get:
+      tags:
+      - stats
+      - stats
+      summary: Get statistics by platform
+      operationId: stats_by_platform_api_stats_by_platform_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/PlatformStatsResponse'
+                type: array
+                title: Response Stats By Platform Api Stats By Platform Get
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/stats/by-day:
+    get:
+      tags:
+      - stats
+      - stats
+      summary: Get statistics by day
+      operationId: stats_by_day_api_stats_by_day_get
+      parameters:
+      - name: days
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 30
+          title: Days
+      - name: platform
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Platform
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DayStatsResponse'
+                title: Response Stats By Day Api Stats By Day Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/stats/by-proxy:
+    get:
+      tags:
+      - stats
+      - stats
+      summary: Get statistics by proxy
+      operationId: stats_by_proxy_api_stats_by_proxy_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/ProxyStatsResponse'
+                type: array
+                title: Response Stats By Proxy Api Stats By Proxy Get
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/stats/errors:
+    get:
+      tags:
+      - stats
+      - stats
+      summary: Get registration errors
+      operationId: stats_errors_api_stats_errors_get
+      parameters:
+      - name: days
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 7
+          title: Days
+      - name: platform
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Platform
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StatsErrorResponse'
+                title: Response Stats Errors Api Stats Errors Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/tasks:
+    get:
+      tags:
+      - tasks
+      summary: List tasks
+      operationId: list_tasks_api_tasks_get
+      parameters:
+      - name: platform
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Platform
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Status
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 50
+          title: Page Size
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    post:
+      tags:
+      - task-commands
+      summary: Create registration task
+      operationId: create_register_task_api_tasks_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterTaskRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommandTaskResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    delete:
+      tags:
+      - task-commands
+      summary: Delete tasks
+      operationId: delete_tasks_api_tasks_delete
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteTasksRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskDeleteResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/tasks/{task_id}:
+    get:
+      tags:
+      - tasks
+      summary: Get task
+      operationId: get_task_api_tasks__task_id__get
+      parameters:
+      - name: task_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Task Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    delete:
+      tags:
+      - task-commands
+      summary: Delete task
+      operationId: delete_task_api_tasks__task_id__delete
+      parameters:
+      - name: task_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Task Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskDeleteResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/tasks/{task_id}/events:
+    get:
+      tags:
+      - tasks
+      summary: List task events
+      operationId: list_task_events_api_tasks__task_id__events_get
+      parameters:
+      - name: task_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Task Id
+      - name: since
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 0
+          title: Since
+      - name: before
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Before
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 200
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskEventsResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/tasks/{task_id}/cancellations:
+    post:
+      tags:
+      - task-commands
+      summary: Cancel task
+      operationId: cancel_task_api_tasks__task_id__cancellations_post
+      parameters:
+      - name: task_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Task Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommandTaskResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/tasks/{task_id}/events/stream:
+    get:
+      tags:
+      - task-commands
+      summary: Stream task events
+      operationId: stream_logs_api_tasks__task_id__events_stream_get
+      parameters:
+      - name: task_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Task Id
+      - name: since
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 0
+          title: Since
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/task-logs:
+    get:
+      tags:
+      - task-logs
+      summary: List registration task logs
+      operationId: list_task_logs_api_task_logs_get
+      parameters:
+      - name: platform
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Platform
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 50
+          title: Page Size
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskLogsResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/system/solver:
+    get:
+      tags:
+      - system
+      - system
+      summary: Get solver status
+      operationId: solver_status_api_system_solver_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SolverStatusResponse'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    patch:
+      tags:
+      - system
+      - system
+      summary: Update solver settings
+      operationId: update_solver_settings_api_system_solver_patch
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SolverSettingsRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SolverSettingsResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/system/solver/restarts:
+    post:
+      tags:
+      - system
+      - system
+      summary: Restart solver
+      operationId: solver_restart_api_system_solver_restarts_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SolverRestartResponse'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/system/version:
+    get:
+      tags:
+      - system
+      - system
+      summary: Get application version
+      operationId: get_version_api_system_version_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionResponse'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-workbench/providers:
+    get:
+      tags:
+      - provider-workbench
+      summary: List workbench providers
+      operationId: list_providers_api_provider_workbench_providers_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderOptions'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-workbench/account-resources:
+    get:
+      tags:
+      - provider-workbench
+      summary: Search saved account resources
+      operationId: list_account_resources_api_provider_workbench_account_resources_get
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Q
+      - name: provider_type
+        in: query
+        required: false
+        schema:
+          type: string
+          default: mailbox
+          title: Provider Type
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 30
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResourceList'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-workbench/mailbox/accounts:
+    post:
+      tags:
+      - provider-workbench
+      summary: Allocate a mailbox account
+      operationId: allocate_mailbox_api_provider_workbench_mailbox_accounts_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MailboxAllocate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailboxAccount'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-workbench/mailbox/wait-code:
+    post:
+      tags:
+      - provider-workbench
+      summary: Wait for a mailbox verification code
+      operationId: wait_mailbox_code_api_provider_workbench_mailbox_wait_code_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MailboxWait'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitResult'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-workbench/mailbox/wait-link:
+    post:
+      tags:
+      - provider-workbench
+      summary: Wait for a mailbox verification link
+      operationId: wait_mailbox_link_api_provider_workbench_mailbox_wait_link_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MailboxWait'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitResult'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-workbench/sms/activations:
+    post:
+      tags:
+      - provider-workbench
+      summary: Rent an SMS activation
+      operationId: rent_sms_api_provider_workbench_sms_activations_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmsRent'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmsActivation'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+    delete:
+      tags:
+      - provider-workbench
+      summary: Cancel an SMS activation
+      operationId: cancel_sms_api_provider_workbench_sms_activations_delete
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmsAction'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitResult'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-workbench/sms/wait-code:
+    post:
+      tags:
+      - provider-workbench
+      summary: Wait for an SMS verification code
+      operationId: wait_sms_code_api_provider_workbench_sms_wait_code_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmsAction'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitResult'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-workbench/sms/complete:
+    post:
+      tags:
+      - provider-workbench
+      summary: Complete an SMS activation
+      operationId: complete_sms_api_provider_workbench_sms_complete_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmsAction'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitResult'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+components:
+  schemas:
+    AcceptedTaskResponse:
+      properties:
+        task_id:
+          type: string
+          title: Task Id
+        type:
+          type: string
+          title: Type
+        platform:
+          type: string
+          title: Platform
+        status:
+          type: string
+          title: Status
+        progress_detail:
+          $ref: '#/components/schemas/TaskProgressResponse'
+        success:
+          type: integer
+          title: Success
+        error_count:
+          type: integer
+          title: Error Count
+        error:
+          type: string
+          title: Error
+        created_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Created At
+        started_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Started At
+        finished_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Finished At
+        result:
+          additionalProperties: true
+          type: object
+          title: Result
+        terminal:
+          type: boolean
+          title: Terminal
+        cancellable:
+          type: boolean
+          title: Cancellable
+      type: object
+      required:
+      - task_id
+      - type
+      - platform
+      - status
+      - progress_detail
+      - success
+      - error_count
+      - error
+      - created_at
+      - started_at
+      - finished_at
+      - result
+      - terminal
+      - cancellable
+      title: AcceptedTaskResponse
+    AccountCreateRequest:
+      properties:
+        platform:
+          type: string
+          title: Platform
+        email:
+          type: string
+          title: Email
+        password:
+          type: string
+          title: Password
+        account_type:
+          type: string
+          title: Account Type
+          default: account_only
+        extra:
+          additionalProperties: true
+          type: object
+          title: Extra
+        state:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: State
+        subscription:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Subscription
+        credentials:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Credentials
+        oauth:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Oauth
+        provider_resources:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Provider Resources
+      type: object
+      required:
+      - platform
+      - email
+      - password
+      title: AccountCreateRequest
+    AccountCredentialsResponse:
+      properties:
+        data:
+          additionalProperties: true
+          type: object
+          title: Data
+        status:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+        checked_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Checked At
+        check_error:
+          type: string
+          title: Check Error
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - data
+      - status
+      - checked_at
+      - check_error
+      - updated_at
+      title: AccountCredentialsResponse
+    AccountDeleteRequest:
+      properties:
+        platform:
+          type: string
+          title: Platform
+        ids:
+          items:
+            type: integer
+            exclusiveMinimum: 0.0
+          type: array
+          title: Ids
+      type: object
+      required:
+      - platform
+      - ids
+      title: AccountDeleteRequest
+    AccountDeleteResponse:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+          default: true
+        deleted:
+          type: integer
+          title: Deleted
+        requested:
+          type: integer
+          title: Requested
+      type: object
+      required:
+      - deleted
+      - requested
+      title: AccountDeleteResponse
+    AccountImportResponse:
+      properties:
+        created:
+          type: integer
+          title: Created
+        platform:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Platform
+        skipped:
+          type: integer
+          title: Skipped
+          default: 0
+        status:
+          type: string
+          enum:
+          - ok
+          - partial
+          - not_implemented
+          title: Status
+          default: ok
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Message
+        received_lines:
+          type: integer
+          title: Received Lines
+          default: 0
+        received_items:
+          type: integer
+          title: Received Items
+          default: 0
+        errors:
+          items:
+            type: string
+          type: array
+          title: Errors
+      type: object
+      required:
+      - created
+      title: AccountImportResponse
+    AccountListResponse:
+      properties:
+        total:
+          type: integer
+          title: Total
+        page:
+          type: integer
+          title: Page
+        items:
+          items:
+            $ref: '#/components/schemas/AccountResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - total
+      - page
+      - items
+      title: AccountListResponse
+    AccountOAuthResponse:
+      properties:
+        access_token:
+          type: string
+          title: Access Token
+        refresh_token:
+          type: string
+          title: Refresh Token
+        expires_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Expires At
+        last_refresh_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Last Refresh At
+        extra:
+          additionalProperties: true
+          type: object
+          title: Extra
+        status:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+        checked_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Checked At
+        check_error:
+          type: string
+          title: Check Error
+      type: object
+      required:
+      - access_token
+      - refresh_token
+      - expires_at
+      - last_refresh_at
+      - extra
+      - status
+      - checked_at
+      - check_error
+      title: AccountOAuthResponse
+    AccountProviderResourceResponse:
+      properties:
+        id:
+          type: integer
+          title: Id
+        provider_type:
+          type: string
+          title: Provider Type
+        provider_key:
+          type: string
+          title: Provider Key
+        resource_id:
+          type: string
+          title: Resource Id
+        resource_value:
+          type: string
+          title: Resource Value
+        credentials:
+          additionalProperties: true
+          type: object
+          title: Credentials
+      type: object
+      required:
+      - id
+      - provider_type
+      - provider_key
+      - resource_id
+      - resource_value
+      - credentials
+      title: AccountProviderResourceResponse
+    AccountResource:
+      properties:
+        id:
+          type: integer
+          title: Id
+        account_id:
+          type: integer
+          title: Account Id
+        account_email:
+          type: string
+          title: Account Email
+        platform:
+          type: string
+          title: Platform
+        provider_type:
+          type: string
+          title: Provider Type
+        provider_key:
+          type: string
+          title: Provider Key
+        resource_id:
+          type: string
+          title: Resource Id
+        resource_value:
+          type: string
+          title: Resource Value
+      type: object
+      required:
+      - id
+      - account_id
+      - account_email
+      - platform
+      - provider_type
+      - provider_key
+      - resource_id
+      - resource_value
+      title: AccountResource
+    AccountResourceList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/AccountResource'
+          type: array
+          title: Items
+        total:
+          type: integer
+          title: Total
+      type: object
+      required:
+      - items
+      - total
+      title: AccountResourceList
+    AccountResponse:
+      properties:
+        id:
+          type: integer
+          title: Id
+        platform:
+          type: string
+          title: Platform
+        email:
+          type: string
+          title: Email
+        password:
+          type: string
+          title: Password
+        account_type:
+          type: string
+          title: Account Type
+        extra:
+          additionalProperties: true
+          type: object
+          title: Extra
+        state:
+          anyOf:
+          - $ref: '#/components/schemas/AccountStateResponse'
+          - type: 'null'
+        subscription:
+          anyOf:
+          - $ref: '#/components/schemas/AccountSubscriptionResponse'
+          - type: 'null'
+        credentials:
+          anyOf:
+          - $ref: '#/components/schemas/AccountCredentialsResponse'
+          - type: 'null'
+        oauth:
+          anyOf:
+          - $ref: '#/components/schemas/AccountOAuthResponse'
+          - type: 'null'
+        provider_resources:
+          items:
+            $ref: '#/components/schemas/AccountProviderResourceResponse'
+          type: array
+          title: Provider Resources
+        display_summary:
+          additionalProperties: true
+          type: object
+          title: Display Summary
+        created_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Created At
+      type: object
+      required:
+      - id
+      - platform
+      - email
+      - password
+      - account_type
+      - extra
+      - state
+      - subscription
+      - credentials
+      - oauth
+      - provider_resources
+      - display_summary
+      - created_at
+      title: AccountResponse
+    AccountStateResponse:
+      properties:
+        account_status:
+          type: string
+          title: Account Status
+        actual_email:
+          type: string
+          title: Actual Email
+        checked_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Checked At
+        check_error:
+          type: string
+          title: Check Error
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - account_status
+      - actual_email
+      - checked_at
+      - check_error
+      - updated_at
+      title: AccountStateResponse
+    AccountStatsResponse:
+      properties:
+        total:
+          type: integer
+          title: Total
+        by_platform:
+          additionalProperties:
+            type: integer
+          type: object
+          title: By Platform
+        by_account_type:
+          additionalProperties:
+            type: integer
+          type: object
+          title: By Account Type
+        by_account_status:
+          additionalProperties:
+            type: integer
+          type: object
+          title: By Account Status
+        by_subscription_status:
+          additionalProperties:
+            type: integer
+          type: object
+          title: By Subscription Status
+        by_subscription_plan:
+          additionalProperties:
+            type: integer
+          type: object
+          title: By Subscription Plan
+        by_credential_status:
+          additionalProperties:
+            type: integer
+          type: object
+          title: By Credential Status
+        by_oauth_status:
+          additionalProperties:
+            type: integer
+          type: object
+          title: By Oauth Status
+      type: object
+      required:
+      - total
+      - by_platform
+      - by_account_type
+      - by_account_status
+      - by_subscription_status
+      - by_subscription_plan
+      - by_credential_status
+      - by_oauth_status
+      title: AccountStatsResponse
+    AccountSubscriptionResponse:
+      properties:
+        subscription_status:
+          type: string
+          title: Subscription Status
+        subscription_plan:
+          type: string
+          title: Subscription Plan
+        expires_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Expires At
+        usage:
+          additionalProperties: true
+          type: object
+          title: Usage
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - subscription_status
+      - subscription_plan
+      - expires_at
+      - usage
+      - updated_at
+      title: AccountSubscriptionResponse
+    AccountUpdateRequest:
+      properties:
+        password:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Password
+        account_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Account Type
+        extra:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Extra
+        state:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: State
+        subscription:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Subscription
+        credentials:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Credentials
+        oauth:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Oauth
+        provider_resources:
+          anyOf:
+          - items:
+              additionalProperties: true
+              type: object
+            type: array
+          - type: 'null'
+          title: Provider Resources
+      type: object
+      title: AccountUpdateRequest
+    ActionParameterResponse:
+      properties:
+        key:
+          type: string
+          title: Key
+        label:
+          type: string
+          title: Label
+        type:
+          type: string
+          title: Type
+        options:
+          items:
+            type: string
+          type: array
+          title: Options
+      type: object
+      required:
+      - key
+      - label
+      - type
+      - options
+      title: ActionParameterResponse
+    ActionRequest:
+      properties:
+        params:
+          additionalProperties: true
+          type: object
+          title: Params
+      type: object
+      title: ActionRequest
+    ApiKeyItem:
+      properties:
+        id:
+          type: integer
+          title: Id
+        name:
+          type: string
+          title: Name
+        api_key:
+          type: string
+          title: Api Key
+        key_preview:
+          type: string
+          title: Key Preview
+        scopes:
+          items:
+            type: string
+          type: array
+          title: Scopes
+        ip_whitelist:
+          items:
+            type: string
+          type: array
+          title: Ip Whitelist
+        enabled:
+          type: boolean
+          title: Enabled
+        expires_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Expires At
+        last_used_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Last Used At
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+        today_calls:
+          type: integer
+          title: Today Calls
+        total_calls:
+          type: integer
+          title: Total Calls
+      type: object
+      required:
+      - id
+      - name
+      - api_key
+      - key_preview
+      - scopes
+      - ip_whitelist
+      - enabled
+      - expires_at
+      - last_used_at
+      - created_at
+      - updated_at
+      - today_calls
+      - total_calls
+      title: ApiKeyItem
+    ApiKeyList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ApiKeyItem'
+          type: array
+          title: Items
+        total:
+          type: integer
+          title: Total
+      type: object
+      required:
+      - items
+      - total
+      title: ApiKeyList
+    BatchExportRequest:
+      properties:
+        format:
+          type: string
+          enum:
+          - json
+          - csv
+          - sub2api
+          - cpa
+          - kiro-go
+          - any2api
+          - grok-sso
+          - grok-cpa
+          - grok
+          - chatgpt
+          - kiro
+          - cursor
+          - windsurf
+          - anything
+          - blink
+          - cerebras
+          - openblocklabs
+          - tavily
+          - trae
+          title: Format
+        platform:
+          type: string
+          title: Platform
+          default: chatgpt
+        ids:
+          items:
+            type: integer
+          type: array
+          title: Ids
+        select_all:
+          type: boolean
+          title: Select All
+          default: false
+        account_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Account Type
+        account_status:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Account Status
+        subscription_status:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Subscription Status
+        subscription_plan:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Subscription Plan
+        credential_status:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Credential Status
+        oauth_status:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Oauth Status
+        search_filter:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Search Filter
+      type: object
+      required:
+      - format
+      title: BatchExportRequest
+    CheckAccountsRequest:
+      properties:
+        platform:
+          type: string
+          title: Platform
+        ids:
+          items:
+            type: integer
+          type: array
+          title: Ids
+      type: object
+      required:
+      - platform
+      title: CheckAccountsRequest
+    CheckRequest:
+      properties:
+        platform:
+          type: string
+          title: Platform
+          default: ''
+        limit:
+          type: integer
+          title: Limit
+          default: 100
+      type: object
+      title: CheckRequest
+    CommandTaskResponse:
+      properties:
+        task_id:
+          type: string
+          title: Task Id
+        type:
+          type: string
+          title: Type
+        platform:
+          type: string
+          title: Platform
+        status:
+          type: string
+          title: Status
+        progress_detail:
+          $ref: '#/components/schemas/TaskProgressResponse'
+        success:
+          type: integer
+          title: Success
+        error_count:
+          type: integer
+          title: Error Count
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        created_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Created At
+        started_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Started At
+        finished_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Finished At
+        result:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Result
+        terminal:
+          type: boolean
+          title: Terminal
+        cancellable:
+          type: boolean
+          title: Cancellable
+      type: object
+      required:
+      - task_id
+      - type
+      - platform
+      - status
+      - progress_detail
+      - success
+      - error_count
+      - error
+      - created_at
+      - started_at
+      - finished_at
+      - result
+      - terminal
+      - cancellable
+      title: CommandTaskResponse
+    ConfigOptionsResponse:
+      properties:
+        mailbox_providers:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Mailbox Providers
+        captcha_providers:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Captcha Providers
+        sms_providers:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Sms Providers
+        vision_providers:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Vision Providers
+        proxy_providers:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Proxy Providers
+        mailbox_drivers:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Mailbox Drivers
+        captcha_drivers:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Captcha Drivers
+        sms_drivers:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Sms Drivers
+        vision_drivers:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Vision Drivers
+        proxy_drivers:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Proxy Drivers
+        captcha_policy:
+          additionalProperties: true
+          type: object
+          title: Captcha Policy
+        mailbox_settings:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Mailbox Settings
+        captcha_settings:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Captcha Settings
+        sms_settings:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Sms Settings
+        vision_settings:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Vision Settings
+        proxy_settings:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Proxy Settings
+        executor_options:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Executor Options
+        identity_mode_options:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Identity Mode Options
+        oauth_provider_options:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Oauth Provider Options
+      type: object
+      required:
+      - mailbox_providers
+      - captcha_providers
+      - sms_providers
+      - vision_providers
+      - proxy_providers
+      - mailbox_drivers
+      - captcha_drivers
+      - sms_drivers
+      - vision_drivers
+      - proxy_drivers
+      - captcha_policy
+      - mailbox_settings
+      - captcha_settings
+      - sms_settings
+      - vision_settings
+      - proxy_settings
+      - executor_options
+      - identity_mode_options
+      - oauth_provider_options
+      title: ConfigOptionsResponse
+    ConfigUpdateRequest:
+      properties:
+        data:
+          additionalProperties:
+            type: string
+          type: object
+          title: Data
+      type: object
+      title: ConfigUpdateRequest
+    ConfigUpdateResponse:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+        updated:
+          additionalProperties:
+            type: string
+          type: object
+          title: Updated
+      type: object
+      required:
+      - ok
+      - updated
+      title: ConfigUpdateResponse
+    DayStatsResponse:
+      properties:
+        success:
+          type: integer
+          title: Success
+        failed:
+          type: integer
+          title: Failed
+        total:
+          type: integer
+          title: Total
+        success_rate:
+          type: number
+          title: Success Rate
+        date:
+          type: string
+          title: Date
+      type: object
+      required:
+      - success
+      - failed
+      - total
+      - success_rate
+      - date
+      title: DayStatsResponse
+    DeleteTasksRequest:
+      properties:
+        ids:
+          items:
+            type: string
+          type: array
+          title: Ids
+        platform:
+          type: string
+          title: Platform
+          default: ''
+        status:
+          type: string
+          title: Status
+          default: ''
+      type: object
+      title: DeleteTasksRequest
+    DeletedCountResponse:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+          default: true
+        deleted:
+          type: integer
+          title: Deleted
+      type: object
+      required:
+      - deleted
+      title: DeletedCountResponse
+    ErrorDetail:
+      properties:
+        detail:
+          type: string
+          title: Detail
+      type: object
+      required:
+      - detail
+      title: ErrorDetail
+    GrokOAuthRequest:
+      properties:
+        ids:
+          items:
+            type: integer
+          type: array
+          title: Ids
+        mode:
+          type: string
+          enum:
+          - authorize
+          - refresh
+          title: Mode
+          default: authorize
+        concurrency:
+          type: integer
+          maximum: 5.0
+          minimum: 1.0
+          title: Concurrency
+          default: 1
+        use_proxy:
+          type: boolean
+          title: Use Proxy
+          default: false
+      type: object
+      title: GrokOAuthRequest
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    HealthResponse:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+        service:
+          type: string
+          title: Service
+      type: object
+      required:
+      - ok
+      - service
+      title: HealthResponse
+    HeroSmsBestCountryRequest:
+      properties:
+        api_key:
+          type: string
+          title: Api Key
+          default: ''
+        service:
+          type: string
+          title: Service
+          default: ''
+        proxy:
+          type: string
+          title: Proxy
+          default: ''
+        min_stock:
+          type: integer
+          title: Min Stock
+          default: 20
+        max_price:
+          type: number
+          title: Max Price
+          default: 0
+        top_n:
+          type: integer
+          title: Top N
+          default: 10
+      type: object
+      title: HeroSmsBestCountryRequest
+    HeroSmsBestCountryResponse:
+      properties:
+        country:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Country
+        detail:
+          anyOf:
+          - $ref: '#/components/schemas/HeroSmsCountryOffer'
+          - type: 'null'
+        service:
+          type: string
+          title: Service
+      type: object
+      required:
+      - country
+      - detail
+      - service
+      title: HeroSmsBestCountryResponse
+    HeroSmsCountryOffer:
+      properties:
+        country:
+          type: string
+          title: Country
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+        count:
+          type: integer
+          title: Count
+        price:
+          type: number
+          title: Price
+      type: object
+      required:
+      - country
+      - count
+      - price
+      title: HeroSmsCountryOffer
+    HeroSmsTopCountriesResponse:
+      properties:
+        countries:
+          items:
+            $ref: '#/components/schemas/HeroSmsCountryOffer'
+          type: array
+          title: Countries
+        service:
+          type: string
+          title: Service
+      type: object
+      required:
+      - countries
+      - service
+      title: HeroSmsTopCountriesResponse
+    ImportRequest:
+      properties:
+        platform:
+          type: string
+          minLength: 1
+          pattern: \S
+          title: Platform
+        lines:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Lines
+        text:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Text
+      type: object
+      required:
+      - platform
+      title: ImportRequest
+    InstantMailDomain:
+      properties:
+        value:
+          type: string
+          title: Value
+        label:
+          type: string
+          title: Label
+      type: object
+      required:
+      - value
+      - label
+      title: InstantMailDomain
+    KeyCreate:
+      properties:
+        name:
+          type: string
+          title: Name
+        scopes:
+          items:
+            type: string
+          type: array
+          title: Scopes
+        ip_whitelist:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Ip Whitelist
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Enabled
+        expires_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Expires At
+        expires_in_days:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Expires In Days
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      - scopes
+      title: KeyCreate
+    KeyPatch:
+      properties:
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+        scopes:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Scopes
+        ip_whitelist:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Ip Whitelist
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Enabled
+        expires_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Expires At
+        expires_in_days:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Expires In Days
+      additionalProperties: false
+      type: object
+      title: KeyPatch
+    LifecycleCountsResponse:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+        data:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Data
+      type: object
+      required:
+      - ok
+      - data
+      title: LifecycleCountsResponse
+    LifecycleSettingsRequest:
+      properties:
+        enabled:
+          type: boolean
+          title: Enabled
+          default: true
+        warning:
+          type: boolean
+          title: Warning
+          default: true
+        check:
+          type: boolean
+          title: Check
+          default: true
+        refresh:
+          type: boolean
+          title: Refresh
+          default: true
+        cpa_sync:
+          type: boolean
+          title: Cpa Sync
+          default: true
+      additionalProperties: false
+      type: object
+      title: LifecycleSettingsRequest
+    LifecycleSettingsResponse:
+      properties:
+        enabled:
+          type: boolean
+          title: Enabled
+        warning:
+          type: boolean
+          title: Warning
+        check:
+          type: boolean
+          title: Check
+        refresh:
+          type: boolean
+          title: Refresh
+        cpa_sync:
+          type: boolean
+          title: Cpa Sync
+      type: object
+      required:
+      - enabled
+      - warning
+      - check
+      - refresh
+      - cpa_sync
+      title: LifecycleSettingsResponse
+    LifecycleStatusResponse:
+      properties:
+        running:
+          type: boolean
+          title: Running
+        check_interval_hours:
+          type: number
+          title: Check Interval Hours
+        refresh_interval_hours:
+          type: number
+          title: Refresh Interval Hours
+        warning_hours:
+          type: integer
+          title: Warning Hours
+      type: object
+      required:
+      - running
+      - check_interval_hours
+      - refresh_interval_hours
+      - warning_hours
+      title: LifecycleStatusResponse
+    LoginRequest:
+      properties:
+        password:
+          type: string
+          title: Password
+          default: ''
+      type: object
+      title: LoginRequest
+    MailboxAccount:
+      properties:
+        mailbox_id:
+          type: string
+          title: Mailbox Id
+        session_id:
+          type: string
+          title: Session Id
+        email:
+          type: string
+          title: Email
+        provider_key:
+          type: string
+          title: Provider Key
+        external_id:
+          type: string
+          title: External Id
+        expires_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Expires At
+      type: object
+      required:
+      - mailbox_id
+      - session_id
+      - email
+      - provider_key
+      - external_id
+      - expires_at
+      title: MailboxAccount
+    MailboxAllocate:
+      properties:
+        provider_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Key
+      additionalProperties: false
+      type: object
+      title: MailboxAllocate
+    MailboxWait:
+      properties:
+        session_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Session Id
+        account_resource_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Account Resource Id
+        provider_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Key
+        email:
+          type: string
+          title: Email
+          default: ''
+        external_id:
+          type: string
+          title: External Id
+          default: ''
+        extra:
+          additionalProperties: true
+          type: object
+          title: Extra
+        keyword:
+          type: string
+          title: Keyword
+          default: ''
+        timeout:
+          type: integer
+          maximum: 180.0
+          minimum: 1.0
+          title: Timeout
+          default: 120
+        code_pattern:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Code Pattern
+        ignore_existing:
+          type: boolean
+          title: Ignore Existing
+          default: true
+      additionalProperties: false
+      type: object
+      title: MailboxWait
+    OkResponse:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+          default: true
+      type: object
+      title: OkResponse
+    PaginatedResponse_ProviderLog_:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ProviderLog'
+          type: array
+          title: Items
+        total:
+          type: integer
+          title: Total
+        page:
+          type: integer
+          title: Page
+        page_size:
+          type: integer
+          title: Page Size
+      type: object
+      required:
+      - items
+      - total
+      - page
+      - page_size
+      title: PaginatedResponse[ProviderLog]
+    PaginatedResponse_ProviderSession_:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ProviderSession'
+          type: array
+          title: Items
+        total:
+          type: integer
+          title: Total
+        page:
+          type: integer
+          title: Page
+        page_size:
+          type: integer
+          title: Page Size
+      type: object
+      required:
+      - items
+      - total
+      - page
+      - page_size
+      title: PaginatedResponse[ProviderSession]
+    PlatformActionResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        label:
+          type: string
+          title: Label
+        sync:
+          type: boolean
+          title: Sync
+        params:
+          items:
+            $ref: '#/components/schemas/ActionParameterResponse'
+          type: array
+          title: Params
+      type: object
+      required:
+      - id
+      - label
+      - sync
+      - params
+      title: PlatformActionResponse
+    PlatformActionsResponse:
+      properties:
+        actions:
+          items:
+            $ref: '#/components/schemas/PlatformActionResponse'
+          type: array
+          title: Actions
+      type: object
+      required:
+      - actions
+      title: PlatformActionsResponse
+    PlatformOptionResponse:
+      properties:
+        value:
+          type: string
+          title: Value
+        label:
+          type: string
+          title: Label
+      type: object
+      required:
+      - value
+      - label
+      title: PlatformOptionResponse
+    PlatformResponse:
+      properties:
+        name:
+          type: string
+          title: Name
+        display_name:
+          type: string
+          title: Display Name
+        version:
+          type: string
+          title: Version
+        allowed_plans:
+          items:
+            type: string
+          type: array
+          title: Allowed Plans
+        supported_executors:
+          items:
+            type: string
+          type: array
+          title: Supported Executors
+        supported_identity_modes:
+          items:
+            type: string
+          type: array
+          title: Supported Identity Modes
+        supported_oauth_providers:
+          items:
+            type: string
+          type: array
+          title: Supported Oauth Providers
+        supported_executor_options:
+          items:
+            $ref: '#/components/schemas/PlatformOptionResponse'
+          type: array
+          title: Supported Executor Options
+        supported_identity_mode_options:
+          items:
+            $ref: '#/components/schemas/PlatformOptionResponse'
+          type: array
+          title: Supported Identity Mode Options
+        supported_oauth_provider_options:
+          items:
+            $ref: '#/components/schemas/PlatformOptionResponse'
+          type: array
+          title: Supported Oauth Provider Options
+      type: object
+      required:
+      - name
+      - display_name
+      - version
+      - allowed_plans
+      - supported_executors
+      - supported_identity_modes
+      - supported_oauth_providers
+      - supported_executor_options
+      - supported_identity_mode_options
+      - supported_oauth_provider_options
+      title: PlatformResponse
+    PlatformStatsResponse:
+      properties:
+        success:
+          type: integer
+          title: Success
+        failed:
+          type: integer
+          title: Failed
+        total:
+          type: integer
+          title: Total
+        success_rate:
+          type: number
+          title: Success Rate
+        platform:
+          type: string
+          title: Platform
+      type: object
+      required:
+      - success
+      - failed
+      - total
+      - success_rate
+      - platform
+      title: PlatformStatsResponse
+    ProviderDefinitionRequest:
+      properties:
+        provider_type:
+          type: string
+          title: Provider Type
+        provider_key:
+          type: string
+          title: Provider Key
+        label:
+          type: string
+          title: Label
+        description:
+          type: string
+          title: Description
+          default: ''
+        driver_type:
+          type: string
+          title: Driver Type
+        metadata:
+          additionalProperties: true
+          type: object
+          title: Metadata
+      type: object
+      required:
+      - provider_type
+      - provider_key
+      - label
+      - driver_type
+      title: ProviderDefinitionRequest
+    ProviderDefinitionResponse:
+      properties:
+        provider_type:
+          type: string
+          title: Provider Type
+        provider_key:
+          type: string
+          title: Provider Key
+        label:
+          type: string
+          title: Label
+        description:
+          type: string
+          title: Description
+        driver_type:
+          type: string
+          title: Driver Type
+        fields:
+          items:
+            $ref: '#/components/schemas/ProviderField'
+          type: array
+          title: Fields
+        id:
+          type: integer
+          title: Id
+        value:
+          type: string
+          title: Value
+        is_builtin:
+          type: boolean
+          title: Is Builtin
+        category:
+          type: string
+          title: Category
+        metadata:
+          additionalProperties: true
+          type: object
+          title: Metadata
+      type: object
+      required:
+      - provider_type
+      - provider_key
+      - label
+      - description
+      - driver_type
+      - fields
+      - id
+      - value
+      - is_builtin
+      - category
+      - metadata
+      title: ProviderDefinitionResponse
+    ProviderDriverResponse:
+      properties:
+        provider_type:
+          type: string
+          title: Provider Type
+        provider_key:
+          type: string
+          title: Provider Key
+        label:
+          type: string
+          title: Label
+        description:
+          type: string
+          title: Description
+        driver_type:
+          type: string
+          title: Driver Type
+        fields:
+          items:
+            $ref: '#/components/schemas/ProviderField'
+          type: array
+          title: Fields
+      type: object
+      required:
+      - provider_type
+      - provider_key
+      - label
+      - description
+      - driver_type
+      - fields
+      title: ProviderDriverResponse
+    ProviderField:
+      properties:
+        key:
+          type: string
+          title: Key
+        label:
+          type: string
+          title: Label
+        type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Type
+        category:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+        secret:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Secret
+        default_value:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Default Value
+        placeholder:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Placeholder
+        hint:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Hint
+        options:
+          anyOf:
+          - items:
+              additionalProperties:
+                type: string
+              type: object
+            type: array
+          - type: 'null'
+          title: Options
+        asyncUrl:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Asyncurl
+        asyncValueKey:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Asyncvaluekey
+        asyncLabelKey:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Asynclabelkey
+      additionalProperties: true
+      type: object
+      required:
+      - key
+      - label
+      title: ProviderField
+    ProviderLog:
+      properties:
+        id:
+          type: integer
+          title: Id
+        request_id:
+          type: string
+          title: Request Id
+        api_key_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Api Key Id
+        api_key_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Api Key Name
+        session_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Session Id
+        method:
+          type: string
+          title: Method
+        path:
+          type: string
+          title: Path
+        provider_type:
+          type: string
+          title: Provider Type
+        provider_key:
+          type: string
+          title: Provider Key
+        action:
+          type: string
+          title: Action
+        status_code:
+          type: integer
+          title: Status Code
+        latency_ms:
+          type: integer
+          title: Latency Ms
+        client_ip:
+          type: string
+          title: Client Ip
+        error:
+          type: string
+          title: Error
+        request_summary:
+          additionalProperties: true
+          type: object
+          title: Request Summary
+        response_summary:
+          additionalProperties: true
+          type: object
+          title: Response Summary
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - request_id
+      - api_key_id
+      - api_key_name
+      - session_id
+      - method
+      - path
+      - provider_type
+      - provider_key
+      - action
+      - status_code
+      - latency_ms
+      - client_ip
+      - error
+      - request_summary
+      - response_summary
+      - created_at
+      title: ProviderLog
+    ProviderOption:
+      properties:
+        provider_type:
+          type: string
+          title: Provider Type
+        provider_key:
+          type: string
+          title: Provider Key
+        label:
+          type: string
+          title: Label
+        description:
+          type: string
+          title: Description
+        is_default:
+          type: boolean
+          title: Is Default
+      type: object
+      required:
+      - provider_type
+      - provider_key
+      - label
+      - description
+      - is_default
+      title: ProviderOption
+    ProviderOptions:
+      properties:
+        mailbox:
+          items:
+            $ref: '#/components/schemas/ProviderOption'
+          type: array
+          title: Mailbox
+        sms:
+          items:
+            $ref: '#/components/schemas/ProviderOption'
+          type: array
+          title: Sms
+      type: object
+      required:
+      - mailbox
+      - sms
+      title: ProviderOptions
+    ProviderSession:
+      properties:
+        id:
+          type: string
+          title: Id
+        api_key_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Api Key Id
+        api_key_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Api Key Name
+        provider_type:
+          type: string
+          title: Provider Type
+        provider_key:
+          type: string
+          title: Provider Key
+        external_id:
+          type: string
+          title: External Id
+        resource_value:
+          type: string
+          title: Resource Value
+        status:
+          type: string
+          title: Status
+        result:
+          additionalProperties: true
+          type: object
+          title: Result
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+        closed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Closed At
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - api_key_id
+      - api_key_name
+      - provider_type
+      - provider_key
+      - external_id
+      - resource_value
+      - status
+      - result
+      - expires_at
+      - closed_at
+      - created_at
+      title: ProviderSession
+    ProviderSettingCreateRequest:
+      properties:
+        display_name:
+          type: string
+          title: Display Name
+          default: ''
+        enabled:
+          type: boolean
+          title: Enabled
+          default: true
+        is_default:
+          type: boolean
+          title: Is Default
+          default: false
+        config:
+          additionalProperties:
+            type: string
+          type: object
+          title: Config
+        auth:
+          additionalProperties:
+            type: string
+          type: object
+          title: Auth
+        definition_id:
+          type: integer
+          title: Definition Id
+      type: object
+      required:
+      - definition_id
+      title: ProviderSettingCreateRequest
+    ProviderSettingResponse:
+      properties:
+        definition_id:
+          type: integer
+          title: Definition Id
+        provider_type:
+          type: string
+          title: Provider Type
+        provider_key:
+          type: string
+          title: Provider Key
+        display_name:
+          type: string
+          title: Display Name
+        catalog_label:
+          type: string
+          title: Catalog Label
+        description:
+          type: string
+          title: Description
+        driver_type:
+          type: string
+          title: Driver Type
+        enabled:
+          type: boolean
+          title: Enabled
+        is_default:
+          type: boolean
+          title: Is Default
+        is_builtin:
+          type: boolean
+          title: Is Builtin
+        category:
+          type: string
+          title: Category
+        fields:
+          items:
+            $ref: '#/components/schemas/ProviderField'
+          type: array
+          title: Fields
+        config:
+          additionalProperties:
+            type: string
+          type: object
+          title: Config
+        auth:
+          additionalProperties:
+            type: string
+          type: object
+          title: Auth
+        auth_preview:
+          additionalProperties:
+            type: string
+          type: object
+          title: Auth Preview
+      type: object
+      required:
+      - definition_id
+      - provider_type
+      - provider_key
+      - display_name
+      - catalog_label
+      - description
+      - driver_type
+      - enabled
+      - is_default
+      - is_builtin
+      - category
+      - fields
+      - config
+      - auth
+      - auth_preview
+      title: ProviderSettingResponse
+    ProviderSettingUpdateRequest:
+      properties:
+        display_name:
+          type: string
+          title: Display Name
+          default: ''
+        enabled:
+          type: boolean
+          title: Enabled
+          default: true
+        is_default:
+          type: boolean
+          title: Is Default
+          default: false
+        config:
+          additionalProperties:
+            type: string
+          type: object
+          title: Config
+        auth:
+          additionalProperties:
+            type: string
+          type: object
+          title: Auth
+      type: object
+      title: ProviderSettingUpdateRequest
+    ProviderStats:
+      properties:
+        total_calls:
+          type: integer
+          title: Total Calls
+        success_calls:
+          type: integer
+          title: Success Calls
+        success_rate:
+          type: number
+          title: Success Rate
+        avg_latency_ms:
+          type: integer
+          title: Avg Latency Ms
+        active_sessions:
+          type: integer
+          title: Active Sessions
+      type: object
+      required:
+      - total_calls
+      - success_calls
+      - success_rate
+      - avg_latency_ms
+      - active_sessions
+      title: ProviderStats
+    ProviderTestFailure:
+      properties:
+        ok:
+          type: boolean
+          const: false
+          title: Ok
+        error:
+          type: string
+          title: Error
+        detail:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Detail
+      type: object
+      required:
+      - ok
+      - error
+      title: ProviderTestFailure
+    ProviderTestRequest:
+      properties:
+        provider_type:
+          type: string
+          title: Provider Type
+        provider_key:
+          type: string
+          title: Provider Key
+        config:
+          additionalProperties:
+            type: string
+          type: object
+          title: Config
+        auth:
+          additionalProperties:
+            type: string
+          type: object
+          title: Auth
+      type: object
+      required:
+      - provider_type
+      - provider_key
+      title: ProviderTestRequest
+    ProviderTestSuccess:
+      properties:
+        ok:
+          type: boolean
+          const: true
+          title: Ok
+        message:
+          type: string
+          title: Message
+        email:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Email
+        proxy:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Proxy
+      type: object
+      required:
+      - ok
+      - message
+      title: ProviderTestSuccess
+    ProxyActiveRequest:
+      properties:
+        is_active:
+          type: boolean
+          title: Is Active
+      type: object
+      required:
+      - is_active
+      title: ProxyActiveRequest
+    ProxyActiveResponse:
+      properties:
+        is_active:
+          type: boolean
+          title: Is Active
+      type: object
+      required:
+      - is_active
+      title: ProxyActiveResponse
+    ProxyBatchResponse:
+      properties:
+        added:
+          type: integer
+          title: Added
+      type: object
+      required:
+      - added
+      title: ProxyBatchResponse
+    ProxyBulkCreateRequest:
+      properties:
+        proxies:
+          items:
+            type: string
+          type: array
+          title: Proxies
+      type: object
+      required:
+      - proxies
+      title: ProxyBulkCreateRequest
+    ProxyCheckResponse:
+      properties:
+        message:
+          type: string
+          title: Message
+      type: object
+      required:
+      - message
+      title: ProxyCheckResponse
+    ProxyCreateRequest:
+      properties:
+        url:
+          type: string
+          title: Url
+      type: object
+      required:
+      - url
+      title: ProxyCreateRequest
+    ProxyResponse:
+      properties:
+        id:
+          type: integer
+          title: Id
+        url:
+          type: string
+          title: Url
+        success_count:
+          type: integer
+          title: Success Count
+        fail_count:
+          type: integer
+          title: Fail Count
+        is_active:
+          type: boolean
+          title: Is Active
+        last_checked:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Last Checked
+      type: object
+      required:
+      - id
+      - url
+      - success_count
+      - fail_count
+      - is_active
+      - last_checked
+      title: ProxyResponse
+    ProxyStatsResponse:
+      properties:
+        id:
+          type: integer
+          title: Id
+        url:
+          type: string
+          title: Url
+        success:
+          type: integer
+          title: Success
+        fail:
+          type: integer
+          title: Fail
+        total:
+          type: integer
+          title: Total
+        success_rate:
+          type: number
+          title: Success Rate
+        is_active:
+          type: boolean
+          title: Is Active
+      type: object
+      required:
+      - id
+      - url
+      - success
+      - fail
+      - total
+      - success_rate
+      - is_active
+      title: ProxyStatsResponse
+    ReadinessCheckResponse:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+        error:
+          type: string
+          title: Error
+      type: object
+      required:
+      - ok
+      - error
+      title: ReadinessCheckResponse
+    ReadinessResponse:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+        database:
+          $ref: '#/components/schemas/ReadinessCheckResponse'
+        registry:
+          $ref: '#/components/schemas/RegistryReadinessResponse'
+        solver:
+          $ref: '#/components/schemas/SolverReadinessResponse'
+      type: object
+      required:
+      - ok
+      - database
+      - registry
+      - solver
+      title: ReadinessResponse
+    RefreshRequest:
+      properties:
+        platform:
+          type: string
+          title: Platform
+          default: ''
+        limit:
+          type: integer
+          title: Limit
+          default: 50
+      type: object
+      title: RefreshRequest
+    RegisterTaskRequest:
+      properties:
+        platform:
+          type: string
+          title: Platform
+        email:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Email
+        password:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Password
+        count:
+          type: integer
+          title: Count
+          default: 1
+        concurrency:
+          type: integer
+          title: Concurrency
+          default: 1
+        proxy:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Proxy
+        executor_type:
+          type: string
+          title: Executor Type
+          default: protocol
+        captcha_solver:
+          type: string
+          title: Captcha Solver
+          default: auto
+        extra:
+          additionalProperties: true
+          type: object
+          title: Extra
+      type: object
+      required:
+      - platform
+      title: RegisterTaskRequest
+    RegistryReadinessResponse:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+        error:
+          type: string
+          title: Error
+        platform_count:
+          type: integer
+          title: Platform Count
+      type: object
+      required:
+      - ok
+      - error
+      - platform_count
+      title: RegistryReadinessResponse
+    ReleaseResponse:
+      properties:
+        tag:
+          type: string
+          title: Tag
+        name:
+          type: string
+          title: Name
+        html_url:
+          type: string
+          title: Html Url
+        body:
+          type: string
+          title: Body
+        published_at:
+          type: string
+          title: Published At
+      type: object
+      required:
+      - tag
+      - name
+      - html_url
+      - body
+      - published_at
+      title: ReleaseResponse
+    SavedProviderDefinition:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+          default: true
+        item:
+          $ref: '#/components/schemas/ProviderDefinitionResponse'
+      type: object
+      required:
+      - item
+      title: SavedProviderDefinition
+    SavedProviderSetting:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+          default: true
+        item:
+          $ref: '#/components/schemas/ProviderSettingResponse'
+      type: object
+      required:
+      - item
+      title: SavedProviderSetting
+    SessionCheckResponse:
+      properties:
+        required:
+          type: boolean
+          title: Required
+        authenticated:
+          type: boolean
+          title: Authenticated
+      type: object
+      required:
+      - required
+      - authenticated
+      title: SessionCheckResponse
+    SessionCreatedResponse:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+        token:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Token
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+      type: object
+      required:
+      - ok
+      title: SessionCreatedResponse
+    SessionDeletedResponse:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+      type: object
+      required:
+      - ok
+      title: SessionDeletedResponse
+    SessionErrorResponse:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+        error:
+          type: string
+          title: Error
+      type: object
+      required:
+      - ok
+      - error
+      title: SessionErrorResponse
+    SmsAction:
+      properties:
+        session_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Session Id
+        provider_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Key
+        external_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: External Id
+        timeout:
+          type: integer
+          maximum: 180.0
+          minimum: 1.0
+          title: Timeout
+          default: 120
+      additionalProperties: false
+      type: object
+      title: SmsAction
+    SmsActivation:
+      properties:
+        id:
+          type: string
+          title: Id
+        session_id:
+          type: string
+          title: Session Id
+        phone_number:
+          type: string
+          title: Phone Number
+        country:
+          type: string
+          title: Country
+        provider_key:
+          type: string
+          title: Provider Key
+        external_id:
+          type: string
+          title: External Id
+        expires_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Expires At
+      type: object
+      required:
+      - id
+      - session_id
+      - phone_number
+      - country
+      - provider_key
+      - external_id
+      - expires_at
+      title: SmsActivation
+    SmsBalanceResponse:
+      properties:
+        balance:
+          type: number
+          title: Balance
+      type: object
+      required:
+      - balance
+      title: SmsBalanceResponse
+    SmsCountriesResponse:
+      properties:
+        countries:
+          items:
+            $ref: '#/components/schemas/SmsCountry'
+          type: array
+          title: Countries
+      type: object
+      required:
+      - countries
+      title: SmsCountriesResponse
+    SmsCountry:
+      properties:
+        id:
+          anyOf:
+          - type: integer
+          - type: string
+          title: Id
+        eng:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Eng
+        chn:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Chn
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+      additionalProperties: true
+      type: object
+      required:
+      - id
+      title: SmsCountry
+    SmsPrice:
+      properties:
+        cost:
+          anyOf:
+          - type: number
+          - type: string
+          - type: 'null'
+          title: Cost
+        price:
+          anyOf:
+          - type: number
+          - type: string
+          - type: 'null'
+          title: Price
+        count:
+          anyOf:
+          - type: integer
+          - type: string
+          - type: 'null'
+          title: Count
+      additionalProperties: true
+      type: object
+      title: SmsPrice
+    SmsPricesResponse:
+      properties:
+        prices:
+          additionalProperties:
+            additionalProperties:
+              $ref: '#/components/schemas/SmsPrice'
+            type: object
+          type: object
+          title: Prices
+      type: object
+      required:
+      - prices
+      title: SmsPricesResponse
+    SmsQueryRequest:
+      properties:
+        api_key:
+          type: string
+          title: Api Key
+          default: ''
+        service:
+          type: string
+          title: Service
+          default: ''
+        country:
+          type: string
+          title: Country
+          default: ''
+        proxy:
+          type: string
+          title: Proxy
+          default: ''
+      type: object
+      title: SmsQueryRequest
+    SmsRent:
+      properties:
+        service:
+          type: string
+          title: Service
+        country:
+          type: string
+          title: Country
+          default: ''
+        provider_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Key
+      additionalProperties: false
+      type: object
+      required:
+      - service
+      title: SmsRent
+    SmsServiceOption:
+      properties:
+        code:
+          type: string
+          title: Code
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+      additionalProperties: true
+      type: object
+      required:
+      - code
+      title: SmsServiceOption
+    SmsServicesResponse:
+      properties:
+        services:
+          items:
+            $ref: '#/components/schemas/SmsServiceOption'
+          type: array
+          title: Services
+      type: object
+      required:
+      - services
+      title: SmsServicesResponse
+    SolverReadinessResponse:
+      properties:
+        running:
+          type: boolean
+          title: Running
+      type: object
+      required:
+      - running
+      title: SolverReadinessResponse
+    SolverRestartResponse:
+      properties:
+        message:
+          type: string
+          title: Message
+      type: object
+      required:
+      - message
+      title: SolverRestartResponse
+    SolverSettingsRequest:
+      properties:
+        autostart:
+          type: boolean
+          title: Autostart
+      type: object
+      required:
+      - autostart
+      title: SolverSettingsRequest
+    SolverSettingsResponse:
+      properties:
+        autostart:
+          type: boolean
+          title: Autostart
+      type: object
+      required:
+      - autostart
+      title: SolverSettingsResponse
+    SolverStatusResponse:
+      properties:
+        running:
+          type: boolean
+          title: Running
+        autostart:
+          type: boolean
+          title: Autostart
+      type: object
+      required:
+      - running
+      - autostart
+      title: SolverStatusResponse
+    StatsErrorResponse:
+      properties:
+        error:
+          type: string
+          title: Error
+        count:
+          type: integer
+          title: Count
+      type: object
+      required:
+      - error
+      - count
+      title: StatsErrorResponse
+    StatsOverviewResponse:
+      properties:
+        total_registrations:
+          type: integer
+          title: Total Registrations
+        success:
+          type: integer
+          title: Success
+        failed:
+          type: integer
+          title: Failed
+        success_rate:
+          type: number
+          title: Success Rate
+        total_accounts:
+          type: integer
+          title: Total Accounts
+        account_distribution:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Account Distribution
+      type: object
+      required:
+      - total_registrations
+      - success
+      - failed
+      - success_rate
+      - total_accounts
+      - account_distribution
+      title: StatsOverviewResponse
+    TaskDeleteResponse:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+          default: true
+        deleted:
+          type: integer
+          title: Deleted
+        ids:
+          items:
+            type: string
+          type: array
+          title: Ids
+        select_all:
+          type: boolean
+          title: Select All
+      type: object
+      required:
+      - deleted
+      - ids
+      - select_all
+      title: TaskDeleteResponse
+    TaskEventResponse:
+      properties:
+        id:
+          type: integer
+          title: Id
+        task_id:
+          type: string
+          title: Task Id
+        type:
+          type: string
+          title: Type
+        level:
+          type: string
+          title: Level
+        message:
+          type: string
+          title: Message
+        line:
+          type: string
+          title: Line
+        detail:
+          additionalProperties: true
+          type: object
+          title: Detail
+        created_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Created At
+      type: object
+      required:
+      - id
+      - task_id
+      - type
+      - level
+      - message
+      - line
+      - detail
+      - created_at
+      title: TaskEventResponse
+    TaskEventsResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/TaskEventResponse'
+          type: array
+          title: Items
+        has_more:
+          type: boolean
+          title: Has More
+      type: object
+      required:
+      - items
+      - has_more
+      title: TaskEventsResponse
+    TaskListResponse:
+      properties:
+        total:
+          type: integer
+          title: Total
+        page:
+          type: integer
+          title: Page
+        items:
+          items:
+            $ref: '#/components/schemas/TaskResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - total
+      - page
+      - items
+      title: TaskListResponse
+    TaskLogItemResponse:
+      properties:
+        id:
+          type: integer
+          title: Id
+        platform:
+          type: string
+          title: Platform
+        email:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Email
+        status:
+          type: string
+          title: Status
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        detail:
+          additionalProperties: true
+          type: object
+          title: Detail
+        created_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Created At
+      type: object
+      required:
+      - id
+      - platform
+      - email
+      - status
+      - error
+      - detail
+      - created_at
+      title: TaskLogItemResponse
+    TaskLogsResponse:
+      properties:
+        total:
+          type: integer
+          title: Total
+        page:
+          type: integer
+          title: Page
+        items:
+          items:
+            $ref: '#/components/schemas/TaskLogItemResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - total
+      - page
+      - items
+      title: TaskLogsResponse
+    TaskProgressResponse:
+      properties:
+        current:
+          type: integer
+          title: Current
+        total:
+          type: integer
+          title: Total
+      type: object
+      required:
+      - current
+      - total
+      title: TaskProgressResponse
+    TaskResponse:
+      properties:
+        task_id:
+          type: string
+          title: Task Id
+        type:
+          type: string
+          title: Type
+        platform:
+          type: string
+          title: Platform
+        status:
+          type: string
+          title: Status
+        progress_detail:
+          $ref: '#/components/schemas/TaskProgressResponse'
+        success:
+          type: integer
+          title: Success
+        error_count:
+          type: integer
+          title: Error Count
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        created_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Created At
+        started_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Started At
+        finished_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Finished At
+        result:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Result
+      type: object
+      required:
+      - task_id
+      - type
+      - platform
+      - status
+      - progress_detail
+      - success
+      - error_count
+      - error
+      - created_at
+      - started_at
+      - finished_at
+      - result
+      title: TaskResponse
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    VersionResponse:
+      properties:
+        current:
+          type: string
+          title: Current
+        latest:
+          anyOf:
+          - $ref: '#/components/schemas/ReleaseResponse'
+          - type: 'null'
+        has_update:
+          type: boolean
+          title: Has Update
+      type: object
+      required:
+      - current
+      - latest
+      - has_update
+      title: VersionResponse
+    WaitResult:
+      properties:
+        code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Code
+        link:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Link
+        provider_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Key
+        session_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Session Id
+        email:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Email
+        external_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: External Id
+        ok:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Ok
+        status:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      type: object
+      title: WaitResult
+    WarningRequest:
+      properties:
+        hours:
+          type: integer
+          title: Hours
+          default: 48
+      type: object
+      title: WarningRequest
+  securitySchemes:
+    SessionCookieAuth:
+      type: apiKey
+      in: cookie
+      name: _auth
+    SessionBearerAuth:
+      type: http
+      scheme: bearer
