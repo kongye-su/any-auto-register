@@ -200,3 +200,46 @@ def test_instant_mail_domains_endpoint_maps_upstream_errors_to_502(monkeypatch):
         get_instant_mail_domains()
 
     assert error.value.status_code == 502
+
+
+def test_instant_mail_routes_reads_by_account_metadata_or_domain(monkeypatch):
+    # Configured as temp-mail-io globally, yet reading HD / HD_GMAIL / temp-mail accounts routes accurately.
+    mailbox = InstantMailMailbox(domain="temp-mail-io::example.com", app_key="app-key")
+    calls = []
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs))
+        return SimpleNamespace(ok=True, status_code=200, json=lambda: [], text="")
+
+    monkeypatch.setattr("requests.request", fake_request)
+
+    # 1. HD domain (oletters.com) routes to HD mail-server even when configured as temp-mail-io.
+    mailbox._fetch_messages(MailboxAccount(email="user@oletters.com", account_id="hd-id-1"))
+    assert calls[-1][1].startswith("https://mail-server.1timetech.com/api/email/hd-id-1/messages?")
+    assert calls[-1][2]["headers"]["x-app-key"] == "app-key"
+
+    # 2. HD_GMAIL domain (gmail.com) routes to mail-server-2.
+    mailbox._fetch_messages(MailboxAccount(email="user@gmail.com", account_id="gmail-id-1"))
+    assert calls[-1][1].startswith("https://mail-server-2.1timetech.com/api/email/gmail-id-1/messages?")
+
+    # 3. Non-HD domain without account_id routes to temp-mail-io (even from an HD_GMAIL instance).
+    hd_mailbox = InstantMailMailbox(domain="HD_GMAIL::gmail.com", app_key="app-key")
+    hd_mailbox._fetch_messages(MailboxAccount(email="user@other.example", account_id=""))
+    assert calls[-1][1] == "https://api.internal.temp-mail.io/api/v3/email/user@other.example/messages"
+
+    # 4. Non-HD domain with account_id routes to temp-mail (Bearer token).
+    hd_mailbox._fetch_messages(MailboxAccount(email="user@mob.example", account_id="jwt-token"))
+    assert calls[-1][1] == "https://mob2.temp-mail.org/messages"
+    assert calls[-1][2]["headers"]["authorization"] == "jwt-token"
+
+    # 5. Saved extra metadata.service takes precedence over domain inference.
+    hd_mailbox._fetch_detail(
+        MailboxAccount(
+            email="user@oletters.com",
+            account_id="saved-token",
+            extra={"provider_resource": {"metadata": {"service": "temp-mail", "api_url": "https://mob2.temp-mail.org"}}},
+        ),
+        "msg-9",
+    )
+    assert calls[-1][1] == "https://mob2.temp-mail.org/messages/msg-9"
+    assert calls[-1][2]["headers"]["authorization"] == "saved-token"
