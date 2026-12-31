@@ -7,13 +7,17 @@ import Accounts from '@/pages/Accounts'
 import Register from '@/pages/Register'
 import SettingsPage from '@/pages/SettingsPage'
 import TaskHistory from '@/pages/TaskHistory'
+import ApiKeys from '@/pages/ApiKeys'
+import ApiLogs from '@/pages/ApiLogs'
 import UpdateBanner from '@/components/UpdateBanner'
 import {
   ChevronRight,
   History,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Moon,
+  ScrollText,
   Settings as SettingsIcon,
   Sun,
   Monitor,
@@ -32,6 +36,8 @@ type NavItem = { path: string; label: string; icon: LucideIcon; exact?: boolean 
 const NAV_ITEMS: NavItem[] = [
   { path: '/', label: '总览', icon: LayoutDashboard, exact: true },
   { path: '/history', label: '任务', icon: History },
+  { path: '/keys', label: 'API 密钥', icon: KeyRound },
+  { path: '/logs', label: 'API 日志', icon: ScrollText },
 ]
 
 function Sidebar({
@@ -294,6 +300,8 @@ function Shell({
               <Route path="/accounts/:platform" element={<Accounts />} />
               <Route path="/register" element={<Register />} />
               <Route path="/history" element={<TaskHistory />} />
+              <Route path="/keys" element={<ApiKeys />} />
+              <Route path="/logs" element={<ApiLogs />} />
               <Route path="/settings" element={<SettingsPage theme={theme} setTheme={setTheme} />} />
             </Routes>
           </div>
