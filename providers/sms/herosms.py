@@ -11,7 +11,7 @@ from typing import Callable
 
 import requests
 
-from providers.sms.base import BaseSmsProvider, SmsActivation
+from providers.sms.base import ManagedSmsProvider, SmsActivation
 from providers import register_provider
 
 
@@ -158,7 +158,7 @@ def _candidate_is_attempted(candidate: dict, used_codes: set, attempted_sms_keys
 
 
 @register_provider("sms", "herosms_api")
-class HeroSmsProvider(BaseSmsProvider):
+class HeroSmsProvider(ManagedSmsProvider):
     """HeroSMS provider with resend, SMS event dedupe, and short-lived phone reuse."""
 
     BASE_URL = "https://hero-sms.com/stubs/handler_api.php"

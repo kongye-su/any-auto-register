@@ -5,10 +5,11 @@ from threading import Lock
 
 import pytest
 
-from providers.sms.base import PhoneCallbackController, SmsActivation
+from providers.sms.base import BaseSmsProvider, ManagedSmsProvider, PhoneCallbackController, SmsActivation
 from app.providers.provider_factory import create_sms_driver
 from providers.sms import herosms as sms_module
 from providers.sms.herosms import HeroSmsProvider
+from providers.sms.smsbower import SmsBowerProvider
 from providers.sms.sms_activate import SMS_ACTIVATE_COUNTRIES, SMS_ACTIVATE_SERVICES, SmsActivateProvider
 
 
@@ -35,6 +36,65 @@ class TestSmsActivateCountryMapping:
 
     def test_default_exists(self):
         assert "default" in SMS_ACTIVATE_COUNTRIES
+
+
+class TestSmsProviderTiers:
+    def test_managed_and_basic_driver_inheritance(self):
+        assert issubclass(HeroSmsProvider, ManagedSmsProvider)
+        assert issubclass(SmsBowerProvider, ManagedSmsProvider)
+        assert issubclass(SmsActivateProvider, BaseSmsProvider)
+        assert not issubclass(SmsActivateProvider, ManagedSmsProvider)
+
+    def test_basic_provider_does_not_require_managed_queries(self):
+        class BasicProvider(BaseSmsProvider):
+            def get_number(self, *, service: str, country: str = "") -> SmsActivation:
+                return SmsActivation(activation_id="1", phone_number="+1000")
+
+            def get_code(self, activation_id: str, *, timeout: int = 120) -> str:
+                return "123456"
+
+            def cancel(self, activation_id: str) -> bool:
+                return True
+
+        provider = BasicProvider()
+        for name in (
+            "api_key", "default_service", "default_country", "get_balance",
+            "get_countries", "get_services", "get_prices", "get_top_countries",
+            "get_best_country",
+        ):
+            assert not hasattr(provider, name)
+
+    def test_managed_provider_requires_all_catalog_queries(self):
+        class IncompleteManagedProvider(ManagedSmsProvider):
+            def get_number(self, *, service: str, country: str = "") -> SmsActivation:
+                return SmsActivation(activation_id="1", phone_number="+1000")
+
+            def get_code(self, activation_id: str, *, timeout: int = 120) -> str:
+                return "123456"
+
+            def cancel(self, activation_id: str) -> bool:
+                return True
+
+        with pytest.raises(TypeError):
+            IncompleteManagedProvider()
+
+    def test_settings_factory_rejects_basic_provider(self, monkeypatch):
+        import app.providers.sms as sms_service_module
+
+        class BasicProvider(BaseSmsProvider):
+            def get_number(self, *, service: str, country: str = "") -> SmsActivation:
+                return SmsActivation(activation_id="1", phone_number="+1000")
+
+            def get_code(self, activation_id: str, *, timeout: int = 120) -> str:
+                return "123456"
+
+            def cancel(self, activation_id: str) -> bool:
+                return True
+
+        monkeypatch.setattr(sms_service_module, "create_sms_driver", lambda *_: BasicProvider())
+
+        with pytest.raises(TypeError, match="does not support settings-page status queries"):
+            sms_service_module.create_provider("herosms")
 
 
 class TestCreateSmsDriver:
