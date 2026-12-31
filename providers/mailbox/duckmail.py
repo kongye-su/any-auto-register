@@ -1,6 +1,6 @@
 """DuckMailMailbox email provider."""
 from providers.mailbox.base import BaseMailbox, MailboxAccount
-from core.tls import insecure_request
+from providers._tls import insecure_request
 from providers.mailbox._utils import extract_verification_link
 from providers import register_provider
 

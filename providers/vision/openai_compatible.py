@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from providers.vision.base import BaseVision
-from core.tls import insecure_request
+from providers._tls import insecure_request
 from providers import register_provider
 
 _ANSWER_PATTERNS = (

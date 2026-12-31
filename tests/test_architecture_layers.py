@@ -15,7 +15,7 @@ ALLOWED_IMPORTS: dict[str, set[str]] = {
     "app": {"app", "db", "platforms", "providers", "core"},
     "db": {"db", "core"},
     "platforms": {"platforms", "providers", "core"},
-    "providers": {"providers", "core"},
+    "providers": {"providers"},
     "core": {"core"},
 }
 

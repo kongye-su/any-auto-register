@@ -1,6 +1,6 @@
 """YesCaptcha — cloud Turnstile solver."""
 from providers.captcha.base import BaseCaptcha
-from core.tls import insecure_request
+from providers._tls import insecure_request
 from providers import register_provider
 
 

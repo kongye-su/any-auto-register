@@ -2,7 +2,7 @@
 import re
 
 from providers.mailbox.base import BaseMailbox, MailboxAccount
-from core.tls import insecure_request
+from providers._tls import insecure_request
 from providers.mailbox.cfworker import CFWorkerMailbox
 from providers import register_provider
 

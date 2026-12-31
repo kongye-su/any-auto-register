@@ -30,4 +30,3 @@ def mark_session_insecure(session: Any) -> Any:
     """
     session.verify = False
     return session
-
