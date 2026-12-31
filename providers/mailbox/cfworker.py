@@ -1,6 +1,5 @@
 """CFWorkerMailbox email provider."""
 from providers.mailbox.base import BaseMailbox, MailboxAccount
-from providers.mailbox._utils import extract_verification_link
 from providers import register_provider
 
 
@@ -88,57 +87,17 @@ class CFWorkerMailbox(BaseMailbox):
         except Exception:
             return set()
 
-    def wait_for_code(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None, code_pattern: str = None) -> str:
-        import re, time
-        seen = set(before_ids or [])
-        start = time.time()
-        while time.time() - start < timeout:
-            try:
-                mails = self._get_mails(account.email)
-                for mail in sorted(mails, key=lambda x: x.get("id", 0), reverse=True):
-                    mid = str(mail.get("id", ""))
-                    if not mid or mid in seen:
-                        continue
-                    seen.add(mid)
-                    raw = str(mail.get("raw", ""))
-                    # 1. 优先匹配 <span>XXXXXX</span> （Trae 邮件格式）
-                    code_m = re.search(r'<span[^>]*>\s*(\d{6})\s*</span>', raw)
-                    if code_m:
-                        return code_m.group(1)
-                    # 2. 跳过 MIME header，只搜 body 部分，避免匹配时间戳
-                    body_start = raw.find('\r\n\r\n')
-                    search_text = raw[body_start:] if body_start != -1 else raw
-                    search_text = re.sub(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', '', search_text)
-                    # 排除时间戳模式 m=+XXXXXX. 和 t=XXXXXXXXXX
-                    search_text = re.sub(r'm=\+\d+\.\d+', '', search_text)
-                    search_text = re.sub(r'\bt=\d+\b', '', search_text)
-                    m = re.search(code_pattern or r'(?<!#)(?<!\d)(\d{6})(?!\d)', search_text)
-                    if m:
-                        return m.group(1) if m.groups() else m.group(0)
-            except Exception:
-                pass
-            time.sleep(3)
-        raise TimeoutError(f"等待验证码超时 ({timeout}s)")
+    def _fetch_messages(self, account: MailboxAccount) -> list[tuple[str, str]]:
+        import re
 
-    def wait_for_link(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None) -> str:
-        import time
-        seen = set(before_ids or [])
-        start = time.time()
-        while time.time() - start < timeout:
-            try:
-                mails = self._get_mails(account.email)
-                for mail in sorted(mails, key=lambda x: x.get("id", 0), reverse=True):
-                    mid = str(mail.get("id", ""))
-                    if not mid or mid in seen:
-                        continue
-                    seen.add(mid)
-                    raw = str(mail.get("raw", ""))
-                    link = extract_verification_link(raw, keyword)
-                    if link:
-                        return link
-            except Exception:
-                pass
-            time.sleep(3)
-        raise TimeoutError(f"等待验证链接超时 ({timeout}s)")
+        messages = []
+        for mail in sorted(self._get_mails(account.email), key=lambda item: item.get("id", 0), reverse=True):
+            message_id = str(mail.get("id", ""))
+            raw = str(mail.get("raw", ""))
+            body_start = raw.find("\r\n\r\n")
+            text = raw[body_start:] if body_start != -1 else raw
+            text = re.sub(r'<span[^>]*>\s*(\d{6})\s*</span>', r"\1", text)
+            text = re.sub(r'm=\+\d+\.\d+|\bt=\d+\b', "", text)
+            if message_id:
+                messages.append((message_id, text))
+        return messages

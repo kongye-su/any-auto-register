@@ -1,6 +1,6 @@
 """TestmailMailbox email provider."""
 from providers.mailbox.base import BaseMailbox, MailboxAccount
-from providers.mailbox._utils import extract_verification_link, normalize_api_base_url
+from providers.mailbox._utils import normalize_api_base_url
 from providers import register_provider
 
 
@@ -140,60 +140,16 @@ class TestmailMailbox(BaseMailbox):
         except Exception:
             return set()
 
-    def wait_for_code(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None, code_pattern: str = None) -> str:
-        import re
-        import time
-
+    def _iter_new_messages(self, account: MailboxAccount, seen: set[str], keyword: str = ""):
         tag = str(account.account_id or "")
         if not tag:
             raise RuntimeError("Testmail mailbox 缺少 tag")
-        seen = set(before_ids or [])
         started = ((account.extra or {}).get("provider_resource") or {}).get("metadata", {}).get("created_at_ms")
-        pattern = re.compile(code_pattern) if code_pattern else None
-        start = time.time()
-        while time.time() - start < timeout:
-            try:
-                mails = self._query_inbox(tag=tag, timestamp_from=started, limit=20)
-                for mail in sorted(mails, key=lambda item: item.get("timestamp", 0), reverse=True):
-                    mid = self._message_id(mail)
-                    if not mid or mid in seen:
-                        continue
-                    seen.add(mid)
-                    text = self._message_text(mail)
-                    if keyword and keyword.lower() not in text.lower():
-                        continue
-                    text = re.sub(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', '', text)
-                    match = pattern.search(text) if pattern else re.search(r'(?<!#)(?<!\d)(\d{6})(?!\d)', text)
-                    if match:
-                        return match.group(1) if match.groups() else match.group(0)
-            except Exception:
-                pass
-            time.sleep(3)
-        raise TimeoutError(f"等待验证码超时 ({timeout}s)")
-
-    def wait_for_link(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None) -> str:
-        import time
-
-        tag = str(account.account_id or "")
-        if not tag:
-            raise RuntimeError("Testmail mailbox 缺少 tag")
-        seen = set(before_ids or [])
-        started = ((account.extra or {}).get("provider_resource") or {}).get("metadata", {}).get("created_at_ms")
-        start = time.time()
-        while time.time() - start < timeout:
-            try:
-                mails = self._query_inbox(tag=tag, timestamp_from=started, limit=20)
-                for mail in sorted(mails, key=lambda item: item.get("timestamp", 0), reverse=True):
-                    mid = self._message_id(mail)
-                    if not mid or mid in seen:
-                        continue
-                    seen.add(mid)
-                    link = extract_verification_link(self._message_text(mail), keyword)
-                    if link:
-                        return link
-            except Exception:
-                pass
-            time.sleep(3)
-        raise TimeoutError(f"等待验证链接超时 ({timeout}s)")
+        mails = self._query_inbox(tag=tag, timestamp_from=started, limit=20)
+        for mail in sorted(mails, key=lambda item: item.get("timestamp", 0), reverse=True):
+            message_id = self._message_id(mail)
+            if not message_id or message_id in seen:
+                continue
+            seen.add(message_id)
+            text = self._message_text(mail)
+            yield message_id, text

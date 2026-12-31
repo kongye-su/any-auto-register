@@ -6,6 +6,7 @@ from app.providers.provider_factory import create_configured_provider
 from db.database import ProviderDefinitionModel
 from db.provider_definitions_repository import ProviderDefinitionsRepository
 from db.provider_settings_repository import ProviderSettingsRepository
+from providers import get_provider_class
 
 
 def probe_provider(
@@ -95,6 +96,12 @@ class ProviderSettingsService:
 
     def test_provider(self, provider_type: str, provider_key: str, config: dict, auth: dict) -> dict:
         return probe_provider(provider_type, provider_key, config, auth)
+
+    def list_instant_mail_domains(self) -> list[dict]:
+        mailbox_class = get_provider_class("mailbox", "instant_mail_api")
+        if mailbox_class is None:
+            raise RuntimeError("Instant Mail provider 未注册")
+        return mailbox_class.list_domain_options()
 
     def get_captcha_policy(self) -> dict:
         browser_default = self.repository.get_default_provider_key("captcha")

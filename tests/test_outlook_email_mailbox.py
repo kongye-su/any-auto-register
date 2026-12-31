@@ -2,10 +2,15 @@
 from __future__ import annotations
 
 import json
+import inspect
 from types import SimpleNamespace
+
+import pytest
 
 from app.providers.provider_factory import create_mailbox
 from providers.mailbox.outlook_email import OutlookEmailMailbox
+from providers.mailbox.base import BaseMailbox, FallbackMailbox, MailboxAccount
+from providers.mailbox.laoudo import LaoudoMailbox
 from db.provider_definitions_repository import ProviderDefinitionsRepository
 
 
@@ -437,7 +442,7 @@ def test_register_success_marks_outlook_email_resource():
         def __init__(self):
             self.marked = []
 
-        def mark_registration_success(self, mailbox_account):
+        def on_registration_event(self, mailbox_account, event):
             self.marked.append((mailbox_account.email, mailbox_account.account_id))
             return ["已注册"]
 
@@ -449,3 +454,133 @@ def test_register_success_marks_outlook_email_resource():
 
     assert mailbox.marked == [("registered@outlook.com", "42")]
     assert log_lines == [("info", "outlookEmail 注册成功后已打标签: 已注册")]
+
+
+def test_laoudo_is_excluded_from_automatic_fallback_but_can_be_primary(monkeypatch):
+    from app.providers import provider_factory
+    from providers import register_provider
+
+    assert LaoudoMailbox.supports_fallback is False
+    monkeypatch.setattr(provider_factory.ProviderDefinitionsRepository, "get_by_key", lambda _self, _kind, key: SimpleNamespace(provider_key=key, driver_type="laoudo_api" if key == "laoudo_api" else "basic") if key in {"laoudo_api", "primary"} else None)
+    monkeypatch.setattr(provider_factory.ProviderSettingsRepository, "list_enabled", lambda _self, _kind: [(None, SimpleNamespace(provider_key="laoudo_api", driver_type="laoudo_api"))])
+    monkeypatch.setattr(provider_factory.ProviderSettingsRepository, "resolve_runtime_settings", lambda *_args: {})
+    monkeypatch.setattr(provider_factory, "create_configured_provider", lambda definition, *_args: LaoudoMailbox("token", "user@laoudo.test", "id") if definition.driver_type == "laoudo_api" else BaseMailboxFixture())
+
+    explicit = provider_factory.create_mailbox("laoudo_api")
+    assert isinstance(explicit, LaoudoMailbox)
+
+    monkeypatch.setattr(provider_factory, "get_provider_class", lambda _kind, driver: LaoudoMailbox if driver == "laoudo_api" else BaseMailboxFixture)
+    result = provider_factory.create_mailbox("primary")
+    assert isinstance(result, BaseMailboxFixture)
+    result = provider_factory.create_mailbox("primary", {"mail_provider_fallbacks": ["laoudo_api"]})
+    assert isinstance(result, BaseMailboxFixture)
+    assert "laoudo_api" not in inspect.getsource(provider_factory.create_mailbox)
+
+
+class BaseMailboxFixture(BaseMailbox):
+    def get_email(self):
+        return MailboxAccount("fixture@example.test")
+
+    def get_current_ids(self, account):
+        return set()
+
+
+def test_base_mailbox_default_polling_fetch_hook_and_timeout():
+    class FetchMailbox(BaseMailbox):
+        def get_email(self):
+            return MailboxAccount("mail@example.test")
+
+        def get_current_ids(self, account):
+            return set()
+
+        def _fetch_messages(self, account):
+            return [("old", "OpenAI code 000000"), ("new", "OPENAI verification 123456")]
+
+    mailbox = FetchMailbox()
+    account = mailbox.get_email()
+    assert mailbox.wait_for_code(account, keyword="openai", before_ids={"old"}) == "123456"
+    assert mailbox.wait_for_code(account, code_pattern=r"(123456)") == "123456"
+    with pytest.raises(TimeoutError):
+        mailbox.wait_for_code(account, keyword="missing", timeout=0)
+
+
+def test_base_mailbox_iter_hook_extracts_links():
+    class IterMailbox(BaseMailbox):
+        def get_email(self):
+            return MailboxAccount("mail@example.test")
+
+        def get_current_ids(self, account):
+            return set()
+
+        def _iter_new_messages(self, account, seen, keyword=""):
+            message_id = "new"
+            if message_id not in seen:
+                seen.add(message_id)
+                yield message_id, "OpenAI https://example.test/verify?token=abc"
+
+    assert IterMailbox().wait_for_link(MailboxAccount("mail@example.test"), keyword="openai") == "https://example.test/verify?token=abc"
+
+
+def test_base_mailbox_keeps_email_query_in_links_but_ignores_email_digits_for_codes():
+    class AddressMailbox(BaseMailbox):
+        def get_email(self):
+            return MailboxAccount("user123456@example.com")
+
+        def get_current_ids(self, account):
+            return set()
+
+        def _fetch_messages(self, account):
+            return [("new", "https://example.test/verify?email=user123456@example.com&token=abc")]
+
+    mailbox = AddressMailbox()
+    account = mailbox.get_email()
+    assert mailbox.wait_for_link(account) == "https://example.test/verify?email=user123456@example.com&token=abc"
+    with pytest.raises(TimeoutError):
+        mailbox.wait_for_code(account, timeout=0.01)
+
+
+def test_fallback_mailbox_delegates_registration_event():
+    class EventMailbox(BaseMailbox):
+        def get_email(self):
+            return MailboxAccount("mail@example.test")
+
+        def get_current_ids(self, account):
+            return set()
+
+        def on_registration_event(self, account, event):
+            return [event]
+
+    account = MailboxAccount("mail@example.test", extra={"mailbox_provider_key": "fixture"})
+    assert FallbackMailbox([ ("fixture", EventMailbox()) ]).on_registration_event(account, "registration_success") == ["registration_success"]
+
+
+def test_fallback_mailbox_missing_context_uses_mailbox_context_error():
+    from providers.mailbox.base import MailboxContextError
+
+    with pytest.raises(MailboxContextError):
+        FallbackMailbox([]).on_registration_event(MailboxAccount("missing@example.test"), "registration_success")
+
+
+def test_outlook_event_failure_does_not_retry_saved_mailbox(monkeypatch):
+    from app.providers import provider_factory
+
+    class FailingMailbox(BaseMailbox):
+        def get_email(self):
+            return MailboxAccount("mail@example.test")
+
+        def get_current_ids(self, account):
+            return set()
+
+        def on_registration_event(self, account, event):
+            raise RuntimeError("admin API failed")
+
+    account = SimpleNamespace(email="mail@example.test", extra={"provider_resources": [{"provider_name": "outlook_email", "handle": "mail@example.test"}]})
+    saved_calls = []
+    monkeypatch.setattr(provider_factory, "create_saved_mailbox", lambda key: saved_calls.append(key) or FailingMailbox())
+    log_lines = []
+
+    provider_factory.mark_outlook_mailbox_event(FailingMailbox(), account, "registration_success", lambda message, **kwargs: log_lines.append(message))
+    provider_factory.mark_outlook_mailbox_event(FailingMailbox(), account, "unknown_event", lambda message, **kwargs: log_lines.append(message))
+
+    assert saved_calls == []
+    assert len(log_lines) == 1

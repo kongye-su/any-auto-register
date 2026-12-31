@@ -143,7 +143,6 @@ def test_register_task_enqueues_one_oauth_followup_for_saved_protocol_account(mo
     registration_events = []
 
     monkeypatch.setattr(register, "resolve_sms_provider", lambda _extra: (None, {}))
-    monkeypatch.setattr(register, "get", lambda _platform: object())
     shared_mailbox = object()
     monkeypatch.setattr(register, "default_mailbox_key", lambda: "default-mailbox")
 

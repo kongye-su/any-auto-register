@@ -1,6 +1,5 @@
 """FreemailMailbox email provider."""
 from providers.mailbox.base import BaseMailbox, MailboxAccount
-from providers.mailbox._utils import extract_verification_link
 from providers import register_provider
 
 
@@ -11,6 +10,11 @@ class FreemailMailbox(BaseMailbox):
     项目: https://github.com/idinging/freemail
     支持管理员令牌或账号密码两种认证方式
     """
+
+    def _extract_code(self, text: str, code_pattern: str) -> str:
+        lines = text.rsplit(" ", 1)
+        code = lines[-1] if lines[-1].isdigit() and lines[-1] != "None" else ""
+        return code or super()._extract_code(text, code_pattern)
 
     @classmethod
     def from_config(cls, config: dict) -> "FreemailMailbox":
@@ -100,54 +104,16 @@ class FreemailMailbox(BaseMailbox):
         except Exception:
             return set()
 
-    def wait_for_code(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None, code_pattern: str = None) -> str:
-        import re, time
-        seen = set(before_ids or [])
-        start = time.time()
-        while time.time() - start < timeout:
-            try:
-                r = self._session.get(f"{self.api}/api/emails",
-                    params={"mailbox": account.email, "limit": 20}, timeout=10)
-                for msg in r.json():
-                    mid = str(msg.get("id", ""))
-                    if not mid or mid in seen: continue
-                    seen.add(mid)
-                    # 直接用 verification_code 字段
-                    code = str(msg.get("verification_code") or "")
-                    if code and code != "None":
-                        return code
-                    # 兜底：从 preview 提取
-                    text = str(msg.get("preview", "")) + " " + str(msg.get("subject", ""))
-                    m = re.search(r"(?<!\d)(\d{6})(?!\d)", text)
-                    if m: return m.group(1)
-            except Exception:
-                pass
-            time.sleep(3)
-        raise TimeoutError(f"等待验证码超时 ({timeout}s)")
-
-    def wait_for_link(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None) -> str:
-        import time
-        seen = set(before_ids or [])
-        start = time.time()
-        while time.time() - start < timeout:
-            try:
-                r = self._session.get(f"{self.api}/api/emails",
-                    params={"mailbox": account.email, "limit": 20}, timeout=10)
-                for msg in r.json():
-                    mid = str(msg.get("id", ""))
-                    if not mid or mid in seen:
-                        continue
-                    seen.add(mid)
-                    text = " ".join(
-                        str(msg.get(key, ""))
-                        for key in ("preview", "subject", "html", "text", "content", "body")
-                    )
-                    link = extract_verification_link(text, keyword)
-                    if link:
-                        return link
-            except Exception:
-                pass
-            time.sleep(3)
-        raise TimeoutError(f"等待验证链接超时 ({timeout}s)")
+    def _fetch_messages(self, account: MailboxAccount) -> list[tuple[str, str]]:
+        response = self._session.get(
+            f"{self.api}/api/emails", params={"mailbox": account.email, "limit": 20}, timeout=10,
+        )
+        messages = []
+        for message in response.json():
+            message_id = str(message.get("id", ""))
+            if not message_id:
+                continue
+            code = str(message.get("verification_code") or "")
+            text = " ".join(str(message.get(key) or "") for key in ("preview", "subject", "html", "text", "content", "body"))
+            messages.append((message_id, f"{text} {code}"))
+        return messages

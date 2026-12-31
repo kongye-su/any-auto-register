@@ -1,7 +1,6 @@
 """DuckMailMailbox email provider."""
 from providers.mailbox.base import BaseMailbox, MailboxAccount
 from providers._tls import insecure_request
-from providers.mailbox._utils import extract_verification_link
 from providers import register_provider
 
 
@@ -98,70 +97,27 @@ class DuckMailMailbox(BaseMailbox):
         except Exception:
             return set()
 
-    def wait_for_code(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None, code_pattern: str = None) -> str:
-        import re, time, requests
-        seen = set(before_ids or [])
-        start = time.time()
-        while time.time() - start < timeout:
-            try:
-                r = insecure_request(requests.get, f"{self.api}/api/mail?endpoint=%2Fmessages%3Fpage%3D1",
-                    headers={"authorization": f"Bearer {account.account_id}",
-                             "x-api-provider-base-url": self.provider_url},
-                    proxies=self.proxy, timeout=10)
-                msgs = r.json().get("hydra:member", [])
-                for msg in msgs:
-                    mid = str(msg.get("id") or msg.get("msgid") or "")
-                    if mid in seen: continue
-                    seen.add(mid)
-                    # 请求邮件详情获取完整 text
-                    try:
-                        r2 = insecure_request(requests.get, f"{self.api}/api/mail?endpoint=%2Fmessages%2F{mid}",
-                            headers={"authorization": f"Bearer {account.account_id}",
-                                     "x-api-provider-base-url": self.provider_url},
-                            proxies=self.proxy, timeout=10)
-                        detail = r2.json()
-                        body = str(detail.get("text") or "") + " " + str(detail.get("subject") or "")
-                    except Exception:
-                        body = str(msg.get("subject") or "")
-                    body = re.sub(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', '', body)
-                    m = re.search(r"(?<!#)(?<!\d)(\d{6})(?!\d)", body)
-                    if m: return m.group(1)
-            except Exception:
-                pass
-            time.sleep(3)
-        raise TimeoutError(f"等待验证码超时 ({timeout}s)")
+    def _iter_new_messages(self, account: MailboxAccount, seen: set[str], keyword: str = ""):
+        import requests
 
-    def wait_for_link(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None) -> str:
-        import time, requests
-        seen = set(before_ids or [])
-        start = time.time()
-        while time.time() - start < timeout:
+        response = insecure_request(
+            requests.get, f"{self.api}/api/mail?endpoint=%2Fmessages%3Fpage%3D1",
+            headers={"authorization": f"Bearer {account.account_id}", "x-api-provider-base-url": self.provider_url},
+            proxies=self.proxy, timeout=10,
+        )
+        for message in response.json().get("hydra:member", []):
+            message_id = str(message.get("id") or message.get("msgid") or "")
+            if not message_id or message_id in seen:
+                continue
+            seen.add(message_id)
             try:
-                r = insecure_request(requests.get, f"{self.api}/api/mail?endpoint=%2Fmessages%3Fpage%3D1",
-                    headers={"authorization": f"Bearer {account.account_id}",
-                             "x-api-provider-base-url": self.provider_url},
-                    proxies=self.proxy, timeout=10)
-                msgs = r.json().get("hydra:member", [])
-                for msg in msgs:
-                    mid = str(msg.get("id") or msg.get("msgid") or "")
-                    if mid in seen:
-                        continue
-                    seen.add(mid)
-                    try:
-                        r2 = insecure_request(requests.get, f"{self.api}/api/mail?endpoint=%2Fmessages%2F{mid}",
-                            headers={"authorization": f"Bearer {account.account_id}",
-                                     "x-api-provider-base-url": self.provider_url},
-                            proxies=self.proxy, timeout=10)
-                        detail = r2.json()
-                        body = str(detail.get("text") or "") + " " + str(detail.get("html") or "") + " " + str(detail.get("subject") or "")
-                    except Exception:
-                        body = str(msg.get("subject") or "")
-                    link = extract_verification_link(body, keyword)
-                    if link:
-                        return link
+                detail_response = insecure_request(
+                    requests.get, f"{self.api}/api/mail?endpoint=%2Fmessages%2F{message_id}",
+                    headers={"authorization": f"Bearer {account.account_id}", "x-api-provider-base-url": self.provider_url},
+                    proxies=self.proxy, timeout=10,
+                )
+                detail = detail_response.json()
+                text = f"{detail.get('text') or ''} {detail.get('html') or ''} {detail.get('subject') or ''}"
             except Exception:
-                pass
-            time.sleep(3)
-        raise TimeoutError(f"等待验证链接超时 ({timeout}s)")
+                text = str(message.get("subject") or "")
+            yield message_id, text

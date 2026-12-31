@@ -1,14 +1,16 @@
 """LaoudoMailbox email provider."""
 from providers.mailbox.base import BaseMailbox, MailboxAccount
-from providers.mailbox._utils import extract_verification_link
 from providers import register_provider
-
 DEFAULT_LAOUDO_API_URL = "https://laoudo.com/api/email"
 
 
 @register_provider("mailbox", "laoudo_api")
 class LaoudoMailbox(BaseMailbox):
     """laoudo.com 邮箱服务"""
+    supports_fallback = False
+    default_keyword = "trae"
+    code_pattern = r'(?<!#)(?<!\d)(\d{6})(?!\d)'
+
     @classmethod
     def from_config(cls, config: dict) -> "LaoudoMailbox":
         return cls(
@@ -74,68 +76,21 @@ class LaoudoMailbox(BaseMailbox):
             pass
         return set()
 
-    def wait_for_code(self, account: MailboxAccount, keyword: str = "trae",
-                      timeout: int = 120, before_ids: set = None, code_pattern: str = None) -> str:
-        import re, time
+    def _fetch_messages(self, account: MailboxAccount) -> list[tuple[str, str]]:
         from curl_cffi import requests as curl_requests
-        seen = set(before_ids) if before_ids else set()
-        start = time.time()
-        h = {"authorization": self.auth, "user-agent": self._ua}
-        while time.time() - start < timeout:
-            try:
-                r = curl_requests.get(
-                    f"{self.api}/list",
-                    params={"accountId": account.account_id, "allReceive": 0,
-                            "emailId": 0, "timeSort": 1, "size": 50, "type": 0},
-                    headers=h, timeout=15, impersonate="chrome131"
-                )
-                if r.status_code == 200:
-                    mails = r.json().get("data", {}).get("list", []) or []
-                    for mail in mails:
-                        mid = mail.get("id") or mail.get("emailId")
-                        if not mid or mid in seen:
-                            continue
-                        seen.add(mid)
-                        text = (str(mail.get("subject", "")) + " " +
-                                str(mail.get("content") or mail.get("html") or ""))
-                        if keyword and keyword.lower() not in text.lower():
-                            continue
-                        m = re.search(code_pattern or r'(?<!#)(?<!\d)(\d{6})(?!\d)', text)
-                        if m:
-                            return m.group(1) if m.groups() else m.group(0)
-            except Exception:
-                pass
-            time.sleep(4)
-        raise TimeoutError(f"等待验证码超时 ({timeout}s)")
 
-    def wait_for_link(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None) -> str:
-        import time
-        from curl_cffi import requests as curl_requests
-        seen = set(before_ids or [])
-        start = time.time()
-        headers = {"authorization": self.auth, "user-agent": self._ua}
-        while time.time() - start < timeout:
-            try:
-                r = curl_requests.get(
-                    f"{self.api}/list",
-                    params={"accountId": account.account_id, "allReceive": 0,
-                            "emailId": 0, "timeSort": 1, "size": 50, "type": 0},
-                    headers=headers, timeout=15, impersonate="chrome131"
-                )
-                if r.status_code == 200:
-                    mails = r.json().get("data", {}).get("list", []) or []
-                    for mail in mails:
-                        mid = mail.get("id") or mail.get("emailId")
-                        if not mid or mid in seen:
-                            continue
-                        seen.add(mid)
-                        text = (str(mail.get("subject", "")) + " " +
-                                str(mail.get("content") or mail.get("html") or ""))
-                        link = extract_verification_link(text, keyword)
-                        if link:
-                            return link
-            except Exception:
-                pass
-            time.sleep(4)
-        raise TimeoutError(f"等待验证链接超时 ({timeout}s)")
+        response = curl_requests.get(
+            f"{self.api}/list",
+            params={"accountId": account.account_id, "allReceive": 0,
+                    "emailId": 0, "timeSort": 1, "size": 50, "type": 0},
+            headers={"authorization": self.auth, "user-agent": self._ua},
+            timeout=15, impersonate="chrome131",
+        )
+        if response.status_code != 200:
+            return []
+        mails = response.json().get("data", {}).get("list", []) or []
+        return [
+            (str(mail.get("id") or mail.get("emailId")),
+             f"{mail.get('subject', '')} {mail.get('content') or mail.get('html') or ''}")
+            for mail in mails if mail.get("id") or mail.get("emailId")
+        ]

@@ -9,8 +9,6 @@
 """
 from __future__ import annotations
 
-import re
-import time
 from copy import deepcopy
 from urllib.parse import urlencode
 
@@ -18,7 +16,6 @@ import requests
 
 from providers.mailbox.base import BaseMailbox, MailboxAccount
 from providers._tls import mark_session_insecure, suppress_insecure_request_warning
-from providers.mailbox._utils import extract_verification_link
 from providers import register_provider
 
 
@@ -346,14 +343,7 @@ class GenericHttpMailbox(BaseMailbox):
 
         return {str(item.get(id_field, "")) for item in items if item.get(id_field)}
 
-    def wait_for_code(
-        self,
-        account: MailboxAccount,
-        keyword: str = "",
-        timeout: int = 120,
-        before_ids: set = None,
-        code_pattern: str = None,
-    ) -> str:
+    def _iter_new_messages(self, account: MailboxAccount, seen: set[str], keyword: str = ""):
         self._run_auth()
         self._vars["email"] = account.email
         if account.account_id:
@@ -365,120 +355,24 @@ class GenericHttpMailbox(BaseMailbox):
 
         list_path = self._pipeline.get("response_list_path", "")
         id_field = self._pipeline.get("response_id_field", "id")
-        body_fields = self._pipeline.get("response_body_fields", ["subject", "content", "html", "text", "body", "preview"])
 
-        seen = set(before_ids or [])
-        start = time.time()
-
-        while time.time() - start < timeout:
-            try:
-                resp = self._execute_step(list_step)
-                items = _deep_get(resp, list_path) if list_path else resp
-                if not isinstance(items, list):
-                    items = []
-
-                # 如果有 get_detail 步骤，需要逐个获取详情
-                detail_step = self._pipeline.get("get_detail")
-
-                for item in items:
-                    mid = str(item.get(id_field, ""))
-                    if not mid or mid in seen:
-                        continue
-                    seen.add(mid)
-
-                    # 拼接正文
-                    if detail_step:
-                        self._vars["message_id"] = mid
-                        detail_resp = self._execute_step(detail_step)
-                        detail_data = detail_resp if isinstance(detail_resp, dict) else {}
-                    else:
-                        detail_data = item
-
-                    text_parts = []
-                    for field in body_fields:
-                        val = detail_data.get(field)
-                        if val:
-                            text_parts.append(str(val))
-
-                    # 也检查特殊字段
-                    code_val = detail_data.get("verification_code")
-                    if code_val and str(code_val) != "None":
-                        return str(code_val)
-
-                    combined = " ".join(text_parts)
-                    if not combined.strip():
-                        continue
-
-                    # 正则提取验证码
-                    pattern = code_pattern or r'(?<!\d)(\d{6})(?!\d)'
-                    m = re.search(pattern, combined)
-                    if m:
-                        return m.group(1) if m.groups() else m.group(0)
-
-            except Exception:
-                pass
-            time.sleep(3)
-
-        raise TimeoutError(f"等待验证码超时 ({timeout}s)")
-
-    def wait_for_link(
-        self,
-        account: MailboxAccount,
-        keyword: str = "",
-        timeout: int = 120,
-        before_ids: set = None,
-    ) -> str:
-        self._run_auth()
-        self._vars["email"] = account.email
-        if account.account_id:
-            self._vars["account_id"] = account.account_id
-
-        list_step = self._pipeline.get("list_emails")
-        if not list_step:
-            raise RuntimeError("通用邮箱驱动: 未配置 list_emails 步骤")
-
-        list_path = self._pipeline.get("response_list_path", "")
-        id_field = self._pipeline.get("response_id_field", "id")
-        body_fields = self._pipeline.get("response_body_fields", ["subject", "content", "html", "text", "body", "preview"])
-
-        seen = set(before_ids or [])
-        start = time.time()
-
-        while time.time() - start < timeout:
-            try:
-                resp = self._execute_step(list_step)
-                items = _deep_get(resp, list_path) if list_path else resp
-                if not isinstance(items, list):
-                    items = []
-
-                detail_step = self._pipeline.get("get_detail")
-
-                for item in items:
-                    mid = str(item.get(id_field, ""))
-                    if not mid or mid in seen:
-                        continue
-                    seen.add(mid)
-
-                    if detail_step:
-                        self._vars["message_id"] = mid
-                        detail_resp = self._execute_step(detail_step)
-                        detail_data = detail_resp if isinstance(detail_resp, dict) else {}
-                    else:
-                        detail_data = item
-
-                    text_parts = []
-                    for field in body_fields:
-                        val = detail_data.get(field)
-                        if val:
-                            text_parts.append(str(val))
-
-                    combined = " ".join(text_parts)
-                    link = extract_verification_link(combined, keyword)
-                    if link:
-                        return link
-
-            except Exception:
-                pass
-            time.sleep(3)
-
-        raise TimeoutError(f"等待验证链接超时 ({timeout}s)")
+        resp = self._execute_step(list_step)
+        items = _deep_get(resp, list_path) if list_path else resp
+        detail_step = self._pipeline.get("get_detail")
+        for item in items if isinstance(items, list) else []:
+            mid = str(item.get(id_field, ""))
+            if not mid or mid in seen:
+                continue
+            seen.add(mid)
+            preview_fields = self._pipeline.get("response_body_fields", ["subject", "content", "html", "text", "body", "preview"])
+            if detail_step:
+                self._vars["message_id"] = mid
+                detail_resp = self._execute_step(detail_step)
+                detail_data = detail_resp if isinstance(detail_resp, dict) else {}
+            else:
+                detail_data = item
+            fields = preview_fields
+            text = " ".join(str(detail_data.get(field) or "") for field in fields)
+            if code := detail_data.get("verification_code"):
+                text = f"{text} {code}"
+            yield mid, text

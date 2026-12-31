@@ -10,6 +10,7 @@ import requests
 from api.provider_settings import get_instant_mail_domains
 from providers import get_provider_class
 from providers.mailbox.instant_mail import InstantMailMailbox
+from providers.mailbox.base import MailboxAccount
 
 
 def test_hd_cipher_matches_reference_client_fixtures():
@@ -162,3 +163,40 @@ def test_instant_mail_domain_settings_endpoint_reads_dynamic_domains_directly(mo
     assert {item["value"] for item in dynamic} >= {"temp-mail-io::first.example", "temp-mail-io::second.example"}
     assert {item["value"] for item in dynamic} >= {"temp-mail::random.com", "HD_GMAIL::gmail.com"}
     assert calls[0][0].endswith("/v4/domains")
+
+
+def test_instant_mail_list_domain_options_keeps_static_then_dynamic_order(monkeypatch):
+    monkeypatch.setattr(
+        requests, "get",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            ok=True, status_code=200,
+            json=lambda: {"domains": [{"name": "dynamic.example"}]},
+        ),
+    )
+
+    options = InstantMailMailbox.list_domain_options()
+
+    assert options[0] == {"value": "temp-mail::random.com", "label": "random.com（temp-mail）"}
+    assert options[-1] == {"value": "temp-mail-io::dynamic.example", "label": "dynamic.example（temp-mail.io）"}
+
+
+def test_instant_mail_wait_for_code_keyword_matches_full_detail(monkeypatch):
+    mailbox = InstantMailMailbox()
+    monkeypatch.setattr(mailbox, "_fetch_messages", lambda _account: [{"id": "message-1", "subject": "Verification", "bodyPreview": ""}])
+    monkeypatch.setattr(mailbox, "_fetch_detail", lambda _account, _message_id: {"id": "message-1", "subject": "Verification", "bodyPreview": "OpenAI code 123456"})
+
+    assert mailbox.wait_for_code(MailboxAccount("user@example.test"), keyword="openai", timeout=1) == "123456"
+
+
+def test_instant_mail_domains_endpoint_maps_upstream_errors_to_502(monkeypatch):
+    from fastapi import HTTPException
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("upstream unavailable")
+
+    monkeypatch.setattr(InstantMailMailbox, "list_domain_options", classmethod(fail))
+
+    with pytest.raises(HTTPException) as error:
+        get_instant_mail_domains()
+
+    assert error.value.status_code == 502

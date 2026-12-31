@@ -4,10 +4,10 @@ from __future__ import annotations
 import logging
 from typing import Any, Protocol
 
-from providers import create_provider
+from providers import create_provider, get_provider_class
 from providers.captcha import solver_manager
 from providers.captcha.base import BaseCaptcha
-from providers.mailbox.base import BaseMailbox, FallbackMailbox, MailboxAccount
+from providers.mailbox.base import BaseMailbox, FallbackMailbox, MailboxAccount, MailboxContextError
 from providers.sms.base import BaseSmsProvider, PhoneCallbackController
 from providers.vision.base import BaseVision
 from db.config_store import config_store
@@ -106,13 +106,18 @@ def create_mailbox(provider: str = "", extra: dict | None = None, proxy: str | N
     explicit = []
     if isinstance(fallbacks, (list, tuple, set)):
         explicit = [str(key).strip() for key in fallbacks if key and str(key).strip()]
-    enabled = [
-        item.provider_key for _, item in settings.list_enabled("mailbox") if item.driver_type != "laoudo_api"
-    ]
+    enabled = []
+    for _, item in settings.list_enabled("mailbox"):
+        provider_class = get_provider_class("mailbox", item.driver_type)
+        if getattr(provider_class, "supports_fallback", True):
+            enabled.append(item.provider_key)
     providers: list[tuple[str, BaseMailbox]] = []
     for key in dict.fromkeys([provider_key, *explicit, *enabled]):
         current = definition if key == provider_key else definitions.get_by_key("mailbox", key)
         if current is None:
+            continue
+        provider_class = get_provider_class("mailbox", current.driver_type)
+        if key != provider_key and not getattr(provider_class, "supports_fallback", True):
             continue
         try:
             config = settings.resolve_runtime_settings("mailbox", key, options)
@@ -157,41 +162,23 @@ def _outlook_mailbox_account_from_platform_account(account) -> MailboxAccount | 
     return None
 
 
-def _resolve_outlook_mailbox_for_tagging(shared_mailbox, mailbox_account: MailboxAccount):
-    if shared_mailbox is not None:
-        if hasattr(shared_mailbox, "mark_registration_success") or hasattr(shared_mailbox, "mark_plus_success"):
-            return shared_mailbox
-        resolver = getattr(shared_mailbox, "_resolve_mailbox", None)
-        if callable(resolver):
-            try:
-                resolved = resolver(mailbox_account)
-                if hasattr(resolved, "mark_registration_success") or hasattr(resolved, "mark_plus_success"):
-                    return resolved
-            except Exception:
-                pass
-
-    try:
-        return create_saved_mailbox("outlook_email_api")
-    except Exception:
-        return None
-
-
 def mark_outlook_mailbox_event(shared_mailbox, account, event: str, log_fn) -> None:
+    label = {"registration_success": "注册成功", "plus_success": "Plus 开通成功"}.get(event)
+    if label is None:
+        return
     mailbox_account = _outlook_mailbox_account_from_platform_account(account)
     if mailbox_account is None:
         return
-    mailbox = _resolve_outlook_mailbox_for_tagging(shared_mailbox, mailbox_account)
-    if mailbox is None:
-        return
     try:
-        if event == "registration_success":
-            applied = mailbox.mark_registration_success(mailbox_account)
-            label = "注册成功"
-        elif event == "plus_success":
-            applied = mailbox.mark_plus_success(mailbox_account)
-            label = "Plus 开通成功"
+        if shared_mailbox is None:
+            mailbox = create_saved_mailbox("outlook_email_api")
+            applied = mailbox.on_registration_event(mailbox_account, event)
         else:
-            return
+            try:
+                applied = shared_mailbox.on_registration_event(mailbox_account, event)
+            except MailboxContextError:
+                mailbox = create_saved_mailbox("outlook_email_api")
+                applied = mailbox.on_registration_event(mailbox_account, event)
         if applied:
             log_fn(f"outlookEmail {label}后已打标签: {', '.join(applied)}")
     except Exception as exc:

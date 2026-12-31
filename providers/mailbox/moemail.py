@@ -3,7 +3,7 @@ from urllib.parse import urlencode, urlparse
 
 from providers.mailbox.base import BaseMailbox, MailboxAccount
 from providers._tls import mark_session_insecure, suppress_insecure_request_warning
-from providers.mailbox._utils import extract_verification_link, normalize_api_base_url
+from providers.mailbox._utils import normalize_api_base_url
 from providers import register_provider
 
 
@@ -247,62 +247,19 @@ class MoeMailMailbox(BaseMailbox):
         except Exception:
             return set()
 
-    def wait_for_code(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None,
-                      code_pattern: str = None) -> str:
-        import re, time
-        seen = set(before_ids or [])
-        start = time.time()
-        pattern = re.compile(code_pattern) if code_pattern else None
-        while time.time() - start < timeout:
-            try:
-                with suppress_insecure_request_warning():
-                    r = self._session.get(f"{self.api}/api/emails/{account.account_id}",
-                        timeout=10)
-                msgs = r.json().get("messages", [])
-                for msg in msgs:
-                    mid = str(msg.get("id", ""))
-                    if not mid or mid in seen: continue
-                    seen.add(mid)
-                    body = str(msg.get("content") or msg.get("text") or msg.get("body") or msg.get("html") or "") + " " + str(msg.get("subject") or "")
-                    body = re.sub(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', '', body)
-                    if pattern:
-                        m = pattern.search(body)
-                    else:
-                        m = re.search(code_pattern or r'(?<!#)(?<!\d)(\d{6})(?!\d)', body)
-                    if m: return m.group(1) if m.groups() else m.group(0) if code_pattern else m.group(1)
-            except Exception:
-                pass
-            time.sleep(3)
-        raise TimeoutError(f"等待验证码超时 ({timeout}s)")
+    def _iter_new_messages(self, account: MailboxAccount, seen: set[str], keyword: str = ""):
 
-    def wait_for_link(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None) -> str:
-        import time
-        seen = set(before_ids or [])
-        start = time.time()
-        while time.time() - start < timeout:
-            try:
-                with suppress_insecure_request_warning():
-                    r = self._session.get(f"{self.api}/api/emails/{account.account_id}",
-                        timeout=10)
-                msgs = r.json().get("messages", [])
-                for msg in msgs:
-                    mid = str(msg.get("id", ""))
-                    if not mid or mid in seen:
-                        continue
-                    seen.add(mid)
-                    body = (
-                        str(msg.get("content") or "") + " " +
-                        str(msg.get("text") or "") + " " +
-                        str(msg.get("body") or "") + " " +
-                        str(msg.get("html") or "") + " " +
-                        str(msg.get("subject") or "")
-                    )
-                    link = extract_verification_link(body, keyword)
-                    if link:
-                        return link
-            except Exception:
-                pass
-            time.sleep(3)
-        raise TimeoutError(f"等待验证链接超时 ({timeout}s)")
+        with suppress_insecure_request_warning():
+            response = self._session.get(f"{self.api}/api/emails/{account.account_id}", timeout=10)
+        for message in response.json().get("messages", []):
+            message_id = str(message.get("id", ""))
+            if not message_id or message_id in seen:
+                continue
+            seen.add(message_id)
+            body = " ".join(str(message.get(key) or "") for key in ("content", "text", "body", "html", "subject"))
+            code = str(message.get("verification_code") or "")
+            yield message_id, f"{body} {code}"
+
+    def _extract_code(self, text: str, code_pattern: str) -> str:
+        code = text.rsplit(" ", 1)[-1]
+        return code if code.isdigit() and code != "None" else super()._extract_code(text, code_pattern)

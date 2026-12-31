@@ -1,6 +1,5 @@
 """TempMailLolMailbox email provider."""
 from providers.mailbox.base import BaseMailbox, MailboxAccount
-from providers.mailbox._utils import extract_verification_link
 from providers import register_provider
 
 DEFAULT_TEMPMAIL_LOL_API_URL = "https://api.tempmail.lol/v2"
@@ -57,52 +56,12 @@ class TempMailLolMailbox(BaseMailbox):
         except Exception:
             return set()
 
-    def wait_for_code(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None, code_pattern: str = None) -> str:
-        import re, time, requests
-        seen = set(before_ids or [])
-        start = time.time()
-        while time.time() - start < timeout:
-            try:
-                r = requests.get(f"{self.api}/inbox",
-                    params={"token": account.account_id},
-                    proxies=self.proxy, timeout=10)
-                for mail in sorted(r.json().get("emails", []), key=lambda x: x.get("date", 0), reverse=True):
-                    mid = str(mail.get("id", ""))
-                    if mid in seen:
-                        continue
-                    seen.add(mid)
-                    text = mail.get("subject", "") + " " + mail.get("body", "") + " " + mail.get("html", "")
-                    if keyword and keyword.lower() not in text.lower():
-                        continue
-                    m = re.search(code_pattern or r'(?<!#)(?<!\d)(\d{6})(?!\d)', text)
-                    if m:
-                        return m.group(1) if m.groups() else m.group(0)
-            except Exception:
-                pass
-            time.sleep(3)
-        raise TimeoutError(f"等待验证码超时 ({timeout}s)")
+    def _fetch_messages(self, account: MailboxAccount) -> list[tuple[str, str]]:
+        import requests
 
-    def wait_for_link(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None) -> str:
-        import time, requests
-        seen = set(before_ids or [])
-        start = time.time()
-        while time.time() - start < timeout:
-            try:
-                r = requests.get(f"{self.api}/inbox",
-                    params={"token": account.account_id},
-                    proxies=self.proxy, timeout=10)
-                for mail in sorted(r.json().get("emails", []), key=lambda x: x.get("date", 0), reverse=True):
-                    mid = str(mail.get("id", ""))
-                    if mid in seen:
-                        continue
-                    seen.add(mid)
-                    text = str(mail.get("subject", "")) + " " + str(mail.get("body", "")) + " " + str(mail.get("html", ""))
-                    link = extract_verification_link(text, keyword)
-                    if link:
-                        return link
-            except Exception:
-                pass
-            time.sleep(3)
-        raise TimeoutError(f"等待验证链接超时 ({timeout}s)")
+        response = requests.get(f"{self.api}/inbox", params={"token": account.account_id}, proxies=self.proxy, timeout=10)
+        messages = response.json().get("emails", [])
+        return [
+            (str(mail.get("id", "")), " ".join(str(mail.get(key) or "") for key in ("subject", "body", "html")))
+            for mail in sorted(messages, key=lambda item: item.get("date", 0), reverse=True) if mail.get("id")
+        ]

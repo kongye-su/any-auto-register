@@ -100,3 +100,19 @@ def test_ddg_email_cfworker_mode_requires_worker_api_url():
 def test_ddg_email_cfworker_mode_requires_worker_email():
     with pytest.raises(RuntimeError, match="CF Worker 邮箱地址"):
         DDGEmailMailbox(use_cfworker=True, cfworker_api_url="https://worker.example.test")
+
+
+def test_ddg_email_cfworker_mode_uses_base_polling_for_links(monkeypatch):
+    class FakeCFWorkerMailbox:
+        def _fetch_messages(self, account):
+            return [("message-1", "OpenAI https://example.test/verify?token=abc")]
+
+        def get_current_ids(self, account):
+            return set()
+
+    mailbox = DDGEmailMailbox.__new__(DDGEmailMailbox)
+    mailbox.use_cfworker = True
+    mailbox._cfworker = FakeCFWorkerMailbox()
+    mailbox.cfworker_email = "forward@example.test"
+
+    assert mailbox.wait_for_link(MailboxAccount("alias@duck.com"), keyword="openai", timeout=1) == "https://example.test/verify?token=abc"

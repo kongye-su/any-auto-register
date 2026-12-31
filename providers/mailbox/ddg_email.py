@@ -46,6 +46,7 @@ class DDGEmailMailbox(BaseMailbox):
         self.imap_host = imap_host
         self.imap_user = imap_user
         self.imap_pass = imap_pass
+        self._imap_baseline = None
         self.proxy = {"http": proxy, "https": proxy} if proxy else None
 
         # 自动推断 IMAP host
@@ -117,112 +118,65 @@ class DDGEmailMailbox(BaseMailbox):
     def _cfworker_account(self) -> MailboxAccount:
         return MailboxAccount(email=self.cfworker_email, account_id="")
 
-    def _imap_search_code(self, alias_email: str, timeout: int, code_pattern: str = None) -> str:
-        import imaplib
-        import email as email_lib
-        import time
-
-        if not self.imap_user or not self.imap_pass:
-            raise RuntimeError("DDG Email 未配置 IMAP（ddg_imap_user / ddg_imap_pass），无法读取验证码")
-
-        pattern = code_pattern or r'(?<!\d)(\d{6})(?!\d)'
-        start = time.time()
-        seen_ids: set[bytes] = set()
-        baseline_done = False
-
-        while time.time() - start < timeout:
-            conn = None
-            try:
-                conn = imaplib.IMAP4_SSL(self.imap_host, 993, timeout=10)
-                # 163/126 要求先发 ID 命令
-                if any(h in self.imap_host for h in ("163.com", "126.com", "yeah.net")):
-                    imaplib.Commands['ID'] = ('NONAUTH', 'AUTH', 'SELECTED')
-                    conn._simple_command('ID', '("name" "IMAPClient" "version" "1.0")')
-                conn.login(self.imap_user, self.imap_pass)
-                conn.select("INBOX", readonly=True)
-
-                _, msg_nums = conn.search(None, "ALL")
-                ids = msg_nums[0].split() if msg_nums and msg_nums[0] else []
-
-                # 首次轮询：把所有已有邮件标记为已读，只等新邮件
-                if not baseline_done:
-                    seen_ids = set(ids)
-                    baseline_done = True
-                    print(f"[DDG Email] IMAP baseline: {len(seen_ids)} existing emails skipped")
-                    conn.logout()
-                    conn = None
-                    time.sleep(5)
-                    continue
-
-                for mid in reversed(ids[-30:]):
-                    if mid in seen_ids:
-                        continue
-                    seen_ids.add(mid)
-
-                    _, msg_data = conn.fetch(mid, "(RFC822)")
-                    if not msg_data or not msg_data[0]:
-                        continue
-                    raw = msg_data[0][1]
-                    msg = email_lib.message_from_bytes(raw)
-
-                    # 检查是否是发给 alias 的（DDG 转发会保留原始 To）
-                    to_addr = str(msg.get("To", "") or "").lower()
-                    from_addr = str(msg.get("From", "") or "").lower()
-                    subject = str(msg.get("Subject", "") or "")
-
-                    # 只看发给 alias 或来自 openai/noreply 的
-                    if alias_email.lower() not in to_addr and "openai" not in from_addr and "noreply" not in from_addr:
-                        continue
-
-                    # 提取正文
-                    body_parts = []
-                    if msg.is_multipart():
-                        for part in msg.walk():
-                            ct = part.get_content_type()
-                            if ct in ("text/plain", "text/html"):
-                                payload = part.get_payload(decode=True)
-                                if payload:
-                                    charset = part.get_content_charset() or "utf-8"
-                                    body_parts.append(payload.decode(charset, errors="replace"))
-                    else:
-                        payload = msg.get_payload(decode=True)
-                        if payload:
-                            charset = msg.get_content_charset() or "utf-8"
-                            body_parts.append(payload.decode(charset, errors="replace"))
-
-                    combined = subject + " " + " ".join(body_parts)
-                    # 去掉 style/script 标签内容，避免匹配 CSS 颜色值如 #000000
-                    combined = re.sub(r'<style[^>]*>.*?</style>', '', combined, flags=re.DOTALL | re.IGNORECASE)
-                    combined = re.sub(r'<script[^>]*>.*?</script>', '', combined, flags=re.DOTALL | re.IGNORECASE)
-                    combined = re.sub(r'<[^>]+>', ' ', combined)
-                    m = re.search(pattern, combined)
-                    if m:
-                        code = m.group(1) if m.groups() else m.group(0)
-                        print(f"[DDG Email] IMAP 获取验证码: {code}")
-                        return code
-
-                conn.logout()
-            except (imaplib.IMAP4.error, OSError) as e:
-                print(f"[DDG Email] IMAP 连接异常: {e}")
-            finally:
-                if conn:
-                    try:
-                        conn.logout()
-                    except Exception:
-                        pass
-            time.sleep(5)
-
-        raise TimeoutError(f"DDG Email IMAP 等待验证码超时 ({timeout}s)")
-
     def wait_for_code(self, account: MailboxAccount, keyword: str = "",
                       timeout: int = 120, before_ids: set = None,
                       code_pattern: str = None) -> str:
         if self.use_cfworker and self._cfworker:
             return self._cfworker.wait_for_code(
-                self._cfworker_account(),
-                keyword,
-                timeout,
-                before_ids,
-                code_pattern,
+                self._cfworker_account(), keyword, timeout, before_ids, code_pattern,
             )
-        return self._imap_search_code(account.email, timeout, code_pattern)
+        return super().wait_for_code(account, keyword, timeout, before_ids, code_pattern)
+
+    def _iter_new_messages(self, account: MailboxAccount, seen: set[str], keyword: str = ""):
+        if self.use_cfworker and self._cfworker:
+            for message_id, text in self._cfworker._fetch_messages(self._cfworker_account()):
+                if message_id and message_id not in seen:
+                    seen.add(message_id)
+                    yield message_id, text
+            return
+
+        import imaplib
+        import email as email_lib
+
+        if not self.imap_user or not self.imap_pass:
+            raise RuntimeError("DDG Email 未配置 IMAP（ddg_imap_user / ddg_imap_pass），无法读取邮件")
+        connection = imaplib.IMAP4_SSL(self.imap_host, 993, timeout=10)
+        try:
+            if any(host in self.imap_host for host in ("163.com", "126.com", "yeah.net")):
+                imaplib.Commands["ID"] = ("NONAUTH", "AUTH", "SELECTED")
+                connection._simple_command("ID", '("name" "IMAPClient" "version" "1.0")')
+            connection.login(self.imap_user, self.imap_pass)
+            connection.select("INBOX", readonly=True)
+            _, response = connection.search(None, "ALL")
+            ids = response[0].split() if response and response[0] else []
+            if self._imap_baseline is None:
+                self._imap_baseline = set(ids)
+                return
+            for message_id in reversed(ids[-30:]):
+                key = message_id.decode()
+                if key in seen or message_id in self._imap_baseline:
+                    continue
+                seen.add(key)
+                _, data = connection.fetch(message_id, "(RFC822)")
+                if not data or not data[0]:
+                    continue
+                message = email_lib.message_from_bytes(data[0][1])
+                to_addr = str(message.get("To", "") or "").lower()
+                from_addr = str(message.get("From", "") or "").lower()
+                if account.email.lower() not in to_addr and "openai" not in from_addr and "noreply" not in from_addr:
+                    continue
+                parts = [str(message.get("Subject", "") or "")]
+                for part in message.walk() if message.is_multipart() else [message]:
+                    if part.get_content_type() not in ("text/plain", "text/html"):
+                        continue
+                    payload = part.get_payload(decode=True)
+                    if payload:
+                        parts.append(payload.decode(part.get_content_charset() or "utf-8", errors="replace"))
+                text = " ".join(parts)
+                text = re.sub(r'<style[^>]*>.*?</style>|<script[^>]*>.*?</script>', "", text, flags=re.DOTALL | re.IGNORECASE)
+                yield key, re.sub(r"<[^>]+>", " ", text)
+        finally:
+            try:
+                connection.logout()
+            except Exception:
+                pass

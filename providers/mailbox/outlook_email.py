@@ -531,70 +531,15 @@ class OutlookEmailMailbox(BaseMailbox):
                 return False
         return True
 
-    def wait_for_code(
-        self,
-        account: MailboxAccount,
-        keyword: str = "",
-        timeout: int = 120,
-        before_ids: set = None,
-        code_pattern: str = None,
-    ) -> str:
-        seen = set(before_ids or [])
-        pattern = re.compile(code_pattern or DEFAULT_CODE_PATTERN)
-        started = time.time()
-        last_error: Exception | None = None
-
-        while time.time() - started < timeout:
-            try:
-                for mail in self._list_emails(account, runtime_keyword=keyword):
-                    mid = self._message_id(mail)
-                    if not mid or mid in seen:
-                        continue
-                    seen.add(mid)
-                    if not self._matches_keyword(mail, keyword):
-                        continue
-                    text = re.sub(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", " ", self._message_text(mail))
-                    match = pattern.search(text)
-                    if match:
-                        return match.group(1) if match.groups() else match.group(0)
-            except Exception as exc:  # noqa: BLE001
-                last_error = exc
-            time.sleep(self.poll_interval)
-
-        message = f"等待验证码超时 ({timeout}s)"
-        if last_error:
-            message += f"，最后一次错误: {last_error}"
-        raise TimeoutError(message)
-
-    def wait_for_link(
-        self,
-        account: MailboxAccount,
-        keyword: str = "",
-        timeout: int = 120,
-        before_ids: set = None,
-    ) -> str:
-        seen = set(before_ids or [])
-        started = time.time()
-        last_error: Exception | None = None
-
-        while time.time() - started < timeout:
-            try:
-                for mail in self._list_emails(account, runtime_keyword=keyword):
-                    mid = self._message_id(mail)
-                    if not mid or mid in seen:
-                        continue
-                    seen.add(mid)
-                    link = extract_verification_link(self._message_text(mail), keyword)
-                    if link:
-                        return link
-            except Exception as exc:  # noqa: BLE001
-                last_error = exc
-            time.sleep(self.poll_interval)
-
-        message = f"等待验证链接超时 ({timeout}s)"
-        if last_error:
-            message += f"，最后一次错误: {last_error}"
-        raise TimeoutError(message)
+    def _iter_new_messages(self, account: MailboxAccount, seen: set[str], keyword: str = ""):
+        for mail in self._list_emails(account, runtime_keyword=keyword):
+            message_id = self._message_id(mail)
+            if not message_id or message_id in seen:
+                continue
+            seen.add(message_id)
+            if not self._matches_keyword(mail, keyword):
+                continue
+            yield message_id, self._message_text(mail)
 
     def _list_tags(self) -> list[dict[str, Any]]:
         payload = self._admin_get_json("/api/tags")
@@ -670,3 +615,10 @@ class OutlookEmailMailbox(BaseMailbox):
             account_id=account.account_id,
             tag_names=self.plus_success_tag_names,
         )
+
+    def on_registration_event(self, account: MailboxAccount, event: str) -> list[str]:
+        if event == "registration_success":
+            return self.mark_registration_success(account)
+        if event == "plus_success":
+            return self.mark_plus_success(account)
+        return []

@@ -3,7 +3,6 @@ import logging
 import re
 
 from providers.mailbox.base import BaseMailbox, MailboxAccount
-from providers.mailbox._utils import extract_verification_link
 from providers import register_provider
 
 logger = logging.getLogger(__name__)
@@ -22,6 +21,39 @@ class InstantMailMailbox(BaseMailbox):
         "HD_GMAIL": {"api": "https://mail-server-2.1timetech.com/api", "domains": "gmail.com"},
     }
     ENCRYPT_KEY = "ao-sq" + "-=x-5b-4*-Bz"
+    SERVICE_LABELS = {"HD_GMAIL": "HD Gmail", "HD": "HD", "temp-mail": "temp-mail", "temp-mail-io": "temp-mail.io"}
+
+    @classmethod
+    def list_domain_options(cls) -> list[dict]:
+        import requests
+
+        options = [
+            {"value": f"{service}::{domain}", "label": f"{domain}（{cls.SERVICE_LABELS[service]}）"}
+            for service, defaults in cls.DEFAULTS.items()
+            for domain in defaults["domains"].split(",")
+            if domain
+        ]
+        response = requests.get(
+            f"{DEFAULT_INSTANT_MAIL_API_URL}/v4/domains",
+            headers={
+                "accept": "application/json, text/plain, */*",
+                "application-name": "web",
+                "application-version": "2.2.29",
+                "origin": "https://temp-mail.io",
+                "referer": "https://temp-mail.io/",
+            },
+            timeout=15,
+        )
+        if not response.ok:
+            raise RuntimeError(f"Instant Mail 获取域名失败: HTTP {response.status_code}")
+        data = response.json()
+        domains = data.get("domains", []) if isinstance(data, dict) else []
+        options.extend(
+            {"value": f"temp-mail-io::{domain}", "label": f"{domain}（temp-mail.io）"}
+            for item in domains or []
+            if (domain := str(item.get("name") if isinstance(item, dict) else item).strip())
+        )
+        return options
 
     @classmethod
     def from_config(cls, config: dict) -> "InstantMailMailbox":
@@ -265,55 +297,16 @@ class InstantMailMailbox(BaseMailbox):
         except Exception:
             return set()
 
-    def wait_for_code(self, account: MailboxAccount, keyword: str = "", timeout: int = 120,
-                      before_ids: set = None, code_pattern: str = None) -> str:
-        import time
-
-        seen = set(before_ids or [])
-        started = time.time()
-        pattern = code_pattern or r"(?<!#)(?<!\d)(\d{6})(?!\d)"
-        while time.time() - started < timeout:
-            try:
-                messages = sorted(self._fetch_messages(account),
-                                  key=lambda item: str(item.get("createdAt") or ""), reverse=True)
-                for message in messages:
-                    message_id = self._message_id(message)
-                    if not message_id or message_id in seen:
-                        continue
-                    seen.add(message_id)
-                    body = " ".join(str(message.get(key) or "") for key in
-                                      ("subject", "bodyPreview", "bodyHtml"))
-                    if keyword and keyword.lower() not in body.lower():
-                        continue
-                    match = re.search(pattern, body)
-                    if match:
-                        return match.group(1) if match.groups() else match.group(0)
-            except Exception as exc:
-                logger.debug("Instant Mail polling failed: %s", exc)
-            time.sleep(min(3, max(0, timeout - (time.time() - started))))
-        raise TimeoutError(f"Instant Mail 等待验证码超时 ({timeout}s)")
-
-    def wait_for_link(self, account: MailboxAccount, keyword: str = "", timeout: int = 120,
-                      before_ids: set = None) -> str:
-        import time
-        from urllib.parse import quote
-
-        seen = set(before_ids or [])
-        started = time.time()
-        while time.time() - started < timeout:
-            try:
-                for message in self._fetch_messages(account):
-                    message_id = self._message_id(message)
-                    if not message_id or message_id in seen:
-                        continue
-                    seen.add(message_id)
-                    details = self._fetch_detail(account, message_id) or message
-                    body = " ".join(str(details.get(key) or "") for key in
-                                      ("subject", "bodyPreview", "bodyHtml"))
-                    link = extract_verification_link(body, keyword)
-                    if link:
-                        return link
-            except Exception as exc:
-                logger.debug("Instant Mail link polling failed: %s", exc)
-            time.sleep(min(3, max(0, timeout - (time.time() - started))))
-        raise TimeoutError(f"Instant Mail 等待验证链接超时 ({timeout}s)")
+    def _iter_new_messages(self, account: MailboxAccount, seen: set[str], keyword: str = ""):
+        messages = sorted(
+            self._fetch_messages(account),
+            key=lambda item: str(item.get("createdAt") or ""), reverse=True,
+        )
+        for message in messages:
+            message_id = self._message_id(message)
+            if not message_id or message_id in seen:
+                continue
+            seen.add(message_id)
+            details = self._fetch_detail(account, message_id) or message
+            text = " ".join(str(details.get(key) or "") for key in ("subject", "bodyPreview", "bodyHtml"))
+            yield message_id, text
