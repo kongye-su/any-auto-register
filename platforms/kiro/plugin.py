@@ -3,7 +3,7 @@ from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailb
 from core.registration.helpers import resolve_timeout
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
-from platforms.registry import register
+from platforms import register
 
 
 @register

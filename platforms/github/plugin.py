@@ -10,7 +10,7 @@ from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from platforms.github.account_status import GithubAccountStatusClient, extract_session_cookie
 from platforms.github.errors import TemporaryUpstreamError
-from platforms.registry import register
+from platforms import register
 
 
 def generate_github_password(length: int = 16) -> str:

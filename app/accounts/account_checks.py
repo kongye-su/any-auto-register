@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from app.tasks.task_commands import TaskCommandsService
-from platforms.registry import get as get_platform, load_all as load_platforms
+from platforms import get as get_platform
 from db.accounts_repository import AccountsRepository
 
 
@@ -31,7 +31,6 @@ class AccountChecksService:
         except (TypeError, ValueError) as exc:
             raise ValueError("Account IDs must be positive integers") from exc
 
-        load_platforms()
         try:
             get_platform(platform)
         except KeyError as exc:

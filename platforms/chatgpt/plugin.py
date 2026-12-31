@@ -5,7 +5,7 @@ from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailb
 from core.registration.helpers import resolve_timeout
 from core.schemas import Account, AccountStatus, RefreshedTokens
 from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
-from platforms.registry import register
+from platforms import register
 
 
 def _result_text(result, key: str) -> str:

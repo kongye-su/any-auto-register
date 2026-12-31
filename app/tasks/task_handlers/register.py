@@ -5,7 +5,7 @@ from typing import Any
 
 from app.tasks.task_logger import TaskLogger
 from core.identity import normalize_identity_provider
-from platforms.registry import get
+from platforms import get
 from core.schemas import TASK_STATUS_CANCELLED, TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED
 from app.platforms.platform_runtime import PlatformRuntime
 from app.providers.provider_factory import (

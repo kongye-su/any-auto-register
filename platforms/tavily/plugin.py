@@ -3,7 +3,7 @@ import random, string
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from core.registration import BrowserRegistrationAdapter, LinkSpec, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
-from platforms.registry import register
+from platforms import register
 
 
 @register

@@ -2,7 +2,7 @@
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from core.registration import LinkSpec, ProtocolMailboxAdapter, RegistrationResult
-from platforms.registry import register
+from platforms import register
 from platforms.blink.core import BLINK_BASE, BLINK_PRICE_IDS, BlinkRegister, load_blink_account_state
 
 

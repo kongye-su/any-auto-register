@@ -8,7 +8,7 @@ import pytest
 
 from core.schemas import Account
 from platforms.base import RegisterConfig
-from platforms.registry import get, load_all, list_platforms
+from platforms import get, list_platforms
 from platforms.github import account_status as github_status
 from platforms.github.account_status import GithubAccountStatusClient, extract_session_cookie, has_key_session_cookie
 from platforms.github.browser_register import (
@@ -165,7 +165,6 @@ class FakeSession:
 
 
 def test_github_plugin_is_discovered_and_declares_phase1_capabilities():
-    load_all()
     platform_cls = get("github")
     assert platform_cls.name == "github"
     assert platform_cls.supported_identity_modes == ["mailbox"]

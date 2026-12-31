@@ -2,7 +2,7 @@
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from core.registration import OtpSpec, ProtocolMailboxAdapter, RegistrationResult
-from platforms.registry import register
+from platforms import register
 
 
 @register

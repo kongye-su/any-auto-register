@@ -18,7 +18,7 @@ from core.schemas import (
     RefreshedTokens,
 )
 from platforms.base import BasePlatform, MailboxProtocol, OAuthWorker, RegisterConfig
-from platforms.registry import get, list_platforms, load_all
+from platforms import get, list_platforms
 
 from app.providers import provider_factory
 
@@ -211,11 +211,9 @@ class PlatformRuntime:
         get(account.platform).on_registered(account, log, config=config_store.get_all())
 
     def export_cpa(self, platform: str, credentials: dict) -> dict:
-        load_all()
         return get(platform).export_cpa(credentials)
 
     def create_oauth_worker(self, platform: str, log: Callable[[str], None], proxy: str | None) -> OAuthWorker:
-        load_all()
         return get(platform).create_oauth_worker(
             log,
             proxy,
@@ -238,7 +236,6 @@ class PlatformRuntime:
         return plugin.refresh_and_sync_cpa(account, tokens)
 
     def list_platforms(self) -> list[PlatformDescriptor]:
-        load_all()
         descriptors: list[PlatformDescriptor] = []
         for item in list_platforms():
             descriptors.append(
@@ -257,7 +254,6 @@ class PlatformRuntime:
         return descriptors
 
     def list_actions(self, platform: str) -> list[PlatformAction]:
-        load_all()
         platform_cls = get(platform)
         actions = []
         for item in platform_cls.get_platform_actions():
@@ -282,12 +278,10 @@ class PlatformRuntime:
     
     def list_capabilities(self, platform: str) -> list[str]:
         """List platform's declared capabilities."""
-        load_all()
         platform_cls = get(platform)
         return platform_cls.get_platform_capabilities()
 
     def execute_action(self, platform: str, account_id: int, action_id: str, params: dict[str, Any]) -> ActionExecutionResult:
-        load_all()
         with Session(engine) as session:
             model = session.get(AccountModel, account_id)
             if not model or model.platform != platform:

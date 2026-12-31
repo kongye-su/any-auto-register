@@ -5,7 +5,7 @@ from sqlmodel import Session
 
 from app.providers.provider_factory import is_solver_running
 from db.database import engine
-from platforms.registry import list_platforms
+from platforms import list_platforms
 
 
 class HealthService:

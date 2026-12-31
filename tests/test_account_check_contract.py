@@ -97,7 +97,7 @@ def test_task_persists_overview_plan_and_lifecycle(monkeypatch):
 
     monkeypatch.setattr("app.platforms.platform_runtime.get", lambda _platform: OverviewPlatform)
     monkeypatch.setattr(
-        "platforms.registry.normalize_platform_plan",
+        "platforms.normalize_platform_plan",
         lambda _platform, value: str(value or "unknown"),
     )
     logger = _CaptureLogger()

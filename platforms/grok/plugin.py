@@ -7,7 +7,7 @@ from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from platforms.grok.account_status import GrokWebStatusClient
 from platforms.grok.errors import TemporaryUpstreamError
-from platforms.registry import register
+from platforms import register
 
 
 def _format_grok_cpa_timestamp(value: datetime | str | None) -> str:

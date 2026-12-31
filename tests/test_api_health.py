@@ -10,7 +10,7 @@ def test_lifespan_startup_and_shutdown_order(monkeypatch, fail_start):
     import main
 
     calls = []
-    for name in ("init_db", "seed_provider_definitions", "load_all", "startup_all", "shutdown_all"):
+    for name in ("init_db", "seed_provider_definitions", "startup_all", "shutdown_all"):
         monkeypatch.setattr(main, name, lambda *args, name=name, **kwargs: calls.append(name))
     monkeypatch.setattr(main.task_runtime, "start", lambda: calls.append("task_runtime.start"))
     monkeypatch.setattr(main.task_runtime, "stop", lambda: calls.append("task_runtime.stop"))
@@ -25,7 +25,6 @@ def test_lifespan_startup_and_shutdown_order(monkeypatch, fail_start):
     startup = [
         "init_db",
         "seed_provider_definitions",
-        "load_all",
         "startup_all",
         "task_runtime.start",
         "lifecycle_worker.start",
