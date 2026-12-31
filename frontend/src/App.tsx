@@ -1,22 +1,29 @@
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { getPlatforms } from '@/lib/app-data'
-import { getAuthToken, setAuthToken, API, cn } from '@/lib/utils'
+import { API, apiFetch, type AuthState, checkAuthState, clearLegacyAuthToken, cn } from '@/lib/utils'
 import Dashboard from '@/pages/Dashboard'
 import Accounts from '@/pages/Accounts'
 import Register from '@/pages/Register'
 import SettingsPage from '@/pages/SettingsPage'
 import TaskHistory from '@/pages/TaskHistory'
+import ApiKeys from '@/pages/ApiKeys'
+import ApiLogs from '@/pages/ApiLogs'
+import ProviderWorkbench from '@/pages/ProviderWorkbench'
 import UpdateBanner from '@/components/UpdateBanner'
 import {
   ChevronRight,
   History,
+  KeyRound,
   LayoutDashboard,
+  LogOut,
   Moon,
+  ScrollText,
   Settings as SettingsIcon,
   Sun,
   Monitor,
   Users,
+  Wrench,
   PanelLeftClose,
   PanelLeft,
   type LucideIcon,
@@ -31,6 +38,9 @@ type NavItem = { path: string; label: string; icon: LucideIcon; exact?: boolean 
 const NAV_ITEMS: NavItem[] = [
   { path: '/', label: '总览', icon: LayoutDashboard, exact: true },
   { path: '/history', label: '任务', icon: History },
+  { path: '/keys', label: 'API 密钥', icon: KeyRound },
+  { path: '/logs', label: 'API 日志', icon: ScrollText },
+  { path: '/workbench', label: '服务工作台', icon: Wrench },
 ]
 
 function Sidebar({
@@ -38,11 +48,13 @@ function Sidebar({
   toggleTheme,
   collapsed,
   setCollapsed,
+  onLogout,
 }: {
   theme: string
   toggleTheme: () => void
   collapsed: boolean
   setCollapsed: (v: boolean) => void
+  onLogout?: () => void
 }) {
   const location = useLocation()
   const navigate = useNavigate()
@@ -212,7 +224,7 @@ function Sidebar({
       </nav>
 
       {/* Footer */}
-      <div className="shrink-0 border-t border-[var(--border)] px-2 py-1.5 flex items-center gap-1">
+      <div className={cn('shrink-0 border-t border-[var(--border)] px-2 py-1.5 flex items-center gap-1', collapsed && 'flex-col')}>
         <button
           onClick={toggleTheme}
           className={cn(
@@ -226,6 +238,17 @@ function Sidebar({
           <span className="flex-1 text-[12px] text-[var(--text-muted)]">
             {theme === 'light' ? '浅色' : theme === 'dark' ? '深色' : '系统'}
           </span>
+        )}
+        {onLogout && (
+          <button
+            onClick={onLogout}
+            className="flex items-center gap-1.5 rounded-md p-2 text-xs text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]"
+            title="退出登录"
+            aria-label="退出登录"
+          >
+            <LogOut className="h-4 w-4" />
+            {!collapsed && '退出登录'}
+          </button>
         )}
         <button
           onClick={() => setCollapsed(!collapsed)}
@@ -247,10 +270,12 @@ function Shell({
   theme,
   setTheme,
   toggleTheme,
+  onLogout,
 }: {
   theme: string
   setTheme: (t: string) => void
   toggleTheme: () => void
+  onLogout?: () => void
 }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar-collapsed') === 'true')
   const location = useLocation()
@@ -267,7 +292,7 @@ function Shell({
 
   return (
     <div className="fixed inset-0 flex min-h-0 overflow-hidden bg-[var(--bg-base)]">
-      <Sidebar theme={theme} toggleTheme={toggleTheme} collapsed={collapsed} setCollapsed={setCollapsed} />
+      <Sidebar theme={theme} toggleTheme={toggleTheme} collapsed={collapsed} setCollapsed={setCollapsed} onLogout={onLogout} />
       <main className={cn('min-h-0 min-w-0 flex-1', isConstrainedRoute ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
         <div className={cn('w-full px-6 lg:px-8', isConstrainedRoute ? 'flex min-h-0 flex-1 flex-col overflow-hidden py-3' : 'py-6')}>
           <UpdateBanner />
@@ -278,6 +303,9 @@ function Shell({
               <Route path="/accounts/:platform" element={<Accounts />} />
               <Route path="/register" element={<Register />} />
               <Route path="/history" element={<TaskHistory />} />
+              <Route path="/keys" element={<ApiKeys />} />
+              <Route path="/logs" element={<ApiLogs />} />
+              <Route path="/workbench" element={<ProviderWorkbench />} />
               <Route path="/settings" element={<SettingsPage theme={theme} setTheme={setTheme} />} />
             </Routes>
           </div>
@@ -291,9 +319,9 @@ function Shell({
 /*  Login                                                              */
 /* ------------------------------------------------------------------ */
 
-function LoginScreen({ onLogin }: { onLogin: (token: string) => void }) {
+function LoginScreen({ onLogin, initialError }: { onLogin: () => void; initialError: string }) {
   const [pw, setPw] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState(initialError)
   const [loading, setLoading] = useState(false)
 
   const submit = async (e: React.FormEvent) => {
@@ -303,15 +331,16 @@ function LoginScreen({ onLogin }: { onLogin: (token: string) => void }) {
     try {
       const res = await fetch(API + '/auth/login', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: pw }),
       })
-      const data = await res.json()
-      if (data.ok) {
-        setAuthToken(data.token || '')
-        onLogin(data.token || '')
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data?.ok === true) {
+        clearLegacyAuthToken()
+        onLogin()
       } else {
-        setError(data.error || '密码错误')
+        setError(typeof data?.error === 'string' ? data.error : '登录失败，请重试')
       }
     } catch {
       setError('请求失败')
@@ -355,7 +384,8 @@ function LoginScreen({ onLogin }: { onLogin: (token: string) => void }) {
 
 export default function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark')
-  const [authState, setAuthState] = useState<'loading' | 'open' | 'locked' | 'authed'>('loading')
+  const [authState, setAuthState] = useState<AuthState>('loading')
+  const [logoutError, setLogoutError] = useState('')
 
   useEffect(() => {
     const applyTheme = () => {
@@ -374,15 +404,26 @@ export default function App() {
   }, [theme])
 
   useEffect(() => {
-    fetch(API + '/auth/check')
-      .then((r) => r.json())
-      .then((data) => {
-        if (!data.required) setAuthState('open')
-        else if (getAuthToken()) setAuthState('authed')
-        else setAuthState('locked')
-      })
-      .catch(() => setAuthState('open'))
+    clearLegacyAuthToken()
+    let active = true
+    checkAuthState().then(state => {
+      if (active) setAuthState(state)
+    })
+    return () => { active = false }
   }, [])
+
+  const logout = async () => {
+    setAuthState('loading')
+    clearLegacyAuthToken()
+    try {
+      const data = await apiFetch('/auth/logout', { method: 'POST' })
+      if (data?.ok !== true) throw new Error('Logout failed')
+      setLogoutError('')
+    } catch {
+      setLogoutError('退出请求失败，浏览器会话可能仍然有效。')
+    }
+    setAuthState('locked')
+  }
 
   const toggleTheme = () =>
     setTheme((c) => (c === 'dark' ? 'light' : c === 'light' ? 'system' : 'dark'))
@@ -390,13 +431,32 @@ export default function App() {
   if (authState === 'loading') {
     return <div className="flex h-screen items-center justify-center bg-[var(--bg-base)] text-[var(--text-muted)] text-sm">加载中...</div>
   }
+  if (authState === 'error') {
+    return (
+      <div className="flex h-screen items-center justify-center bg-[var(--bg-base)]">
+        <div className="w-80 space-y-4 rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-6">
+          <h1 className="text-base font-semibold text-[var(--text-primary)]">无法验证登录状态</h1>
+          <p role="alert" className="text-sm text-[var(--text-secondary)]">请检查网络连接或服务状态后重试。</p>
+          <button
+            className="w-full rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
+            onClick={() => {
+              setAuthState('loading')
+              checkAuthState().then(setAuthState)
+            }}
+          >
+            重试
+          </button>
+        </div>
+      </div>
+    )
+  }
   if (authState === 'locked') {
-    return <LoginScreen onLogin={() => setAuthState('authed')} />
+    return <LoginScreen onLogin={() => setAuthState('authed')} initialError={logoutError} />
   }
 
   return (
     <BrowserRouter>
-      <Shell theme={theme} setTheme={setTheme} toggleTheme={toggleTheme} />
+      <Shell theme={theme} setTheme={setTheme} toggleTheme={toggleTheme} onLogout={authState === 'authed' ? logout : undefined} />
     </BrowserRouter>
   )
 }

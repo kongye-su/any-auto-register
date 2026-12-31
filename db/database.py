@@ -5,13 +5,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from sqlalchemy import Column, ForeignKey, Integer, UniqueConstraint, event
+from sqlalchemy import Column, ForeignKey, Index, Integer, String, UniqueConstraint, event
 from sqlalchemy.engine import Engine
 from sqlmodel import Field, SQLModel, Session, create_engine, select
 
 
 def _utcnow():
     return datetime.now(timezone.utc)
+
+
+def as_utc(value: datetime) -> datetime:
+    # SQLite drops the timezone on read. Stored naive values are UTC.
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
 def _default_database_url() -> str:
@@ -212,6 +217,100 @@ class ProviderSettingModel(SQLModel, table=True):
 
     def set_auth(self, data: dict):
         self.auth_json = json.dumps(data or {}, ensure_ascii=False)
+
+
+class ApiKeyModel(SQLModel, table=True):
+    __tablename__ = "api_keys"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    key: str = Field(unique=True, index=True)
+    key_preview: str = Field(index=True)
+    scopes_json: str = "[]"
+    ip_whitelist_json: str = "[]"
+    enabled: bool = Field(default=True, index=True)
+    expires_at: Optional[datetime] = Field(default=None, index=True)
+    last_used_at: Optional[datetime] = Field(default=None, index=True)
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
+
+    def get_scopes(self) -> list[str]:
+        return json.loads(self.scopes_json)
+
+    def set_scopes(self, scopes: list[str]) -> None:
+        self.scopes_json = json.dumps(scopes)
+
+    def get_ip_whitelist(self) -> list[str]:
+        return json.loads(self.ip_whitelist_json)
+
+    def set_ip_whitelist(self, entries: list[str]) -> None:
+        self.ip_whitelist_json = json.dumps(entries)
+
+
+class ProviderSessionModel(SQLModel, table=True):
+    __tablename__ = "provider_sessions"
+    __table_args__ = (
+        Index("ix_provider_sessions_key_status_created", "api_key_id", "status", "created_at"),
+        Index("ix_provider_sessions_status_expires", "status", "expires_at"),
+    )
+
+    id: str = Field(primary_key=True)
+    api_key_id: Optional[int] = Field(
+        default=None, sa_column=Column(Integer, ForeignKey("api_keys.id", ondelete="SET NULL"), index=True)
+    )
+    provider_type: str = Field(index=True)
+    provider_key: str = Field(index=True)
+    external_id: str = Field(index=True)
+    resource_value: str = Field(index=True)
+    status: str = Field(default="active", index=True)
+    context_json: str = "{}"
+    result_json: str = "{}"
+    expires_at: datetime = Field(index=True)
+    created_at: datetime = Field(default_factory=_utcnow, index=True)
+    closed_at: Optional[datetime] = None
+
+    def get_context(self) -> dict:
+        return json.loads(self.context_json)
+
+    def set_context(self, context: dict) -> None:
+        self.context_json = json.dumps(context, ensure_ascii=False)
+
+    def get_result(self) -> dict:
+        return json.loads(self.result_json)
+
+    def set_result(self, result: dict) -> None:
+        self.result_json = json.dumps(result, ensure_ascii=False)
+
+
+class ApiCallLogModel(SQLModel, table=True):
+    __tablename__ = "api_call_logs"
+    __table_args__ = (
+        Index("ix_api_call_logs_key_created", "api_key_id", "created_at"),
+        Index("ix_api_call_logs_type_created", "provider_type", "created_at"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    request_id: str = Field(unique=True, index=True)
+    api_key_id: Optional[int] = Field(
+        default=None, sa_column=Column(Integer, ForeignKey("api_keys.id", ondelete="SET NULL"), index=True)
+    )
+    session_id: Optional[str] = Field(
+        default=None, sa_column=Column(String, ForeignKey("provider_sessions.id", ondelete="SET NULL"), index=True)
+    )
+    method: str
+    path: str = Field(index=True)
+    provider_type: str = Field(default="", index=True)
+    provider_key: str = Field(default="", index=True)
+    action: str = Field(default="", index=True)
+    status_code: int = Field(index=True)
+    latency_ms: int
+    client_ip: str = ""
+    error: str = ""
+    request_summary_json: str = "{}"
+    response_summary_json: str = "{}"
+    created_at: datetime = Field(default_factory=_utcnow, index=True)
 
 
 class TaskLog(SQLModel, table=True):
