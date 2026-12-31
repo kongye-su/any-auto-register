@@ -369,7 +369,7 @@ function AboutTab() {
   const fetchVersion = async () => {
     setChecking(true)
     try {
-      setInfo(await apiFetch('/system/version'))
+      setInfo(await apiFetch('/version'))
     } catch {
       setInfo({ current: '', latest: null, has_update: false })
     } finally {
@@ -488,8 +488,8 @@ export default function SettingsPage({
   const [searchParams] = useSearchParams()
   const tab = searchParams.get('tab') || 'general'
 
-  // Config center sub-tabs: register, mailbox, captcha, sms, chatgpt
-  const configTabs = ['register', 'mailbox', 'captcha', 'sms', 'chatgpt']
+  // Config center sub-tabs: register, mailbox, captcha, sms, vision, chatgpt
+  const configTabs = ['register', 'mailbox', 'captcha', 'sms', 'vision', 'chatgpt']
   const isConfigTab = configTabs.includes(tab)
 
   // Page title mapping
@@ -500,6 +500,7 @@ export default function SettingsPage({
     mailbox: '邮箱服务',
     captcha: '验证服务',
     sms: '接码服务',
+    vision: '视觉服务',
     proxies: '代理资源',
     chatgpt: 'ChatGPT',
     advanced: '高级设置',
