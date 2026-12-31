@@ -98,10 +98,10 @@ class GithubPlatform(BasePlatform):
         if executor not in {"headed", "headless"}:
             raise RuntimeError("GitHub registration only supports headed/headless browser")
         mail_provider = str((ctx.extra or {}).get("mail_provider") or "").strip().lower()
-        if mail_provider and mail_provider not in {"outlook_email_api", "local_ms_pool"}:
+        if mail_provider and mail_provider != "outlook_email_api":
             ctx.log(
                 f"GitHub risk tip: mail provider '{mail_provider}' may be rejected; "
-                "prefer outlook_email_api or local_ms_pool"
+                "prefer outlook_email_api"
             )
 
     def build_browser_registration_adapter(self):

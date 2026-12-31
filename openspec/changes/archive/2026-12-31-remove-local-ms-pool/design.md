@@ -16,11 +16,11 @@
 
 ## Decisions
 
-### Decision 1：直接删除模块与注册，不保留任何别名或回退
-- 删除 `core/local_ms_mailbox.py` 与 `providers/mailbox/local_ms_pool.py`。
-- 删除 `core/base_mailbox.py` 中的 `_create_local_ms_pool` 及其在 `MAILBOX_FACTORY_REGISTRY` 里的 `local_ms_pool` / `local_ms` 键。
-- 从 `infrastructure/provider_definitions_repository.py` 的 `_BUILTIN_DEFINITIONS` 删除 `local_ms_pool` 条目；同时在 `core/db.py` 现有清理步骤中（或重建空库时）确保旧本地库若残留该定义与配置也不会干扰展示。
+### Decision 1：直接删除模块与注册，不保留任何别名、特判或回退
+- 删除 `providers/mailbox/local_ms_pool.py`（自动发现机制将不再注册 `local_ms_pool`）。
+- 从 `db/provider_definitions_repository.py` 的 `_BUILTIN_DEFINITIONS` 删除 `local_ms_pool` 条目。
 - 更新 `platforms/github/plugin.py` 预检条件，仅保留 `outlook_email_api`。
+- 不在任何生产代码中保留对 `local_ms_pool` 或 `local_ms` 的特判或专门报错逻辑。
 
 ## Risks / Trade-offs
 
