@@ -7,7 +7,6 @@ import pytest
 
 import requests
 
-from api.provider_settings import get_instant_mail_domains
 from providers import get_provider_class
 from providers.mailbox.instant_mail import InstantMailMailbox
 from providers.mailbox.base import MailboxAccount
@@ -146,7 +145,7 @@ def test_instant_mail_all_service_variants_use_the_documented_protocols(monkeypa
     assert InstantMailMailbox._decode_str(encoded) == value
 
 
-def test_instant_mail_domain_settings_endpoint_reads_dynamic_domains_directly(monkeypatch):
+def test_instant_mail_domains_endpoint_reads_dynamic_domains(client, monkeypatch):
     calls = []
 
     def fake_get(url, **kwargs):
@@ -158,7 +157,9 @@ def test_instant_mail_domain_settings_endpoint_reads_dynamic_domains_directly(mo
 
     monkeypatch.setattr(requests, "get", fake_get)
 
-    dynamic = get_instant_mail_domains()
+    response = client.get("/api/providers/mailbox/instant-mail/domains")
+    assert response.status_code == 200
+    dynamic = response.json()
 
     assert {item["value"] for item in dynamic} >= {"temp-mail-io::first.example", "temp-mail-io::second.example"}
     assert {item["value"] for item in dynamic} >= {"temp-mail::random.com", "HD_GMAIL::gmail.com"}
@@ -188,15 +189,12 @@ def test_instant_mail_wait_for_code_keyword_matches_full_detail(monkeypatch):
     assert mailbox.wait_for_code(MailboxAccount("user@example.test"), keyword="openai", timeout=1) == "123456"
 
 
-def test_instant_mail_domains_endpoint_maps_upstream_errors_to_502(monkeypatch):
-    from fastapi import HTTPException
-
+def test_instant_mail_domains_endpoint_maps_upstream_errors_to_502(client, monkeypatch):
     def fail(*_args, **_kwargs):
         raise RuntimeError("upstream unavailable")
 
     monkeypatch.setattr(InstantMailMailbox, "list_domain_options", classmethod(fail))
 
-    with pytest.raises(HTTPException) as error:
-        get_instant_mail_domains()
-
-    assert error.value.status_code == 502
+    response = client.get("/api/providers/mailbox/instant-mail/domains")
+    assert response.status_code == 502
+    assert "upstream unavailable" in response.json()["detail"]

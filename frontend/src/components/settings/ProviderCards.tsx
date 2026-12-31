@@ -101,10 +101,10 @@ function EditModal({
     }
     setSaving(true)
     try {
-      await apiFetch('/provider-settings', {
+      await apiFetch(setting ? `/provider-settings/${setting.definition_id}` : '/provider-settings', {
         method: setting ? 'PUT' : 'POST',
         body: JSON.stringify({
-          definition_id: setting?.definition_id ?? provider.id,
+          definition_id: setting ? undefined : provider.id,
           display_name: setting?.display_name || provider.label,
           enabled: true, is_default: setting?.is_default ?? false, config, auth,
         }),
@@ -125,7 +125,7 @@ function EditModal({
     setTesting(true)
     setTestResult(null)
     try {
-      const result = await apiFetch('/provider-settings/test', {
+      const result = await apiFetch('/provider-settings/tests', {
         method: 'POST',
         body: JSON.stringify({
           provider_type: providerType,
@@ -279,10 +279,10 @@ export default function ProviderCards({ providerType, catalog, settings, onReloa
   const handleToggle = (provider: ProviderOption, enable: boolean) => withLoading(provider.value, async () => {
     const setting = settingsById.get(provider.id)
     if (enable) {
-      await apiFetch('/provider-settings', {
+      await apiFetch(setting ? `/provider-settings/${setting.definition_id}` : '/provider-settings', {
         method: setting ? 'PUT' : 'POST',
         body: JSON.stringify({
-          definition_id: provider.id, display_name: setting?.display_name || provider.label,
+          definition_id: setting ? undefined : provider.id, display_name: setting?.display_name || provider.label,
           enabled: true, is_default: setting?.is_default || !settings.some(item => item.enabled),
           config: setting?.config ?? {}, auth: setting?.auth ?? {},
         }),
@@ -297,10 +297,10 @@ export default function ProviderCards({ providerType, catalog, settings, onReloa
   const handleSetDefault = (provider: ProviderOption) => withLoading(provider.value, async () => {
     const setting = settingsById.get(provider.id)
     if (!setting) return
-    await apiFetch('/provider-settings', {
+    await apiFetch(`/provider-settings/${setting.definition_id}`, {
       method: 'PUT',
       body: JSON.stringify({
-        definition_id: setting.definition_id, display_name: setting.display_name,
+        display_name: setting.display_name,
         enabled: true, is_default: true, config: setting.config, auth: setting.auth,
       }),
     })
@@ -315,7 +315,7 @@ export default function ProviderCards({ providerType, catalog, settings, onReloa
     setTestingKeys(p => ({ ...p, [key]: true }))
     setTestResults(p => { const n = { ...p }; delete n[key]; return n })
     try {
-      const result = await apiFetch('/provider-settings/test', {
+      const result = await apiFetch('/provider-settings/tests', {
         method: 'POST',
         body: JSON.stringify({
           provider_type: providerType,

@@ -375,7 +375,7 @@ function HeroSmsTools({ item }: { item: ProviderSetting }) {
     setLoading('balance')
     setMessage('')
     try {
-      const data = await apiFetch('/sms/herosms/balance', {
+      const data = await apiFetch('/providers/sms/herosms/balance', {
         method: 'POST',
         body: JSON.stringify(payload()),
       })
@@ -391,7 +391,7 @@ function HeroSmsTools({ item }: { item: ProviderSetting }) {
     setLoading('price')
     setMessage('')
     try {
-      const data = await apiFetch('/sms/herosms/prices', {
+      const data = await apiFetch('/providers/sms/herosms/prices', {
         method: 'POST',
         body: JSON.stringify(payload()),
       })
@@ -972,10 +972,9 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
     setProviderSaving(current => ({ ...current, [stateKey]: true }))
     setProviderError(current => ({ ...current, [providerType]: '' }))
     try {
-      await apiFetch('/provider-settings', {
+      await apiFetch(`/provider-settings/${item.definition_id}`, {
         method: 'PUT',
         body: JSON.stringify({
-          definition_id: item.definition_id,
           display_name: item.display_name,
           enabled: item.enabled,
           is_default: item.is_default,
@@ -1043,30 +1042,35 @@ export default function Settings({ embedded, defaultTab }: { embedded?: boolean;
     setProviderDefinitionCreating(current => ({ ...current, [definitionKey]: true }))
     setProviderError(current => ({ ...current, [providerType]: '' }))
     try {
-      const definition: { item: ProviderOption } = await apiFetch('/provider-definitions', {
-        method: 'POST',
+      const existing = providerCatalogs[providerType].find(item => item.value === payload.provider_key)
+      const sameDriver = existing?.driver_type === payload.driver_type
+      const definitionPath = existing ? `/provider-definitions/${existing.id}` : '/provider-definitions'
+      const definition: { item: ProviderOption } = await apiFetch(definitionPath, {
+        method: existing ? 'PUT' : 'POST',
         body: JSON.stringify({
           provider_type: providerType,
           provider_key: payload.provider_key,
           label: payload.label,
           description: payload.description || '',
           driver_type: payload.driver_type,
+          metadata: sameDriver && existing && 'metadata' in existing ? existing.metadata : undefined,
         }),
       })
-      await apiFetch('/provider-settings', {
-        method: 'POST',
+      const setting = providerSettings[providerType].find(item => item.definition_id === definition.item.id)
+      await apiFetch(setting ? `/provider-settings/${setting.definition_id}` : '/provider-settings', {
+        method: setting ? 'PUT' : 'POST',
         body: JSON.stringify({
-          definition_id: definition.item.id,
+          definition_id: setting ? undefined : definition.item.id,
           display_name: payload.label,
           enabled: true,
-          is_default: providerSettings[providerType].length === 0,
-          config: payload.config || {},
-          auth: payload.auth || {},
+          is_default: setting?.is_default ?? (providerSettings[providerType].length === 0),
+          config: sameDriver ? { ...setting?.config, ...payload.config } : payload.config,
+          auth: sameDriver ? { ...setting?.auth, ...payload.auth } : payload.auth,
         }),
       })
       invalidateConfigOptionsCache()
       await loadConfigData()
-      setProviderNotice(current => ({ ...current, [providerType]: `已创建动态 provider ${payload.label}` }))
+      setProviderNotice(current => ({ ...current, [providerType]: `已保存动态 provider ${payload.label}` }))
       setProviderCreateDialog(null)
       setProviderDefinitionForm(current => ({
         ...current,

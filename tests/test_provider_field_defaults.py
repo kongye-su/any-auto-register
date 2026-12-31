@@ -106,10 +106,7 @@ def test_save_routes_marked_fields_to_auth(provider_type, provider_key, keys):
     app.include_router(router, prefix="/api")
 
     with TestClient(app) as client:
-        response = client.put("/api/provider-settings", json={
-            "definition_id": definition.id,
-            "config": values,
-        })
+        response = client.put(f"/api/provider-settings/{definition.id}", json={"config": values})
         assert response.status_code == 200
         item = response.json()["item"]
         assert item["definition_id"] == definition.id
@@ -165,7 +162,7 @@ def test_provider_test_uses_default_key_for_hd_without_saved_configuration(
     app = FastAPI()
     app.include_router(router, prefix="/api")
     with TestClient(app) as client:
-        response = client.post("/api/provider-settings/test", json={
+        response = client.post("/api/provider-settings/tests", json={
             "provider_type": "mailbox", "provider_key": "instant_mail",
             "config": {"instant_mail_domain": domain}, "auth": {APP_KEY_FIELD: ""},
         })

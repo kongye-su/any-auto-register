@@ -73,7 +73,7 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "category": "free",
         "fields": [
             {"key": "instant_mail_app_key", "label": "HD App Key（HD 域名必填）", "secret": True, "default_value": "b9db03078622", "category": "auth"},
-            {"key": "instant_mail_domain", "label": "邮箱域名", "type": "async-select", "asyncUrl": "/provider-settings/instant-mail-domains", "placeholder": "请选择邮箱域名", "category": "identity"},
+            {"key": "instant_mail_domain", "label": "邮箱域名", "type": "async-select", "asyncUrl": "/providers/mailbox/instant-mail/domains", "placeholder": "请选择邮箱域名", "category": "identity"},
         ],
     },
     {
@@ -346,8 +346,8 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "category": "thirdparty",
         "fields": [
             {"key": "herosms_api_key", "label": "API Key", "secret": True, "category": "auth"},
-            {"key": "herosms_default_country", "label": "默认国家", "type": "async-select", "asyncUrl": "/sms/herosms/countries", "asyncValueKey": "id", "asyncLabelKey": "chn", "placeholder": "请选择国家..."},
-            {"key": "herosms_default_service", "label": "默认服务", "type": "async-select", "asyncUrl": "/sms/herosms/services", "asyncValueKey": "code", "asyncLabelKey": "name", "placeholder": "请选择服务..."},
+            {"key": "herosms_default_country", "label": "默认国家", "type": "async-select", "asyncUrl": "/providers/sms/herosms/countries", "asyncValueKey": "id", "asyncLabelKey": "chn", "placeholder": "请选择国家..."},
+            {"key": "herosms_default_service", "label": "默认服务", "type": "async-select", "asyncUrl": "/providers/sms/herosms/services", "asyncValueKey": "code", "asyncLabelKey": "name", "placeholder": "请选择服务..."},
             {"key": "herosms_max_price", "label": "最大价格 (可选)", "placeholder": "-1"},
             {"key": "herosms_auto_country", "label": "自动选择最优国家", "type": "toggle", "hint": "启用后忽略默认国家，自动选择价格最低且库存充足的国家"},
             {"key": "herosms_auto_country_min_stock", "label": "自动选国最低库存", "placeholder": "20"},
@@ -377,8 +377,8 @@ _BUILTIN_DEFINITIONS: list[dict] = [
         "category": "thirdparty",
         "fields": [
             {"key": "smsbower_api_key", "label": "API Key", "secret": True, "category": "auth"},
-            {"key": "smsbower_default_country", "label": "默认国家", "type": "async-select", "asyncUrl": "/sms/smsbower/countries", "asyncValueKey": "id", "asyncLabelKey": "chn", "placeholder": "请选择国家..."},
-            {"key": "smsbower_default_service", "label": "默认服务", "type": "async-select", "asyncUrl": "/sms/smsbower/services", "asyncValueKey": "code", "asyncLabelKey": "name", "placeholder": "请选择服务..."},
+            {"key": "smsbower_default_country", "label": "默认国家", "type": "async-select", "asyncUrl": "/providers/sms/smsbower/countries", "asyncValueKey": "id", "asyncLabelKey": "chn", "placeholder": "请选择国家..."},
+            {"key": "smsbower_default_service", "label": "默认服务", "type": "async-select", "asyncUrl": "/providers/sms/smsbower/services", "asyncValueKey": "code", "asyncLabelKey": "name", "placeholder": "请选择服务..."},
             {"key": "smsbower_max_price", "label": "最大价格 (可选)", "placeholder": "-1"},
             {"key": "smsbower_auto_country", "label": "自动选择最优国家", "type": "toggle", "hint": "启用后忽略默认国家，自动选择价格最低且库存充足的国家"},
             {"key": "register_phone_extra_max", "label": "号码复用额外上限", "placeholder": "3"},
