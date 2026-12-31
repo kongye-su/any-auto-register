@@ -4,7 +4,7 @@ import { Copy, History, LoaderCircle, Mail, MessageSquare, RefreshCw, Trash2 } f
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
-  SESSION_TYPES, buildQuery, buildWorkbenchPayload, parseWorkbenchExtra, providerError, workbenchDomain,
+  SESSION_TYPES, buildQuery, buildWorkbenchPayload, parseWorkbenchExtra, providerError, workbenchDomain, workbenchRequest,
   type AccountResourceItem, type ProviderOption, type ProviderPage, type SessionItem, type WorkbenchAction, type WorkbenchDomain,
 } from '@/lib/provider-api'
 import { apiFetch, cn } from '@/lib/utils'
@@ -12,8 +12,8 @@ import { apiFetch, cn } from '@/lib/utils'
 const domains = { mailbox: '邮箱服务', sms: '接码服务' }
 const sources = { session: '已有会话', account: '账号邮箱资源', direct: '外部 ID 直连', create: '新建分配' }
 const actions: Record<WorkbenchAction, string> = {
-  'mailbox/allocate': '分配新邮箱', 'mailbox/wait-code': '获取验证码', 'mailbox/wait-link': '获取验证链接',
-  'sms/rent': '租用新号码', 'sms/wait-code': '获取短信验证码', 'sms/complete': '标记成功', 'sms/cancel': '取消释放',
+  'mailbox/accounts': '分配新邮箱', 'mailbox/wait-code': '获取验证码', 'mailbox/wait-link': '获取验证链接',
+  'sms/activations': '租用新号码', 'sms/wait-code': '获取短信验证码', 'sms/complete': '标记成功', 'sms/cancel': '取消释放',
 }
 type Source = keyof typeof sources
 type Session = Pick<SessionItem, 'id' | 'provider_key' | 'resource_value' | 'external_id' | 'status'>
@@ -215,7 +215,8 @@ function Workbench({ initialId }: { initialId: string }) {
       setEntries(previous => [entry, ...previous])
     }
     try {
-      const result = await apiFetch('/provider-workbench/' + action, { method: 'POST', body })
+      const request = workbenchRequest(action)
+      const result = await apiFetch(request.path, { method: request.method, body })
       if (creating) {
         const resource = sms ? result.phone_number : result.email
         const session = {
@@ -329,7 +330,7 @@ function Workbench({ initialId }: { initialId: string }) {
                   )}
                 </div>
               )}
-              {creating ? actionButton(sms ? 'sms/rent' : 'mailbox/allocate') : (
+              {creating ? actionButton(sms ? 'sms/activations' : 'mailbox/accounts') : (
                 <div className="space-y-4 border-t border-[var(--border)] pt-4">
                   <div className="grid gap-4 sm:grid-cols-2">
                     {!sms && <label>关键词（可选）<input name="keyword" className="control-surface mt-2" /></label>}

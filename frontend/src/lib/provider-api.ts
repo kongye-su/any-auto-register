@@ -65,8 +65,13 @@ export type SessionItem = ProviderRecord & {
 export type ProviderPage<T> = { items: T[]; total: number; page: number; page_size: number }
 
 export type WorkbenchDomain = typeof SESSION_TYPES[number]
-export type WorkbenchAction = 'mailbox/allocate' | 'mailbox/wait-code' | 'mailbox/wait-link'
-  | 'sms/rent' | 'sms/wait-code' | 'sms/complete' | 'sms/cancel'
+export type WorkbenchAction = 'mailbox/accounts' | 'mailbox/wait-code' | 'mailbox/wait-link'
+  | 'sms/activations' | 'sms/wait-code' | 'sms/complete' | 'sms/cancel'
+
+export function workbenchRequest(action: WorkbenchAction) {
+  if (action === 'sms/cancel') return { method: 'DELETE', path: '/provider-workbench/sms/activations' }
+  return { method: 'POST', path: '/provider-workbench/' + action }
+}
 
 export type ProviderOption = {
   provider_type: string
@@ -140,10 +145,10 @@ function workbenchTarget(form: FormData, sms: boolean) {
 }
 
 export function buildWorkbenchPayload(action: WorkbenchAction, form: FormData) {
-  if (action === 'mailbox/allocate' || action === 'sms/rent') {
+  if (action === 'mailbox/accounts' || action === 'sms/activations') {
     const provider_key = field(form, 'provider_key')
     const provider = provider_key ? { provider_key } : {}
-    if (action === 'mailbox/allocate') return provider
+    if (action === 'mailbox/accounts') return provider
     const service = field(form, 'service')
     if (!service) throw new Error('请输入接码服务标识')
     const country = field(form, 'country')

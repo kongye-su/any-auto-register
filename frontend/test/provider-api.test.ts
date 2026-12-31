@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import {
   KEY_SCOPES, buildKeyPayload, buildQuery, buildWorkbenchPayload, keyStatus, logQueries, logsPath, pageBounds,
-  parseIpWhitelist, parseWorkbenchExtra, providerError, toggleScope, workbenchDomain, workbenchPath, type KeyForm,
+  parseIpWhitelist, parseWorkbenchExtra, providerError, toggleScope, workbenchDomain, workbenchPath, workbenchRequest, type KeyForm,
 } from '../src/lib/provider-api.ts'
 
 const form: KeyForm = {
@@ -108,12 +108,18 @@ test('workbench opens the domain of a linked session and defaults to mailbox', (
   for (const id of ['mbx_123', 'unknown', '', null]) assert.equal(workbenchDomain(id), 'mailbox')
 })
 
+test('workbench uses resource methods for create and cancel actions', () => {
+  assert.deepEqual(workbenchRequest('mailbox/accounts'), { method: 'POST', path: '/provider-workbench/mailbox/accounts' })
+  assert.deepEqual(workbenchRequest('sms/activations'), { method: 'POST', path: '/provider-workbench/sms/activations' })
+  assert.deepEqual(workbenchRequest('sms/cancel'), { method: 'DELETE', path: '/provider-workbench/sms/activations' })
+})
+
 test('allocation and rental omit blank options and rental requires a service', () => {
-  assert.deepEqual(buildWorkbenchPayload('mailbox/allocate', inputs({ provider_key: ' ' })), {})
-  assert.deepEqual(buildWorkbenchPayload('mailbox/allocate', inputs({ provider_key: ' mail ' })), { provider_key: 'mail' })
-  assert.throws(() => buildWorkbenchPayload('sms/rent', inputs({ service: ' ' })), /服务标识/)
-  assert.deepEqual(buildWorkbenchPayload('sms/rent', inputs({ service: ' app ', country: ' ' })), { service: 'app' })
-  assert.deepEqual(buildWorkbenchPayload('sms/rent', inputs({ service: ' app ', country: ' gb ', provider_key: ' text ' })),
+  assert.deepEqual(buildWorkbenchPayload('mailbox/accounts', inputs({ provider_key: ' ' })), {})
+  assert.deepEqual(buildWorkbenchPayload('mailbox/accounts', inputs({ provider_key: ' mail ' })), { provider_key: 'mail' })
+  assert.throws(() => buildWorkbenchPayload('sms/activations', inputs({ service: ' ' })), /服务标识/)
+  assert.deepEqual(buildWorkbenchPayload('sms/activations', inputs({ service: ' app ', country: ' ' })), { service: 'app' })
+  assert.deepEqual(buildWorkbenchPayload('sms/activations', inputs({ service: ' app ', country: ' gb ', provider_key: ' text ' })),
     { service: 'app', country: 'gb', provider_key: 'text' })
 })
 

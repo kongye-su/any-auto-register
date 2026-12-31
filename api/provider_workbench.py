@@ -1,9 +1,13 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from datetime import datetime
+
+from fastapi import APIRouter, Body, HTTPException, Query, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+
+from api.schemas import OkResponse
 
 from app.providers import api_keys, provider_service
 
@@ -65,6 +69,65 @@ class SmsAction(RequestBody):
     timeout: int = Field(default=120, ge=1, le=180)
 
 
+class ProviderOption(BaseModel):
+    provider_type: str
+    provider_key: str
+    label: str
+    description: str
+    is_default: bool
+
+
+class ProviderOptions(BaseModel):
+    mailbox: list[ProviderOption]
+    sms: list[ProviderOption]
+
+
+class AccountResource(BaseModel):
+    id: int
+    account_id: int
+    account_email: str
+    platform: str
+    provider_type: str
+    provider_key: str
+    resource_id: str
+    resource_value: str
+
+
+class AccountResourceList(BaseModel):
+    items: list[AccountResource]
+    total: int
+
+
+class MailboxAccount(BaseModel):
+    mailbox_id: str
+    session_id: str
+    email: str
+    provider_key: str
+    external_id: str
+    expires_at: datetime | None
+
+
+class WaitResult(BaseModel):
+    code: str | None = None
+    link: str | None = None
+    provider_key: str | None = None
+    session_id: str | None = None
+    email: str | None = None
+    external_id: str | None = None
+    ok: bool | None = None
+    status: str | None = None
+
+
+class SmsActivation(BaseModel):
+    id: str
+    session_id: str
+    phone_number: str
+    country: str
+    provider_key: str
+    external_id: str
+    expires_at: datetime | None
+
+
 def _call(operation):
     try:
         return operation()
@@ -72,20 +135,20 @@ def _call(operation):
         raise HTTPException(_ERROR_STATUS[type(exc)], str(exc)) from exc
 
 
-@router.get("/providers")
+@router.get("/providers", response_model=ProviderOptions, summary="List workbench providers")
 def list_providers():
     items = api_keys.discover_providers(("mailbox", "sms"))
     return {kind: [item for item in items if item["provider_type"] == kind] for kind in ("mailbox", "sms")}
 
 
-@router.get("/account-resources")
+@router.get("/account-resources", response_model=AccountResourceList, summary="Search saved account resources")
 def list_account_resources(
     q: str = "", provider_type: str = "mailbox", limit: int = Query(default=30, ge=1, le=100),
 ):
     return _call(lambda: provider_service.list_account_resources(q, provider_type, limit))
 
 
-@router.post("/mailbox/allocate")
+@router.post("/mailbox/accounts", response_model=MailboxAccount, status_code=status.HTTP_201_CREATED, summary="Allocate a mailbox account")
 def allocate_mailbox(body: MailboxAllocate = Body(default_factory=MailboxAllocate)):
     result = _call(lambda: provider_service.allocate_mailbox(api_key_id=None, provider_key=body.provider_key))
     return {
@@ -107,17 +170,17 @@ def _mailbox_wait(body: MailboxWait, link: bool):
             "provider_key": result["provider_key"], "session_id": result["session_id"], "email": result["email"]}
 
 
-@router.post("/mailbox/wait-code")
+@router.post("/mailbox/wait-code", response_model=WaitResult, summary="Wait for a mailbox verification code")
 def wait_mailbox_code(body: MailboxWait):
     return _mailbox_wait(body, False)
 
 
-@router.post("/mailbox/wait-link")
+@router.post("/mailbox/wait-link", response_model=WaitResult, summary="Wait for a mailbox verification link")
 def wait_mailbox_link(body: MailboxWait):
     return _mailbox_wait(body, True)
 
 
-@router.post("/sms/rent")
+@router.post("/sms/activations", response_model=SmsActivation, status_code=status.HTTP_201_CREATED, summary="Rent an SMS activation")
 def rent_sms(body: SmsRent):
     result = _call(lambda: provider_service.rent_sms(
         api_key_id=None, service=body.service, country=body.country, provider_key=body.provider_key,
@@ -145,16 +208,16 @@ def _sms_action(body: SmsAction, action: str):
     return _call(lambda: provider_service.sms_external(body.provider_key, body.external_id, action))
 
 
-@router.post("/sms/wait-code")
+@router.post("/sms/wait-code", response_model=WaitResult, summary="Wait for an SMS verification code")
 def wait_sms_code(body: SmsAction):
     return _sms_action(body, "wait_code")
 
 
-@router.post("/sms/complete")
+@router.post("/sms/complete", response_model=WaitResult, summary="Complete an SMS activation")
 def complete_sms(body: SmsAction):
     return _sms_action(body, "complete")
 
 
-@router.post("/sms/cancel")
+@router.delete("/sms/activations", response_model=WaitResult, summary="Cancel an SMS activation")
 def cancel_sms(body: SmsAction):
     return _sms_action(body, "cancel")

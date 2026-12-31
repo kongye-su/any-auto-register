@@ -32,7 +32,7 @@ def http():
 
 def create_key(http, **values):
     response = http.post("/api/api-keys", json={"name": "integration", "scopes": ["mailbox"], **values})
-    assert response.status_code == 200, response.text
+    assert response.status_code == 201, response.text
     key = response.json()
     assert response.headers["Cache-Control"] == "no-store"
     return key
@@ -138,7 +138,7 @@ def test_management_uses_existing_session_auth(http, monkeypatch):
     headers = {"Authorization": f"Bearer {key['api_key']}"}
     assert http.get("/api/api-keys", headers=headers).status_code == 401
     assert http.get("/v1/providers", headers=headers).status_code == 200
-    assert http.post("/api/auth/login", json={"password": "local-password"}).status_code == 200
+    assert http.post("/api/auth/session", json={"password": "local-password"}).status_code == 201
     assert http.get("/api/api-keys").json()["items"][0]["api_key"] == key["api_key"]
     error_id(http.get("/v1/providers"), 401, "API_KEY_REQUIRED")
 

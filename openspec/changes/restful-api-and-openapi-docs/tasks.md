@@ -30,7 +30,7 @@
 ## 6. Provider 管理、SMS 辅助、API Keys 与工作台域 RESTful 整理
 
 - [x] 6.1 重构 `api/provider_definitions.py`、`api/provider_settings.py` 与 `api/sms.py`：补齐 `PUT /api/provider-definitions/{definition_id}` 与 `PUT /api/provider-settings/{definition_id}` 路径 ID，`POST` 返回 `201`，测试接口改为 `POST /api/provider-settings/tests`，将 Instant Mail 域名查询迁至 `GET /api/providers/mailbox/instant-mail/domains`，SMS 辅助查询归位至 `/api/providers/sms/{provider_key}/*`，补齐强类型响应模型并更新后端测试与前端设置页验证通过
-- [ ] 6.2 重构 `api/api_keys.py` 与 `api/provider_workbench.py`：`POST /api/api-keys` 返回 `201`，工作台对齐资源化路径（`POST /api/provider-workbench/mailbox/accounts` 返回 `201`、`POST /api/provider-workbench/sms/activations` 返回 `201`、`DELETE /api/provider-workbench/sms/activations`），补齐全部响应模型，同步更新 `tests/test_api_keys.py`、`tests/test_provider_workbench_api.py` 与前端 `ApiKeys`/`ApiLogs`/`ProviderWorkbench` 页面及 `frontend/test/provider-api.test.ts` 验证通过
+- [x] 6.2 重构 `api/api_keys.py` 与 `api/provider_workbench.py`：`POST /api/api-keys` 返回 `201`，工作台对齐资源化路径（`POST /api/provider-workbench/mailbox/accounts` 返回 `201`、`POST /api/provider-workbench/sms/activations` 返回 `201`、`DELETE /api/provider-workbench/sms/activations`），补齐全部响应模型，同步更新 `tests/test_api_keys.py`、`tests/test_provider_workbench_api.py` 与前端 `ApiKeys`/`ApiLogs`/`ProviderWorkbench` 页面及 `frontend/test/provider-api.test.ts` 验证通过
 
 ## 7. 全量 OAS 导出与端到端集成验收
 

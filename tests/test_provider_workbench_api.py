@@ -78,9 +78,16 @@ def test_sync_admin_auth_and_public_provider_metadata(http, monkeypatch):
     setup_provider("sms", "wb-sms")
     endpoints = [route for route in provider_workbench.router.routes]
     assert all(not inspect.iscoroutinefunction(route.endpoint) for route in endpoints)
+    routes = {(route.path, method) for route in endpoints for method in route.methods}
+    assert ("/provider-workbench/mailbox/allocate", "POST") not in routes
+    assert ("/provider-workbench/sms/rent", "POST") not in routes
+    assert ("/provider-workbench/sms/cancel", "POST") not in routes
+    assert ("/provider-workbench/sms/activations", "DELETE") in routes
+    schema = http.get("/openapi.json").json()
+    assert "requestBody" in schema["paths"]["/api/provider-workbench/sms/activations"]["delete"]
     monkeypatch.setenv("APP_PASSWORD", "secret")
     assert http.get("/api/provider-workbench/providers").status_code == 401
-    login = http.post("/api/auth/login", json={"password": "secret"})
+    login = http.post("/api/auth/session", json={"password": "secret"})
     response = http.get("/api/provider-workbench/providers", cookies=login.cookies)
     assert response.status_code == 200
     assert {item["provider_key"] for item in response.json()["mailbox"]} == {"wb-mail"}
@@ -113,8 +120,9 @@ def test_mailbox_allocate_session_saved_resource_external_and_ignore_existing(ht
     mailbox = Mailbox()
     monkeypatch.setattr(provider_service.provider_factory, "create_saved_mailbox", lambda key: mailbox)
     monkeypatch.setattr(provider_service.provider_factory, "create_mailbox", lambda key: mailbox)
-    allocated = http.post("/api/provider-workbench/mailbox/allocate", json={"provider_key": "wb-mail-ops"})
-    assert allocated.status_code == 200
+    allocated = http.post("/api/provider-workbench/mailbox/accounts", json={"provider_key": "wb-mail-ops"})
+    assert allocated.status_code == 201
+    assert http.post("/api/provider-workbench/mailbox/allocate", json={}).status_code in (404, 405)
     result = allocated.json()
     row = ProviderSessionsRepository().get(result["session_id"])
     assert result["mailbox_id"] == result["session_id"] and result["external_id"] == "external-box"
@@ -156,7 +164,10 @@ def test_sms_session_and_external_lifecycle(http, monkeypatch):
     setup_provider("sms", "wb-sms-ops")
     sms = Sms()
     monkeypatch.setattr(provider_service.provider_factory, "create_configured_provider", lambda *args: sms)
-    rented = http.post("/api/provider-workbench/sms/rent", json={"service": "test", "provider_key": "wb-sms-ops"}).json()
+    response = http.post("/api/provider-workbench/sms/activations", json={"service": "test", "provider_key": "wb-sms-ops"})
+    assert response.status_code == 201
+    rented = response.json()
+    assert http.post("/api/provider-workbench/sms/rent", json={}).status_code in (404, 405)
     row = ProviderSessionsRepository().get(rented["session_id"])
     assert rented["external_id"] == "sms-external" and row.api_key_id is None
     assert http.post("/api/provider-workbench/sms/wait-code", json={"session_id": row.id}).json()["code"] == "654321"
@@ -164,14 +175,17 @@ def test_sms_session_and_external_lifecycle(http, monkeypatch):
     assert http.post("/api/provider-workbench/sms/complete", json={"session_id": row.id}).json()["external_id"] == "sms-external"
     completed = ProviderSessionsRepository().get(row.id)
     assert completed.status == "completed" and completed.closed_at and sms.completed == "sms-external"
-    rented = http.post("/api/provider-workbench/sms/rent", json={"service": "test", "provider_key": "wb-sms-ops"}).json()
-    assert http.post("/api/provider-workbench/sms/cancel", json={"session_id": rented["session_id"]}).status_code == 200
+    response = http.post("/api/provider-workbench/sms/activations", json={"service": "test", "provider_key": "wb-sms-ops"})
+    assert response.status_code == 201
+    rented = response.json()
+    assert http.request("DELETE", "/api/provider-workbench/sms/activations", json={"session_id": rented["session_id"]}).status_code == 200
+    assert http.post("/api/provider-workbench/sms/cancel", json={}).status_code in (404, 405)
     cancelled = ProviderSessionsRepository().get(rented["session_id"])
     assert cancelled.status == "cancelled" and cancelled.closed_at and sms.cancelled == "sms-external"
     direct = {"provider_key": "wb-sms-ops", "external_id": "outside-id"}
     assert http.post("/api/provider-workbench/sms/wait-code", json=direct).json()["external_id"] == "outside-id"
     assert http.post("/api/provider-workbench/sms/complete", json=direct).json()["session_id"] is None
-    assert http.post("/api/provider-workbench/sms/cancel", json=direct).json()["ok"] is True
+    assert http.request("DELETE", "/api/provider-workbench/sms/activations", json=direct).json()["ok"] is True
     assert http.post("/api/provider-workbench/sms/wait-code", json={}).status_code == 400
     assert http.post("/api/provider-workbench/sms/complete", json={**direct, "session_id": "x"}).status_code == 400
     monkeypatch.setattr(sms, "get_code", lambda *args, **kwargs: (_ for _ in ()).throw(TimeoutError()))
