@@ -13,7 +13,6 @@ import requests
 
 SOLVER_PORT = 8889
 SOLVER_URL = f"http://localhost:{SOLVER_PORT}"
-AUTOSTART_KEY = "local_solver_autostart"
 _MAX_FAILURES = 3
 _ROOT = Path(__file__).resolve().parents[2]
 _lock = threading.Lock()

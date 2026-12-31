@@ -6,9 +6,9 @@ import time
 
 import requests
 
+from app.providers.provider_factory import SOLVER_AUTOSTART_KEY, get_solver_status, restart_solver_async
 from core.version import __version__
 from db.config_repository import ConfigRepository
-from providers.captcha import solver_manager
 
 _RELEASE_API = "https://api.github.com/repos/lxf746/any-auto-register/releases/latest"
 _VERSION_CACHE_TTL = 600
@@ -44,15 +44,15 @@ class SystemService:
         self._release_lock = threading.Lock()
 
     def solver_status(self) -> dict:
-        settings = self._config.get_switches({solver_manager.AUTOSTART_KEY: False})
-        return {**solver_manager.get_status(), "autostart": settings[solver_manager.AUTOSTART_KEY]}
+        settings = self._config.get_switches({SOLVER_AUTOSTART_KEY: False})
+        return {**get_solver_status(), "autostart": settings[SOLVER_AUTOSTART_KEY]}
 
     def set_solver_autostart(self, enabled: bool) -> dict:
-        self._config.set_switches({solver_manager.AUTOSTART_KEY: enabled})
+        self._config.set_switches({SOLVER_AUTOSTART_KEY: enabled})
         return {"autostart": enabled}
 
     def restart_solver(self) -> dict:
-        solver_manager.restart_async()
+        restart_solver_async()
         return {"message": "重启中"}
 
     def current_version(self) -> str:

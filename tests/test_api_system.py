@@ -52,19 +52,17 @@ def test_version_endpoint_reuses_release_until_cache_expires(client, monkeypatch
 
 
 def test_solver_autostart_is_opt_in_and_applies_on_next_startup(client, monkeypatch):
-    from db.config_store import config_store
-
     starts = []
     monkeypatch.setattr(solver_manager, "startup", starts.append)
     monkeypatch.setattr(solver_manager, "is_running", lambda: False)
 
-    provider_factory.startup_all(autostart_solver=config_store.get(solver_manager.AUTOSTART_KEY) == "true")
+    provider_factory.startup_all()
     assert starts == [False]
     assert client.get("/api/solver/status").json() == {"running": False, "autostart": False}
     assert client.patch("/api/solver/settings", json={"autostart": True}).json() == {"autostart": True}
     assert starts == [False]
     assert client.get("/api/solver/status").json() == {"running": False, "autostart": True}
-    provider_factory.startup_all(autostart_solver=config_store.get(solver_manager.AUTOSTART_KEY) == "true")
+    provider_factory.startup_all()
     assert starts == [False, True]
 
 

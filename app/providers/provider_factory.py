@@ -8,6 +8,7 @@ from providers.captcha.base import BaseCaptcha
 from providers.mailbox.base import BaseMailbox, FallbackMailbox
 from providers.sms.base import BaseSmsProvider, PhoneCallbackController
 from providers.vision.base import BaseVision
+from db.config_store import config_store
 from db.database import ProviderDefinitionModel
 from app.providers.proxy_pool import ProxyPool
 from providers.proxy.base import BaseProxyProvider
@@ -18,9 +19,14 @@ from db.provider_settings_repository import ProviderSettingsRepository
 logger = logging.getLogger(__name__)
 
 
-def startup_all(autostart_solver: bool = False) -> None:
+SOLVER_AUTOSTART_KEY = "local_solver_autostart"
+
+
+def startup_all(autostart_solver: bool | None = None) -> None:
     from providers.captcha import solver_manager
 
+    if autostart_solver is None:
+        autostart_solver = config_store.get(SOLVER_AUTOSTART_KEY) == "true"
     solver_manager.startup(bool(autostart_solver))
 
 
@@ -28,6 +34,24 @@ def shutdown_all() -> None:
     from providers.captcha import solver_manager
 
     solver_manager.shutdown()
+
+
+def is_solver_running() -> bool:
+    from providers.captcha import solver_manager
+
+    return solver_manager.is_running()
+
+
+def get_solver_status() -> dict:
+    from providers.captcha import solver_manager
+
+    return solver_manager.get_status()
+
+
+def restart_solver_async() -> None:
+    from providers.captcha import solver_manager
+
+    solver_manager.restart_async()
 
 
 def create_configured_provider(definition: ProviderDefinitionModel, values: dict):

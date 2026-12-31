@@ -3,9 +3,9 @@ from __future__ import annotations
 from sqlalchemy import text
 from sqlmodel import Session
 
+from app.providers.provider_factory import is_solver_running
 from db.database import engine
 from platforms.registry import list_platforms
-from providers.captcha.solver_manager import is_running
 
 
 class HealthService:
@@ -36,5 +36,5 @@ class HealthService:
             "ok": db_ok and registry_ok,
             "database": {"ok": db_ok, "error": db_error},
             "registry": {"ok": registry_ok, "platform_count": platform_count, "error": registry_error},
-            "solver": {"running": is_running()},
+            "solver": {"running": is_solver_running()},
         }
