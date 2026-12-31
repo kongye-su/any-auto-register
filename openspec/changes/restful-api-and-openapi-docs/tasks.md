@@ -24,8 +24,8 @@
 
 ## 5. 任务、任务日志、代理与生命周期域 RESTful 整理
 
-- [ ] 5.1 重构 `api/tasks.py`、`api/task_commands.py`、`api/task_logs.py` 及 `main.py` 路由挂载：改为 `POST /api/tasks`（`201`）、`DELETE /api/tasks/{task_id}`、`DELETE /api/tasks`、`POST /api/tasks/{task_id}/cancellations`、`GET /api/tasks/{task_id}/events/stream`、`GET /api/task-logs`，补齐响应模型，同步更新前端任务历史与日志面板及对应后端/前端测试并验证通过
-- [ ] 5.2 重构 `api/proxies.py` 与 `api/lifecycle.py`：代理池调整为 `POST /api/proxies`（`201`）、`POST /api/proxies/batch`（`201`）、幂等 `PATCH /api/proxies/{proxy_id}`（显式 `is_active`）、`DELETE /api/proxies?status=invalid`、`POST /api/proxies/checks`（`202`）；生命周期调整为 `POST /api/lifecycle/{validity-checks|token-refreshes|trial-warnings}`；补齐响应模型，同步更新 `tests/test_api_proxies.py`、`tests/test_api_lifecycle.py` 及前端代理/高级设置页面并验证通过
+- [x] 5.1 重构 `api/tasks.py`、`api/task_commands.py`、`api/task_logs.py` 及 `main.py` 路由挂载：改为 `POST /api/tasks`（`201`）、`DELETE /api/tasks/{task_id}`、`DELETE /api/tasks`、`POST /api/tasks/{task_id}/cancellations`、`GET /api/tasks/{task_id}/events/stream`、`GET /api/task-logs`，补齐响应模型，同步更新前端任务历史与日志面板及对应后端/前端测试并验证通过
+- [x] 5.2 重构 `api/proxies.py` 与 `api/lifecycle.py`：代理池调整为 `POST /api/proxies`（`201`）、`POST /api/proxies/batch`（`201`）、幂等 `PATCH /api/proxies/{proxy_id}`（显式 `is_active`）、`DELETE /api/proxies?status=invalid`、`POST /api/proxies/checks`（`202`）；生命周期调整为 `POST /api/lifecycle/{validity-checks|token-refreshes|trial-warnings}`；补齐响应模型，同步更新 `tests/test_api_proxies.py`、`tests/test_api_lifecycle.py` 及前端代理/高级设置页面并验证通过
 
 ## 6. Provider 管理、SMS 辅助、API Keys 与工作台域 RESTful 整理
 

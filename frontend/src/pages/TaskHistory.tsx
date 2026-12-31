@@ -231,8 +231,8 @@ export default function TaskHistory() {
 
     setDeleting(true)
     try {
-      await apiFetch('/tasks/delete', {
-        method: 'POST',
+      await apiFetch('/tasks', {
+        method: 'DELETE',
         body: JSON.stringify({
           ids: selectAll ? [] : unique,
           platform: options?.platform || '',
@@ -264,7 +264,18 @@ export default function TaskHistory() {
 
   const deleteOneTask = async (taskId: string) => {
     if (!confirm(`确认删除该任务？\n${taskId}`)) return
-    await deleteTasksByIds([taskId])
+    try {
+      await apiFetch(`/tasks/${taskId}`, { method: 'DELETE' })
+      setSelectedIds(prev => {
+        const next = new Set(prev)
+        next.delete(taskId)
+        return next
+      })
+      if (activeTask && String(activeTask.task_id) === taskId) setActiveTask(null)
+      await load()
+    } catch (error) {
+      window.alert(error instanceof Error && error.message ? error.message : '删除任务失败')
+    }
   }
 
   const deleteSelectedOrAllTasks = async () => {
@@ -340,7 +351,7 @@ export default function TaskHistory() {
     setCancelling(true)
     try {
       await Promise.allSettled(
-        targetIds.map(id => apiFetch(`/tasks/${id}/cancel`, { method: 'POST' })),
+        targetIds.map(id => apiFetch(`/tasks/${id}/cancellations`, { method: 'POST' })),
       )
       setSelectedIds(new Set())
       await load()

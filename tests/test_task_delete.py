@@ -1,6 +1,22 @@
 from __future__ import annotations
 
 from db.tasks_repository import TasksRepository
+from main import app
+from fastapi.testclient import TestClient
+
+client = TestClient(app)
+
+
+def test_task_routes_use_resource_paths_and_single_delete_returns_not_found():
+    assert client.post("/api/tasks/register", json={"platform": "test"}).status_code in (404, 405)
+    assert client.post("/api/tasks/delete", json={"ids": []}).status_code in (404, 405)
+    assert client.post("/api/tasks/missing/cancel").status_code in (404, 405)
+    assert client.delete("/api/tasks/missing").status_code == 404
+    assert client.get("/api/task-logs").status_code == 200
+    paths = app.openapi()["paths"]
+    assert "/api/tasks/{task_id}/logs/stream" not in paths
+    assert "/api/tasks/logs" not in paths
+    assert "/api/task-logs" in paths
 
 
 def test_delete_tasks_removes_task_and_events():

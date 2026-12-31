@@ -141,11 +141,11 @@ def test_sse_log_stream_authenticates_via_login_cookie(client, monkeypatch):
     monkeypatch.setattr(task_commands_api.command_service, "stream_task_events", fake_stream)
 
     # Unauthenticated EventSource request is blocked with 401.
-    assert client.get("/api/tasks/task-1/logs/stream").status_code == 401
+    assert client.get("/api/tasks/task-1/events/stream").status_code == 401
 
     # After login, browser cookie alone authenticates the SSE stream without Authorization header.
     assert client.post("/api/auth/session", json={"password": "secret"}).status_code == 201
-    stream_resp = client.get("/api/tasks/task-1/logs/stream")
+    stream_resp = client.get("/api/tasks/task-1/events/stream")
     assert stream_resp.status_code == 200
     assert stream_resp.headers["content-type"].startswith("text/event-stream")
     assert '"message": "hello"' in stream_resp.text

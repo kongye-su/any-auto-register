@@ -19,5 +19,6 @@ test('task log panel pages historical events instead of loading all at once', ()
   assert.match(taskLogPanelSource, /before:\s*0/)
   assert.doesNotMatch(taskLogPanelSource, /for \(let page = 0; page < 100/)
   assert.doesNotMatch(taskLogPanelSource, /limit=500/)
+  assert.match(taskLogPanelSource, /events\/stream/)
 })
 

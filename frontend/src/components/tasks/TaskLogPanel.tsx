@@ -234,7 +234,7 @@ export function TaskLogPanel({
 
     const startStream = () => {
       if (cancelled || doneRef.current) return
-      const es = new EventSource(`${API_BASE}/tasks/${taskId}/logs/stream?since=${newestIdRef.current}`)
+      const es = new EventSource(`${API_BASE}/tasks/${taskId}/events/stream?since=${newestIdRef.current}`)
       eventSourceRef.current = es
       es.onopen = () => {
         sseHealthyRef.current = true

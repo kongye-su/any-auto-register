@@ -16,7 +16,7 @@ def test_list_proxies_empty(client):
 
 def test_add_proxy(client):
     resp = client.post("/api/proxies", json={"url": "http://127.0.0.1:7890"})
-    assert resp.status_code == 200
+    assert resp.status_code == 201
     data = resp.json()
     assert data["url"] == "http://127.0.0.1:7890"
     assert "region" not in data
@@ -39,29 +39,48 @@ def test_delete_proxy(client):
     assert len(list_resp.json()) == 0
 
 
+def test_update_proxy_active_state_is_idempotent(client):
+    proxy_id = client.post("/api/proxies", json={"url": "http://127.0.0.1:7891"}).json()["id"]
+
+    first = client.patch(f"/api/proxies/{proxy_id}", json={"is_active": False})
+    second = client.patch(f"/api/proxies/{proxy_id}", json={"is_active": False})
+
+    assert first.status_code == second.status_code == 200
+    assert first.json()["is_active"] is second.json()["is_active"] is False
+    assert client.patch(f"/api/proxies/{proxy_id}", json={}).status_code == 422
+    assert client.patch(f"/api/proxies/{proxy_id}", json={"is_active": "false"}).status_code == 422
+
+
+def test_legacy_proxy_routes_are_absent(client):
+    assert client.post("/api/proxies/bulk", json={"proxies": []}).status_code != 201
+    assert client.delete("/api/proxies/invalid").status_code != 200
+    assert client.patch("/api/proxies/1/toggle").status_code != 200
+    assert client.post("/api/proxies/check").status_code != 202
+
+
 def test_bulk_add_proxies(client):
-    resp = client.post("/api/proxies/bulk", json={
+    resp = client.post("/api/proxies/batch", json={
         "proxies": ["http://1.1.1.1:8080", "http://2.2.2.2:8080"],
     })
-    assert resp.status_code == 200
+    assert resp.status_code == 201
     list_resp = client.get("/api/proxies")
     assert len(list_resp.json()) == 2
 
 
 def test_delete_all_proxies(client):
-    client.post("/api/proxies/bulk", json={
+    client.post("/api/proxies/batch", json={
         "proxies": ["http://1.1.1.1:8080", "http://2.2.2.2:8080"],
     })
 
     resp = client.delete("/api/proxies")
 
     assert resp.status_code == 200
-    assert resp.json() == {"deleted": 2}
+    assert resp.json() == {"ok": True, "deleted": 2}
     assert client.get("/api/proxies").json() == []
 
 
 def test_delete_invalid_proxies_only_removes_success_count_less_than_fail_count(client):
-    client.post("/api/proxies/bulk", json={
+    client.post("/api/proxies/batch", json={
         "proxies": [
             "http://bad.example:8080",
             "http://good.example:8080",
@@ -83,9 +102,9 @@ def test_delete_invalid_proxies_only_removes_success_count_less_than_fail_count(
         session.add(untested)
         session.commit()
 
-    resp = client.delete("/api/proxies/invalid")
+    resp = client.delete("/api/proxies?status=invalid")
 
     assert resp.status_code == 200
-    assert resp.json() == {"deleted": 1}
+    assert resp.json() == {"ok": True, "deleted": 1}
     remaining_urls = {item["url"] for item in client.get("/api/proxies").json()}
     assert remaining_urls == {"http://good.example:8080", "http://untested.example:8080"}

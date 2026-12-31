@@ -19,7 +19,7 @@ def test_lifecycle_status(client):
 
 
 def test_trigger_validity_check_empty(client):
-    resp = client.post("/api/lifecycle/check", json={"platform": "", "limit": 10})
+    resp = client.post("/api/lifecycle/validity-checks", json={"platform": "", "limit": 10})
     assert resp.status_code == 200
     data = resp.json()
     assert data["ok"] is True
@@ -28,7 +28,7 @@ def test_trigger_validity_check_empty(client):
 
 
 def test_trigger_token_refresh_empty(client):
-    resp = client.post("/api/lifecycle/refresh", json={"platform": "", "limit": 10})
+    resp = client.post("/api/lifecycle/token-refreshes", json={"platform": "", "limit": 10})
     assert resp.status_code == 200
     data = resp.json()
     assert data["ok"] is True
@@ -36,14 +36,14 @@ def test_trigger_token_refresh_empty(client):
 
 
 def test_trigger_expiry_warning_empty(client):
-    resp = client.post("/api/lifecycle/warn", json={"hours": 48})
+    resp = client.post("/api/lifecycle/trial-warnings", json={"hours": 48})
     assert resp.status_code == 200
     data = resp.json()
     assert data["ok"] is True
 
 
 def test_trigger_check_with_platform_filter(client):
-    resp = client.post("/api/lifecycle/check", json={"platform": "chatgpt", "limit": 5})
+    resp = client.post("/api/lifecycle/validity-checks", json={"platform": "chatgpt", "limit": 5})
     assert resp.status_code == 200
     assert resp.json()["ok"] is True
 
@@ -56,7 +56,7 @@ def test_lifecycle_switches_apply_immediately_and_persist(client):
     assert settings["warning"] is True
     assert client.get("/api/lifecycle/status").json()["running"] is False
     assert client.get("/api/lifecycle/settings").json() == settings
-    assert client.post("/api/lifecycle/warn", json={"hours": 48}).status_code == 200
+    assert client.post("/api/lifecycle/trial-warnings", json={"hours": 48}).status_code == 200
 
     assert client.patch("/api/lifecycle/settings", json={"enabled": True}).json()["cpa_sync"] is False
     assert client.get("/api/lifecycle/status").json()["running"] is True

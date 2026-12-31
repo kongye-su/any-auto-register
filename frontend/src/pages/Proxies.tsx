@@ -40,7 +40,7 @@ export default function Proxies() {
     if (!newProxy.trim()) return
     const lines = newProxy.trim().split('\n').map(l => l.trim()).filter(Boolean)
     if (lines.length > 1) {
-      await apiFetch('/proxies/bulk', {
+      await apiFetch('/proxies/batch', {
         method: 'POST',
         body: JSON.stringify({ proxies: lines }),
       })
@@ -60,13 +60,15 @@ export default function Proxies() {
   }
 
   const toggle = async (id: number) => {
-    await apiFetch(`/proxies/${id}/toggle`, { method: 'PATCH' })
+    const proxy = proxies.find(item => item.id === id)
+    if (!proxy) return
+    await apiFetch(`/proxies/${id}`, { method: 'PATCH', body: JSON.stringify({ is_active: !proxy.is_active }) })
     load()
   }
 
   const check = async () => {
     setChecking(true)
-    await apiFetch('/proxies/check', { method: 'POST' })
+    await apiFetch('/proxies/checks', { method: 'POST' })
     setTimeout(() => {
       load()
       setChecking(false)
@@ -81,7 +83,7 @@ export default function Proxies() {
 
   const deleteInvalid = async () => {
     if (!window.confirm('确定删除成功次数小于失败次数的代理吗？')) return
-    await apiFetch('/proxies/invalid', { method: 'DELETE' })
+    await apiFetch('/proxies?status=invalid', { method: 'DELETE' })
     load()
   }
 

@@ -263,7 +263,7 @@ export default function Register() {
         extra[fieldKey] = form[fieldKey]
       }
     })
-    const res: TaskSnapshot = await apiFetch('/tasks/register', {
+    const res: TaskSnapshot = await apiFetch('/tasks', {
       method: 'POST',
       body: JSON.stringify({
         platform: form.platform,
