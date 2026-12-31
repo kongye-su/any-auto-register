@@ -14,7 +14,7 @@ ALLOWED_IMPORTS: dict[str, set[str]] = {
     "api": {"api", "app"},
     "app": {"app", "db", "platforms", "providers", "core"},
     "db": {"db", "core"},
-    "platforms": {"platforms", "providers", "core"},
+    "platforms": {"platforms", "core"},
     "providers": {"providers"},
     "core": {"core"},
 }
@@ -54,12 +54,6 @@ def _import_targets(tree: ast.AST, package: str, modules: set[str]) -> Iterator[
                 yield child if child in modules else module, node.lineno
 
 
-def _is_allowed_platform_provider_import(target: str) -> bool:
-    """Platforms may only depend on provider contract modules (providers.<type>.base)."""
-    parts = target.split(".")
-    return len(parts) == 3 and parts[0] == "providers" and parts[2] == "base"
-
-
 def test_architecture_layers():
     paths = _project_modules(ROOT)
     modules = set(paths.values())
@@ -89,9 +83,6 @@ def test_architecture_layers():
                 continue
             if target_layer not in allowed:
                 violations[source, target].add(lineno)
-            elif source_layer == "platforms" and target_layer == "providers":
-                if not _is_allowed_platform_provider_import(target):
-                    violations[source, target].add(lineno)
 
     new = violations.keys() - BASELINE_EXEMPTIONS
     stale = BASELINE_EXEMPTIONS - violations.keys()
@@ -121,11 +112,3 @@ def test_import_targets_resolve_nested_and_relative_imports():
         ("core.registration.helpers", 5),
         ("core.registration.helpers", 6),
     }
-
-
-def test_platform_provider_contract_check():
-    assert _is_allowed_platform_provider_import("providers.mailbox.base")
-    assert _is_allowed_platform_provider_import("providers.captcha.base")
-    assert not _is_allowed_platform_provider_import("providers")
-    assert not _is_allowed_platform_provider_import("providers.mailbox.duckmail")
-    assert not _is_allowed_platform_provider_import("providers.captcha.solver_manager")

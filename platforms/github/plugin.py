@@ -7,11 +7,10 @@ import string
 
 from core.registration import BrowserRegistrationAdapter, OtpSpec, RegistrationResult
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig
+from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from platforms.github.account_status import GithubAccountStatusClient, extract_session_cookie
 from platforms.github.errors import TemporaryUpstreamError
 from platforms.registry import register
-from providers.mailbox.base import BaseMailbox
 
 
 def generate_github_password(length: int = 16) -> str:
@@ -52,7 +51,7 @@ class GithubPlatform(BasePlatform):
     supported_identity_modes = ["mailbox"]
     supported_executors = ["headed", "headless"]
 
-    def __init__(self, config: RegisterConfig = None, mailbox: BaseMailbox = None):
+    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
         # Status checks construct platforms with the default protocol executor.
         # GitHub only registers via headed browser, so normalize check-only configs.
         super().__init__(config)

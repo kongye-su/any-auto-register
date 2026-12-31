@@ -6,10 +6,9 @@ import random
 from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, RegistrationResult
 from core.registration.helpers import resolve_timeout
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig
+from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from platforms.registry import register
 from platforms.windsurf.core import load_windsurf_account_state
-from providers.mailbox.base import BaseMailbox
 
 
 def _status_from_overview(overview: dict) -> AccountStatus:
@@ -69,7 +68,7 @@ class WindsurfPlatform(BasePlatform):
         },
     }
 
-    def __init__(self, config: RegisterConfig = None, mailbox: BaseMailbox = None):
+    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
         super().__init__(config)
         self.mailbox = mailbox
 

@@ -2,9 +2,8 @@
 from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
 from core.registration.helpers import resolve_timeout
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig
+from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from platforms.registry import register
-from providers.mailbox.base import BaseMailbox
 
 
 @register
@@ -18,7 +17,7 @@ class TraePlatform(BasePlatform):
     supported_oauth_providers = ["google", "microsoft"]
     capabilities = ["get_user_info", "get_cashier_url"]
 
-    def __init__(self, config: RegisterConfig = None, mailbox: BaseMailbox = None):
+    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
         super().__init__(config)
         self.mailbox = mailbox
 

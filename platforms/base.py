@@ -1,7 +1,7 @@
 """平台插件基类"""
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Callable, Optional, Protocol
+from typing import Any, Callable, Optional, Protocol
 import random
 import string
 
@@ -13,8 +13,51 @@ from core.registration import (
     RegistrationResult,
 )
 from core.schemas import Account, AccountStatus, RefreshedTokens
-from providers.captcha.base import BaseCaptcha
-from providers.vision.base import BaseVision
+
+
+class MailboxProtocol(Protocol):
+    def get_email(self) -> Any: ...
+
+    def wait_for_code(
+        self,
+        account: Any,
+        keyword: str = "",
+        timeout: int = 120,
+        before_ids: set | None = None,
+        code_pattern: str | None = None,
+    ) -> str: ...
+
+    def get_current_ids(self, account: Any) -> set: ...
+
+    def wait_for_link(
+        self,
+        account: Any,
+        keyword: str = "",
+        timeout: int = 120,
+        before_ids: set | None = None,
+    ) -> str: ...
+
+
+class CaptchaProtocol(Protocol):
+    def ensure_ready(self) -> None: ...
+
+    def solve_turnstile(self, page_url: str, site_key: str) -> str: ...
+
+    def solve_image(self, image_b64: str) -> str: ...
+
+
+class VisionProtocol(Protocol):
+    provider_key: str
+    priority: int
+    model: str
+
+    def answer_images(
+        self,
+        *,
+        prompt: str,
+        images: list[str],
+        timeout: float | None = None,
+    ) -> dict[str, Any]: ...
 
 
 class ProxyPoolProtocol(Protocol):
@@ -38,11 +81,11 @@ class RegisterConfig:
     captcha_solver: str = "auto"  # auto | <provider_key> | manual
     proxy: Optional[str] = None
     extra: dict = field(default_factory=dict)
-    captcha_factory: Callable[[str, dict], BaseCaptcha] | None = None
+    captcha_factory: Callable[[str, dict], CaptchaProtocol] | None = None
     captcha_configured: Callable[[str, dict], bool] | None = None
     captcha_keys: Callable[[], list[str]] = field(default=list)
     phone_callbacks: Callable[[RegistrationContext], tuple] | None = None
-    vision_providers: Callable[[dict], list[BaseVision]] | None = None
+    vision_providers: Callable[[dict], list[VisionProtocol]] | None = None
     proxy_pool: ProxyPoolProtocol | None = None
     config_getter: Callable[[str, str], str] | None = None
     config_setter: Callable[[str, str], None] | None = None

@@ -4,11 +4,10 @@ from core.datetime_utils import ensure_utc_datetime
 from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
 from core.registration.helpers import resolve_timeout
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig
+from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from platforms.grok.account_status import GrokWebStatusClient
 from platforms.grok.errors import TemporaryUpstreamError
 from platforms.registry import register
-from providers.mailbox.base import BaseMailbox
 
 
 def _format_grok_cpa_timestamp(value: datetime | str | None) -> str:
@@ -29,7 +28,7 @@ class GrokPlatform(BasePlatform):
     supported_oauth_providers = ["google", "x"]
     protocol_captcha_order = ("yescaptcha_api", "twocaptcha_api")
 
-    def __init__(self, config: RegisterConfig = None, mailbox: BaseMailbox = None):
+    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
         super().__init__(config)
         self.mailbox = mailbox
         self._last_check_overview: dict = {}

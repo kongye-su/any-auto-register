@@ -1,7 +1,6 @@
 """Cerebras Cloud 平台插件"""
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig
-from providers.mailbox.base import BaseMailbox
+from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from core.registration import OtpSpec, ProtocolMailboxAdapter, RegistrationResult
 from platforms.registry import register
 
@@ -17,7 +16,7 @@ class CerebrasPlatform(BasePlatform):
     supported_oauth_providers = []
     capabilities = ["get_account_state"]
 
-    def __init__(self, config: RegisterConfig = None, mailbox: BaseMailbox = None):
+    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
         super().__init__(config)
         self.mailbox = mailbox
 

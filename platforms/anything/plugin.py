@@ -1,9 +1,8 @@
 """anything.com 平台插件。"""
 from __future__ import annotations
 
-from providers.mailbox.base import BaseMailbox
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig
+from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from core.registration import LinkSpec, ProtocolMailboxAdapter, RegistrationResult
 from platforms.registry import register
 from platforms.anything.core import (
@@ -33,7 +32,7 @@ class AnythingPlatform(BasePlatform):
     supported_oauth_providers = []
     capabilities = ["get_account_state", "generate_checkout_link"]
 
-    def __init__(self, config: RegisterConfig = None, mailbox: BaseMailbox = None):
+    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
         super().__init__(config)
         self.mailbox = mailbox
 

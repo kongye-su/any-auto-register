@@ -1,8 +1,7 @@
 """OpenBlockLabs 平台插件"""
 import random, string
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig
-from providers.mailbox.base import BaseMailbox
+from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
 from core.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
 from core.registration.helpers import resolve_timeout
 from platforms.registry import register
@@ -19,7 +18,7 @@ class OpenBlockLabsPlatform(BasePlatform):
     supported_oauth_providers = ["google", "microsoft"]
     capabilities = []
 
-    def __init__(self, config: RegisterConfig = None, mailbox: BaseMailbox = None):
+    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
         super().__init__(config)
         self.mailbox = mailbox
 
