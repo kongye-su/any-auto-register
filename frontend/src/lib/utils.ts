@@ -37,7 +37,7 @@ export type AuthState = 'loading' | 'open' | 'locked' | 'authed' | 'error'
 
 export async function checkAuthState(): Promise<AuthState> {
   try {
-    const data = await apiFetch('/auth/check')
+    const data = await apiFetch('/auth/session')
     if (typeof data?.required !== 'boolean' || typeof data.authenticated !== 'boolean') return 'error'
     if (!data.required) return 'open'
     return data.authenticated ? 'authed' : 'locked'

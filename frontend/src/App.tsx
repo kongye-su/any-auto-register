@@ -329,7 +329,7 @@ function LoginScreen({ onLogin, initialError }: { onLogin: () => void; initialEr
     setLoading(true)
     setError('')
     try {
-      const res = await fetch(API + '/auth/login', {
+      const res = await fetch(API + '/auth/session', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -416,7 +416,7 @@ export default function App() {
     setAuthState('loading')
     clearLegacyAuthToken()
     try {
-      const data = await apiFetch('/auth/logout', { method: 'POST' })
+      const data = await apiFetch('/auth/session', { method: 'DELETE' })
       if (data?.ok !== true) throw new Error('Logout failed')
       setLogoutError('')
     } catch {

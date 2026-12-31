@@ -12,6 +12,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 _PUBLIC_PATHS = {"/api/health", "/api/ready"}
+_PUBLIC_SESSION_METHODS = {"GET", "POST", "DELETE"}
 _COOKIE_NAME = "_auth"
 _COOKIE_PATH = "/api"
 _TOKEN_VERSION = "v1"
@@ -75,7 +76,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         password = _get_password()
         path = request.url.path
-        if not password or path in _PUBLIC_PATHS or path.startswith("/api/auth/"):
+        if (
+            not password
+            or path in _PUBLIC_PATHS
+            or (path == "/api/auth/session" and request.method in _PUBLIC_SESSION_METHODS)
+        ):
             return await call_next(request)
         if not path.startswith("/api"):
             return await call_next(request)
@@ -90,7 +95,27 @@ class LoginRequest(BaseModel):
     password: str = ""
 
 
-@router.get("/check")
+class SessionCheckResponse(BaseModel):
+    required: bool
+    authenticated: bool
+
+
+class SessionCreatedResponse(BaseModel):
+    ok: bool
+    token: str | None = None
+    error: str | None = None
+
+
+class SessionDeletedResponse(BaseModel):
+    ok: bool
+
+
+class SessionErrorResponse(BaseModel):
+    ok: bool
+    error: str
+
+
+@router.get("/session", response_model=SessionCheckResponse, summary="Check authentication session", tags=["auth"])
 def auth_check(request: Request):
     """Return whether the app requires a password and whether the caller is authenticated."""
     password = _get_password()
@@ -100,10 +125,11 @@ def auth_check(request: Request):
     }
 
 
-@router.post("/login")
+@router.post("/session", response_model=SessionCreatedResponse, response_model_exclude_none=True, responses={200: {"model": SessionCreatedResponse}, 401: {"model": SessionErrorResponse}}, summary="Create authentication session", status_code=201, tags=["auth"])
 def auth_login(request: Request, response: Response, body: LoginRequest | None = None):
     password = _get_password()
     if not password:
+        response.status_code = 200
         return {"ok": True}
     if body is not None and hmac.compare_digest(
         body.password.encode("utf-8"), password.encode("utf-8")
@@ -121,7 +147,7 @@ def auth_login(request: Request, response: Response, body: LoginRequest | None =
     return JSONResponse({"ok": False, "error": "密码错误"}, status_code=401)
 
 
-@router.post("/logout")
+@router.delete("/session", response_model=SessionDeletedResponse, summary="Delete authentication session", tags=["auth"])
 def auth_logout(request: Request, response: Response):
     response.delete_cookie(
         key=_COOKIE_NAME,

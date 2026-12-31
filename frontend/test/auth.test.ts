@@ -26,7 +26,7 @@ test('only protected 401s clear the legacy token, reload and reject as Unauthori
   t.after(() => { Reflect.deleteProperty(globalThis, 'window') })
   t.mock.method(globalThis, 'fetch', async () => new Response('Login failed', { status: 401 }))
 
-  await assert.rejects(apiFetch('/auth/login'), { message: 'Login failed' })
+  await assert.rejects(apiFetch('/auth/session'), { message: 'Login failed' })
   assert.deepEqual(events, [])
   for (const request of [apiFetch, apiDownload]) {
     await assert.rejects(request('/accounts'), { message: 'Unauthorized' })
@@ -52,6 +52,6 @@ test('startup uses the server session and fails closed on invalid checks', async
   }
   assert.equal(await checkAuthState(), 'error')
   const [url, opts] = fetch.mock.calls[0].arguments
-  assert.equal(url, '/api/auth/check')
+  assert.equal(url, '/api/auth/session')
   assert.equal(opts?.credentials, 'same-origin')
 })

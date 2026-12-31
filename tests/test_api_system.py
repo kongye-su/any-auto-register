@@ -38,16 +38,16 @@ def test_version_endpoint_reuses_release_until_cache_expires(client, monkeypatch
     monkeypatch.setattr(system_module, "requests", SimpleNamespace(get=fetch))
     now = 0.0
     monkeypatch.setattr(system_module, "time", SimpleNamespace(monotonic=lambda: now))
-    first = client.get("/api/version").json()
+    first = client.get("/api/system/version").json()
     assert first["current"] == "1.0.0"
     assert first["latest"]["tag"] == "1.2.0"
     assert len(first["latest"]["body"]) == 2000
     assert first["has_update"] is True
     now = 599
-    assert client.get("/api/version").json() == first
+    assert client.get("/api/system/version").json() == first
     assert len(calls) == 1
     now = 600
-    assert client.get("/api/version").json() == first
+    assert client.get("/api/system/version").json() == first
     assert len(calls) == 2
 
 
@@ -58,10 +58,10 @@ def test_solver_autostart_is_opt_in_and_applies_on_next_startup(client, monkeypa
 
     provider_factory.startup_all()
     assert starts == [False]
-    assert client.get("/api/solver/status").json() == {"running": False, "autostart": False}
-    assert client.patch("/api/solver/settings", json={"autostart": True}).json() == {"autostart": True}
+    assert client.get("/api/system/solver").json() == {"running": False, "autostart": False}
+    assert client.patch("/api/system/solver", json={"autostart": True}).json() == {"autostart": True}
     assert starts == [False]
-    assert client.get("/api/solver/status").json() == {"running": False, "autostart": True}
+    assert client.get("/api/system/solver").json() == {"running": False, "autostart": True}
     provider_factory.startup_all()
     assert starts == [False, True]
 

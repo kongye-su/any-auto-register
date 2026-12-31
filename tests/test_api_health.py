@@ -54,10 +54,10 @@ def test_ready(client):
 def test_auth_without_password(client, monkeypatch):
     monkeypatch.delenv("APP_PASSWORD", raising=False)
     assert client.get("/api/stats/overview").status_code == 200
-    assert client.get("/api/auth/check").json() == {"required": False, "authenticated": True}
-    assert client.post("/api/auth/login", json={}).json() == {"ok": True}
+    assert client.get("/api/auth/session").json() == {"required": False, "authenticated": True}
+    assert client.post("/api/auth/session", json={}).json() == {"ok": True}
     monkeypatch.setenv("APP_PASSWORD", "   ")
-    assert client.post("/api/auth/login").json() == {"ok": True}
+    assert client.post("/api/auth/session").json() == {"ok": True}
 
 
 def test_auth_with_password(client, monkeypatch):
@@ -67,13 +67,13 @@ def test_auth_with_password(client, monkeypatch):
     assert client.get(path, headers={"Authorization": "Bearer wrong"}).status_code == 401
     assert client.get(path, headers={"Authorization": "Bearer test-password"}).status_code == 401
 
-    login = client.post("/api/auth/login", json={"password": "test-password"})
-    assert login.status_code == 200
+    login = client.post("/api/auth/session", json={"password": "test-password"})
+    assert login.status_code == 201
     token = login.json()["token"]
     assert login.json()["ok"] is True
     assert token and token != "test-password"
     assert "test-password" not in token
-    assert client.get("/api/auth/check").json() == {"required": True, "authenticated": True}
+    assert client.get("/api/auth/session").json() == {"required": True, "authenticated": True}
     assert client.get(path).status_code == 200
 
     client.cookies.clear()

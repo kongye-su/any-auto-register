@@ -14,8 +14,8 @@
 
 ## 3. 认证、系统、健康与配置域 RESTful 整理
 
-- [ ] 3.1 重构 `api/auth.py` 将 `/api/auth/check`、`/api/auth/login`、`/api/auth/logout` 收敛为 `GET/POST/DELETE /api/auth/session`（登录开启密码时返回 `201`），更新 `AuthMiddleware` 公开路径白名单及强类型响应模型，同步更新 `tests/test_api_auth.py`、`tests/test_api_health.py` 与前端认证调用（`frontend/src/lib/utils.ts`、`frontend/src/App.tsx`、`frontend/test/auth.test.ts`）并验证全部通过
-- [ ] 3.2 重构 `api/system.py` 统一挂载至 `/api/system`（`GET /api/system/version`、`GET /api/system/solver`、`PATCH /api/system/solver`、`POST /api/system/solver/restarts`），并为 `api/health.py`、`api/config.py`、`api/stats.py` 补齐强类型 Pydantic 响应模型；同步更新 `tests/test_api_system.py`、`tests/test_api_stats.py` 及前端版本/Solver 调用并运行对应 pytest 与前端测试通过
+- [x] 3.1 重构 `api/auth.py` 将 `/api/auth/check`、`/api/auth/login`、`/api/auth/logout` 收敛为 `GET/POST/DELETE /api/auth/session`（登录开启密码时返回 `201`），更新 `AuthMiddleware` 公开路径白名单及强类型响应模型，同步更新 `tests/test_api_auth.py`、`tests/test_api_health.py` 与前端认证调用（`frontend/src/lib/utils.ts`、`frontend/src/App.tsx`、`frontend/test/auth.test.ts`）并验证全部通过
+- [x] 3.2 重构 `api/system.py` 统一挂载至 `/api/system`（`GET /api/system/version`、`GET /api/system/solver`、`PATCH /api/system/solver`、`POST /api/system/solver/restarts`），并为 `api/health.py`、`api/config.py`、`api/stats.py` 补齐强类型 Pydantic 响应模型；同步更新 `tests/test_api_system.py`、`tests/test_api_stats.py` 及前端版本/Solver 调用并运行对应 pytest 与前端测试通过
 
 ## 4. 账号、平台动作与 OAuth 域 RESTful 整理
 

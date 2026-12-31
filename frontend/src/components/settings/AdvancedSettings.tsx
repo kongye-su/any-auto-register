@@ -93,7 +93,7 @@ function SolverPanel() {
     setRestarting(true)
     setError('')
     try {
-      await apiFetch('/solver/restart', { method: 'POST' })
+      await apiFetch('/system/solver/restarts', { method: 'POST' })
     } catch {
       setError('无法重启 Solver')
       setRestarting(false)
@@ -104,7 +104,7 @@ function SolverPanel() {
     setSaving(true)
     setError('')
     try {
-      await apiFetch('/solver/settings', { method: 'PATCH', body: JSON.stringify({ autostart }) })
+      await apiFetch('/system/solver', { method: 'PATCH', body: JSON.stringify({ autostart }) })
       setStatus(current => current && { ...current, autostart })
     } catch {
       setError('无法保存 Solver 自启配置')
@@ -115,7 +115,7 @@ function SolverPanel() {
 
   useEffect(() => {
     let active = true
-    void apiFetch('/solver/status').then(value => {
+    void apiFetch('/system/solver').then(value => {
       if (active) setStatus(value)
     }, () => {
       if (active) setError('无法读取 Solver 状态')
@@ -130,7 +130,7 @@ function SolverPanel() {
     const deadline = Date.now() + 30_000
     const poll = async () => {
       try {
-        const value: SolverStatus = await apiFetch('/solver/status')
+        const value: SolverStatus = await apiFetch('/system/solver')
         if (!active) return
         setStatus(value)
         if (value.running || Date.now() >= deadline) {
