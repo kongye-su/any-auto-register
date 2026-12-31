@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 ALLOWED_IMPORTS: dict[str, set[str]] = {
-    "main.py": {"api", "app", "db", "platforms"},
+    "main.py": {"api", "app", "db"},
     "api": {"api", "app"},
     "app": {"app", "db", "platforms", "providers", "core"},
     "db": {"db", "core"},
@@ -65,6 +65,11 @@ def _is_allowed_app_provider_import(source: str, target: str) -> bool:
     return source == "app/providers/provider_factory.py" and target == "providers.captcha.solver_manager"
 
 
+def _is_allowed_app_platform_import(source: str, target: str) -> bool:
+    """Only app/platforms/ may import platforms (package root or platforms.base)."""
+    return source.startswith("app/platforms/") and target in {"platforms", "platforms.base"}
+
+
 def test_architecture_layers():
     paths = _project_modules(ROOT)
     modules = set(paths.values())
@@ -96,6 +101,9 @@ def test_architecture_layers():
                 violations[source, target].add(lineno)
             elif source_layer == "app" and target_layer == "providers":
                 if not _is_allowed_app_provider_import(source, target):
+                    violations[source, target].add(lineno)
+            elif source_layer == "app" and target_layer == "platforms":
+                if not _is_allowed_app_platform_import(source, target):
                     violations[source, target].add(lineno)
 
     new = violations.keys() - BASELINE_EXEMPTIONS

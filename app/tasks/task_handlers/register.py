@@ -5,7 +5,6 @@ from typing import Any
 
 from app.tasks.task_logger import TaskLogger
 from core.identity import normalize_identity_provider
-from platforms import get
 from core.schemas import TASK_STATUS_CANCELLED, TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED
 from app.platforms.platform_runtime import PlatformRuntime
 from app.providers.provider_factory import (
@@ -137,7 +136,7 @@ def execute_register_task(platform_name: str, payload: dict[str, Any], logger: T
         )
 
     try:
-        get(platform_name)
+        platforms.ensure_platform(platform_name)
     except Exception as exc:
         logger.log(f"致命错误: {exc}", level="error")
         logger.finish(TASK_STATUS_FAILED, error=str(exc))

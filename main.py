@@ -40,8 +40,8 @@ from api.task_logs import router as task_logs_router
 from api.tasks import router as tasks_router
 from db.database import init_db
 from db.provider_definitions_repository import ProviderDefinitionsRepository
+from app.platforms.platform_runtime import PlatformRuntime
 from app.providers.provider_factory import shutdown_all, startup_all
-from platforms import list_platforms
 from app.system.lifecycle_worker import lifecycle_worker
 from app.tasks.task_runtime import task_runtime
 
@@ -55,7 +55,7 @@ async def lifespan(app: FastAPI):
     init_db()
     seed_provider_definitions()
     print("[OK] 数据库初始化完成")
-    print(f"[OK] 已加载平台: {[p['name'] for p in list_platforms()]}")
+    print(f"[OK] 已加载平台: {[p.name for p in PlatformRuntime().list_platforms()]}")
     try:
         startup_all()
         task_runtime.start()

@@ -4,12 +4,11 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from app.tasks.task_commands import TaskCommandsService
-from platforms.base import OAuthWorker
 from core.datetime_utils import ensure_utc_datetime
 from core.schemas import AccountRecord
 from db.account_oauth_repository import AccountOAuthRepository
 from db.accounts_repository import AccountsRepository
-from app.platforms.platform_runtime import PlatformRuntime
+from app.platforms.platform_runtime import OAuthWorker, PlatformRuntime
 
 
 class GrokOAuthService:

@@ -202,6 +202,9 @@ class PlatformRuntime:
             config_all=config_store.get_all,
         )
 
+    def ensure_platform(self, platform: str) -> None:
+        get(platform)
+
     def create_registration_platform(
         self, platform: str, config: RegisterConfig, *, mailbox: MailboxProtocol | None,
     ) -> BasePlatform:

@@ -3,9 +3,9 @@ from __future__ import annotations
 from sqlalchemy import text
 from sqlmodel import Session
 
+from app.platforms.platform_runtime import PlatformRuntime
 from app.providers.provider_factory import is_solver_running
 from db.database import engine
-from platforms import list_platforms
 
 
 class HealthService:
@@ -25,8 +25,7 @@ class HealthService:
             db_error = str(exc)
 
         try:
-            platforms = list_platforms()
-            platform_count = len(platforms)
+            platform_count = len(PlatformRuntime().list_platforms())
             registry_ok = True
         except Exception as exc:
             platform_count = 0

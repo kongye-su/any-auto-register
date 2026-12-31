@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from app.platforms.platform_runtime import PlatformRuntime
 from app.tasks.task_commands import TaskCommandsService
-from platforms import get as get_platform
 from db.accounts_repository import AccountsRepository
 
 
@@ -32,7 +32,7 @@ class AccountChecksService:
             raise ValueError("Account IDs must be positive integers") from exc
 
         try:
-            get_platform(platform)
+            PlatformRuntime().ensure_platform(platform)
         except KeyError as exc:
             raise ValueError(f"Unsupported platform: {platform}") from exc
 
