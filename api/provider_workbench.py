@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from app.providers import api_keys, provider_service
+from app.providers import provider_service
 
 class _AdminRoute(APIRoute):
     def get_route_handler(self):
@@ -45,7 +45,6 @@ class MailboxWait(RequestBody):
     provider_key: str | None = None
     email: str = ""
     external_id: str = ""
-    extra: dict = Field(default_factory=dict)
     keyword: str = ""
     timeout: int = Field(default=120, ge=1, le=180)
     code_pattern: str | None = None
@@ -74,8 +73,7 @@ def _call(operation):
 
 @router.get("/providers")
 def list_providers():
-    items = api_keys.discover_providers(("mailbox", "sms"))
-    return {kind: [item for item in items if item["provider_type"] == kind] for kind in ("mailbox", "sms")}
+    return provider_service.list_workbench_providers()
 
 
 @router.get("/account-resources")
@@ -99,7 +97,7 @@ def allocate_mailbox(body: MailboxAllocate = Body(default_factory=MailboxAllocat
 def _mailbox_wait(body: MailboxWait, link: bool):
     result = _call(lambda: provider_service.wait_mailbox_target(
         session_id=body.session_id, account_resource_id=body.account_resource_id,
-        provider_key=body.provider_key, email=body.email, external_id=body.external_id, extra=body.extra,
+        provider_key=body.provider_key, email=body.email, external_id=body.external_id,
         keyword=body.keyword, timeout=body.timeout, code_pattern=body.code_pattern,
         ignore_existing=body.ignore_existing, link=link,
     ))
