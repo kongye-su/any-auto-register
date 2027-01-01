@@ -14,7 +14,10 @@ from urllib.parse import urlencode
 
 import requests
 
-from providers.mailbox.base import BaseMailbox, MailboxAccount
+from providers.mailbox.base import (
+    BaseMailbox, MailboxAccount, MailboxMessageDetail, MailboxMessageNotFoundError,
+    MailboxMessagePage, MailboxMessageSummary,
+)
 from providers._tls import mark_session_insecure, suppress_insecure_request_warning
 from providers import register_provider
 
@@ -107,8 +110,7 @@ class GenericHttpMailbox(BaseMailbox):
 
         # HTTP session（带 cookie jar，支持多步认证）
         self._session: requests.Session | None = None
-        self._email: str | None = None
-        self._authenticated = False
+        self._auth_vars: dict[str, str] | None = None
 
     def _build_pipeline(self, raw: dict | None) -> dict:
         """从 metadata 管道和 flat settings 合并构建最终管道配置。"""
@@ -241,7 +243,10 @@ class GenericHttpMailbox(BaseMailbox):
         with suppress_insecure_request_warning():
             resp = session.request(method, url, **kwargs)
 
-        resp_data = None
+        resp.raise_for_status()
+        if not 200 <= resp.status_code < 300:
+            raise requests.HTTPError(f"Generic HTTP mailbox: HTTP {resp.status_code}", response=resp)
+
         try:
             resp_data = resp.json()
         except Exception:
@@ -264,115 +269,123 @@ class GenericHttpMailbox(BaseMailbox):
 
         return resp_data
 
-    def _run_auth(self) -> None:
-        """执行认证步骤链（如果有）。"""
-        if self._authenticated:
-            return
-        auth_steps = self._pipeline.get("auth_steps") or []
-        for step in auth_steps:
-            self._execute_step(step)
-        self._authenticated = True
+    def _reset_vars(self) -> None:
+        if self._auth_vars is None:
+            self._vars = dict(self._settings)
+            for step in self._pipeline.get("auth_steps") or []:
+                self._execute_step(step)
+            self._auth_vars = dict(self._vars)
+        self._vars = dict(self._auth_vars)
 
-    # ── BaseMailbox 接口 ──────────────────────────────────────────────
-
-    def get_email(self) -> MailboxAccount:
-        self._run_auth()
-
-        email_mode = self._pipeline.get("email_mode", "fixed")
-
-        if email_mode == "fixed":
-            email = self._vars.get("email", "")
-            if not email:
-                raise RuntimeError("通用邮箱驱动: email_mode=fixed 但未配置 email")
-            self._email = email
-            return MailboxAccount(
-                email=email,
-                account_id=self._vars.get("account_id", ""),
-            )
+    def acquire_mailbox(self) -> MailboxAccount:
+        self._reset_vars()
+        email_mode = self._pipeline["email_mode"]
 
         if email_mode == "namespace_tag":
             import random
             import string
+
             namespace = self._vars.get("namespace", "")
             tag_prefix = self._vars.get("tag_prefix", "")
             suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=12))
             tag = f"{tag_prefix}.{suffix}" if tag_prefix else suffix
-            email = f"{namespace}.{tag}@inbox.testmail.app"
-            self._email = email
-            self._vars["email"] = email
-            self._vars["tag"] = tag
-            return MailboxAccount(email=email)
-
-        # email_mode == "generate"
-        create_step = self._pipeline.get("create_email")
-        if not create_step:
-            raise RuntimeError("通用邮箱驱动: email_mode=generate 但未配置 create_email 步骤")
-
-        # 多步创建（list of steps）
-        steps = create_step if isinstance(create_step, list) else [create_step]
-        for step in steps:
-            self._execute_step(step)
+            self._vars.update(email=f"{namespace}.{tag}@inbox.testmail.app", tag=tag)
+        elif email_mode == "generate":
+            create_step = self._pipeline.get("create_email")
+            if not create_step:
+                raise RuntimeError("Generic HTTP mailbox requires a create_email step in generate mode")
+            self._vars.pop("email", None)
+            self._vars.pop("external_id", None)
+            for step in create_step if isinstance(create_step, list) else [create_step]:
+                self._execute_step(step)
 
         email = self._vars.get("email", "")
         if not email:
-            raise RuntimeError("通用邮箱驱动: create_email 执行完成但未提取到 email")
-        self._email = email
+            raise RuntimeError("Generic HTTP mailbox pipeline did not supply an email")
+        metadata = {
+            key: value for key, value in self._vars.items()
+            if key not in self._settings and key not in {"email", "external_id", "session_token"}
+            and value != self._auth_vars.get(key)
+        }
         return MailboxAccount(
-            email=email,
-            account_id=self._vars.get("account_id", ""),
+            email=email, external_id=self._vars.get("external_id", ""),
+            extra={"metadata": metadata} if metadata else {},
         )
 
-    def get_current_ids(self, account: MailboxAccount) -> set:
-        self._run_auth()
-        self._vars["email"] = account.email
-        if account.account_id:
-            self._vars["account_id"] = account.account_id
+    def _set_account_vars(self, account: MailboxAccount) -> None:
+        self._reset_vars()
+        self._vars.update({
+            key: value for key, value in account.extra.get("metadata", {}).items()
+            if key not in self._settings and key != "session_token"
+        })
+        self._vars.update(email=account.email, external_id=account.external_id)
 
+    def _read_mailbox(self, account: MailboxAccount) -> list[dict]:
+        self._set_account_vars(account)
         list_step = self._pipeline.get("list_emails")
         if not list_step:
-            return set()
-
-        resp = self._execute_step(list_step)
-
-        list_path = self._pipeline.get("response_list_path", "")
-        id_field = self._pipeline.get("response_id_field", "id")
-
-        items = _deep_get(resp, list_path) if list_path else resp
+            raise RuntimeError("Generic HTTP mailbox requires a list_emails step")
+        items = _deep_get(self._execute_step(list_step), self._pipeline["response_list_path"])
         if not isinstance(items, list):
-            return set()
+            raise RuntimeError("Generic HTTP mailbox pipeline response must contain a message list")
+        return items
 
-        return {str(item.get(id_field, "")) for item in items if item.get(id_field)}
+    def _summary(self, item: dict) -> dict:
+        return {
+            "id": str(item.get(self._pipeline["response_id_field"]) or ""),
+            "subject": item.get("subject") or "",
+            "sender": item.get("sender") or item.get("from") or "",
+            "received_at": item.get("received_at") or item.get("receivedAt") or item.get("createdAt"),
+            "preview": item.get("preview") or "",
+        }
 
-    def _iter_new_messages(self, account: MailboxAccount, seen: set[str], keyword: str = ""):
-        self._run_auth()
-        self._vars["email"] = account.email
-        if account.account_id:
-            self._vars["account_id"] = account.account_id
+    def list_messages(self, account: MailboxAccount, *, limit: int = 20,
+                      cursor: str | None = None) -> MailboxMessagePage:
+        items = [item for item in self._read_mailbox(account) if item.get(self._pipeline["response_id_field"])]
+        start = int(cursor or 0)
+        end = start + limit
+        has_more = end < len(items)
+        return MailboxMessagePage(
+            items=[MailboxMessageSummary(**self._summary(item)) for item in items[start:end]],
+            has_more=has_more, next_cursor=str(end) if has_more else None,
+        )
 
-        list_step = self._pipeline.get("list_emails")
-        if not list_step:
-            raise RuntimeError("通用邮箱驱动: 未配置 list_emails 步骤")
+    def get_message(self, account: MailboxAccount, message_id: str) -> MailboxMessageDetail:
+        if not message_id:
+            raise MailboxMessageNotFoundError(message_id)
+        id_field = self._pipeline["response_id_field"]
+        if step := self._pipeline.get("get_detail"):
+            self._set_account_vars(account)
+            self._vars["message_id"] = message_id
+            try:
+                item = self._execute_step(step)
+            except requests.HTTPError as exc:
+                if exc.response is not None and exc.response.status_code == 404:
+                    raise MailboxMessageNotFoundError(message_id) from exc
+                raise
+            if item is None or item == {}:
+                raise MailboxMessageNotFoundError(message_id)
+            if not isinstance(item, dict):
+                raise RuntimeError("Generic HTTP mailbox detail response must contain a message object")
+            if id_field in item and str(item[id_field]) != message_id:
+                raise MailboxMessageNotFoundError(message_id)
+        else:
+            item = next((item for item in self._read_mailbox(account)
+                         if str(item.get(id_field)) == message_id and item.get(id_field) is not None), None)
+            if item is None:
+                raise MailboxMessageNotFoundError(message_id)
 
-        list_path = self._pipeline.get("response_list_path", "")
-        id_field = self._pipeline.get("response_id_field", "id")
-
-        resp = self._execute_step(list_step)
-        items = _deep_get(resp, list_path) if list_path else resp
-        detail_step = self._pipeline.get("get_detail")
-        for item in items if isinstance(items, list) else []:
-            mid = str(item.get(id_field, ""))
-            if not mid or mid in seen:
-                continue
-            seen.add(mid)
-            preview_fields = self._pipeline.get("response_body_fields", ["subject", "content", "html", "text", "body", "preview"])
-            if detail_step:
-                self._vars["message_id"] = mid
-                detail_resp = self._execute_step(detail_step)
-                detail_data = detail_resp if isinstance(detail_resp, dict) else {}
-            else:
-                detail_data = item
-            fields = preview_fields
-            text = " ".join(str(detail_data.get(field) or "") for field in fields)
-            if code := detail_data.get("verification_code"):
-                text = f"{text} {code}"
-            yield mid, text
+        summary = self._summary(item)
+        summary["id"] = message_id
+        body_text = item.get("body_text")
+        if body_text is None:
+            body_text = "\n".join(
+                str(item[field]) for field in self._pipeline["response_body_fields"]
+                if field not in {"subject", "html", "body_html", "preview"} and item.get(field)
+            )
+        code = item.get("verification_code")
+        return MailboxMessageDetail(
+            **summary, to=item.get("to") or "", body_text=body_text,
+            body_html=item.get("body_html") or item.get("html") or "",
+            metadata={"verification_code": code} if code is not None else {},
+        )

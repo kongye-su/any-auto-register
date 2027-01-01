@@ -1,7 +1,14 @@
 """DDGEmailMailbox email provider."""
-import re
+import imaplib
+from contextlib import contextmanager
+from email import policy
+from email.parser import BytesParser
+from email.utils import parsedate_to_datetime
 
-from providers.mailbox.base import BaseMailbox, MailboxAccount
+from providers.mailbox.base import (
+    BaseMailbox, MailboxAccount, MailboxMessageDetail, MailboxMessageNotFoundError,
+    MailboxMessagePage, MailboxMessageSummary,
+)
 from providers._tls import insecure_request
 from providers.mailbox.cfworker import CFWorkerMailbox
 from providers import register_provider
@@ -46,7 +53,6 @@ class DDGEmailMailbox(BaseMailbox):
         self.imap_host = imap_host
         self.imap_user = imap_user
         self.imap_pass = imap_pass
-        self._imap_baseline = None
         self.proxy = {"http": proxy, "https": proxy} if proxy else None
 
         # 自动推断 IMAP host
@@ -80,7 +86,7 @@ class DDGEmailMailbox(BaseMailbox):
             "referer": "https://duckduckgo.com/",
         }
 
-    def get_email(self) -> MailboxAccount:
+    def acquire_mailbox(self) -> MailboxAccount:
         import requests
         r = insecure_request(
             requests.post, self.DDG_API,
@@ -95,88 +101,111 @@ class DDGEmailMailbox(BaseMailbox):
             raise RuntimeError(f"DDG Email 创建别名失败: {r.text[:200]}")
         email = f"{address}@duck.com"
         print(f"[DDG Email] 创建别名: {email}")
-        return MailboxAccount(
-            email=email,
-            account_id=address,
-            extra={
-                "provider_resource": {
-                    "provider_type": "mailbox",
-                    "provider_name": "ddg_email",
-                    "resource_type": "mailbox",
-                    "resource_identifier": address,
-                    "handle": email,
-                    "display_name": email,
-                },
-            },
-        )
-
-    def get_current_ids(self, account: MailboxAccount) -> set:
-        if self.use_cfworker and self._cfworker:
-            return self._cfworker.get_current_ids(self._cfworker_account())
-        return set()
+        return MailboxAccount(email=email, external_id=address)
 
     def _cfworker_account(self) -> MailboxAccount:
-        return MailboxAccount(email=self.cfworker_email, account_id="")
+        return MailboxAccount(email=self.cfworker_email, external_id="")
+
+    def get_current_ids(self, account: MailboxAccount) -> set[str]:
+        if self._cfworker is not None:
+            return self._cfworker.get_current_ids(self._cfworker_account())
+        return super().get_current_ids(account)
 
     def wait_for_code(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None,
-                      code_pattern: str = None) -> str:
-        if self.use_cfworker and self._cfworker:
+                      timeout: int = 120, before_ids: set[str] | None = None,
+                      code_pattern: str | None = None) -> str:
+        if self._cfworker is not None:
             return self._cfworker.wait_for_code(
                 self._cfworker_account(), keyword, timeout, before_ids, code_pattern,
             )
         return super().wait_for_code(account, keyword, timeout, before_ids, code_pattern)
 
-    def _iter_new_messages(self, account: MailboxAccount, seen: set[str], keyword: str = ""):
-        if self.use_cfworker and self._cfworker:
-            for message_id, text in self._cfworker._fetch_messages(self._cfworker_account()):
-                if message_id and message_id not in seen:
-                    seen.add(message_id)
-                    yield message_id, text
-            return
+    def wait_for_link(self, account: MailboxAccount, keyword: str = "",
+                      timeout: int = 120, before_ids: set[str] | None = None) -> str:
+        if self._cfworker is not None:
+            return self._cfworker.wait_for_link(self._cfworker_account(), keyword, timeout, before_ids)
+        return super().wait_for_link(account, keyword, timeout, before_ids)
 
-        import imaplib
-        import email as email_lib
-
-        if not self.imap_user or not self.imap_pass:
-            raise RuntimeError("DDG Email 未配置 IMAP（ddg_imap_user / ddg_imap_pass），无法读取邮件")
-        connection = imaplib.IMAP4_SSL(self.imap_host, 993, timeout=10)
-        try:
+    @contextmanager
+    def _imap_inbox(self):
+        if not (self.imap_host and self.imap_user and self.imap_pass):
+            raise RuntimeError("DDG Email requires IMAP host, username and password to read mail")
+        with imaplib.IMAP4_SSL(self.imap_host, 993, timeout=10) as connection:
             if any(host in self.imap_host for host in ("163.com", "126.com", "yeah.net")):
                 imaplib.Commands["ID"] = ("NONAUTH", "AUTH", "SELECTED")
                 connection._simple_command("ID", '("name" "IMAPClient" "version" "1.0")')
             connection.login(self.imap_user, self.imap_pass)
-            connection.select("INBOX", readonly=True)
-            _, response = connection.search(None, "ALL")
-            ids = response[0].split() if response and response[0] else []
-            if self._imap_baseline is None:
-                self._imap_baseline = set(ids)
-                return
-            for message_id in reversed(ids[-30:]):
-                key = message_id.decode()
-                if key in seen or message_id in self._imap_baseline:
-                    continue
-                seen.add(key)
-                _, data = connection.fetch(message_id, "(RFC822)")
-                if not data or not data[0]:
-                    continue
-                message = email_lib.message_from_bytes(data[0][1])
-                to_addr = str(message.get("To", "") or "").lower()
-                from_addr = str(message.get("From", "") or "").lower()
-                if account.email.lower() not in to_addr and "openai" not in from_addr and "noreply" not in from_addr:
-                    continue
-                parts = [str(message.get("Subject", "") or "")]
-                for part in message.walk() if message.is_multipart() else [message]:
-                    if part.get_content_type() not in ("text/plain", "text/html"):
-                        continue
-                    payload = part.get_payload(decode=True)
-                    if payload:
-                        parts.append(payload.decode(part.get_content_charset() or "utf-8", errors="replace"))
-                text = " ".join(parts)
-                text = re.sub(r'<style[^>]*>.*?</style>|<script[^>]*>.*?</script>', "", text, flags=re.DOTALL | re.IGNORECASE)
-                yield key, re.sub(r"<[^>]+>", " ", text)
-        finally:
+            status, _ = connection.select("INBOX", readonly=True)
+            if status != "OK":
+                raise RuntimeError(f"DDG Email IMAP could not select INBOX: {status}")
+            yield connection
+
+    @staticmethod
+    def _imap_message(connection, uid: str, section: str):
+        status, data = connection.uid("FETCH", uid, f"(BODY.PEEK[{section}])")
+        if status != "OK":
+            raise RuntimeError(f"DDG Email IMAP FETCH failed: {status}")
+        for item in data or ():
+            if isinstance(item, tuple) and isinstance(item[1], bytes):
+                return BytesParser(policy=policy.default).parsebytes(item[1])
+        return None
+
+    @staticmethod
+    def _is_recipient(message, account: MailboxAccount) -> bool:
+        return any(
+            address.addr_spec.casefold() == account.email.casefold()
+            for header in message.get_all("To", []) for address in header.addresses
+        )
+
+    @staticmethod
+    def _summary(uid: str, message) -> dict:
+        received_at = None
+        if date := message.get("Date"):
             try:
-                connection.logout()
-            except Exception:
+                received_at = parsedate_to_datetime(str(date)).isoformat()
+            except ValueError:
                 pass
+        return {
+            "id": uid, "subject": str(message.get("Subject", "")),
+            "sender": str(message.get("From", "")), "received_at": received_at,
+        }
+
+    def list_messages(self, account: MailboxAccount, *, limit: int = 20,
+                      cursor: str | None = None) -> MailboxMessagePage:
+        if self._cfworker is not None:
+            return self._cfworker.list_messages(self._cfworker_account(), limit=limit, cursor=cursor)
+
+        before_uid = int(cursor) if cursor is not None else None
+        items = []
+        with self._imap_inbox() as connection:
+            status, data = connection.uid("SEARCH", None, "ALL")
+            if status != "OK":
+                raise RuntimeError(f"DDG Email IMAP SEARCH failed: {status}")
+            uids = (data[0] or b"").split() if data else []
+            for uid in reversed(uids):
+                if before_uid is not None and int(uid) >= before_uid:
+                    continue
+                key = uid.decode("ascii")
+                message = self._imap_message(connection, key, "HEADER.FIELDS (TO FROM SUBJECT DATE)")
+                if message is not None and self._is_recipient(message, account):
+                    if len(items) == limit:
+                        return MailboxMessagePage(items=items, has_more=True, next_cursor=items[-1].id)
+                    items.append(MailboxMessageSummary(**self._summary(key, message)))
+        return MailboxMessagePage(items=items)
+
+    def get_message(self, account: MailboxAccount, message_id: str) -> MailboxMessageDetail:
+        if self._cfworker is not None:
+            return self._cfworker.get_message(self._cfworker_account(), message_id)
+
+        with self._imap_inbox() as connection:
+            if not (message_id.isascii() and message_id.isdecimal() and int(message_id) > 0):
+                raise MailboxMessageNotFoundError(message_id)
+            message = self._imap_message(connection, message_id, "")
+        if message is None or not self._is_recipient(message, account):
+            raise MailboxMessageNotFoundError(message_id)
+        text = message.get_body(preferencelist=("plain",))
+        html = message.get_body(preferencelist=("html",))
+        return MailboxMessageDetail(
+            **self._summary(message_id, message), to=str(message.get("To", "")),
+            body_text=text.get_content() if text else "", body_html=html.get_content() if html else "",
+        )

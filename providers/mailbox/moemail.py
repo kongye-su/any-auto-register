@@ -1,7 +1,10 @@
 """MoeMailMailbox email provider."""
 from urllib.parse import urlencode, urlparse
 
-from providers.mailbox.base import BaseMailbox, MailboxAccount
+from providers.mailbox.base import (
+    BaseMailbox, MailboxAccount, MailboxMessageDetail, MailboxMessageNotFoundError,
+    MailboxMessagePage, MailboxMessageSummary,
+)
 from providers._tls import mark_session_insecure, suppress_insecure_request_warning
 from providers.mailbox._utils import normalize_api_base_url
 from providers import register_provider
@@ -34,11 +37,8 @@ class MoeMailMailbox(BaseMailbox):
         self._configured_username = str(username or "").strip()
         self._configured_password = str(password or "")
         self._configured_session_token = str(session_token or "").strip()
-        self._session_token = self._configured_session_token or None
-        self._email = None
+        self._session_token = None
         self._session = None
-        self._username = self._configured_username
-        self._password = self._configured_password
 
     def _new_session(self):
         import requests
@@ -68,29 +68,26 @@ class MoeMailMailbox(BaseMailbox):
             session.cookies.set(name, token, domain=domain, path="/")
             session.cookies.set(name, token, path="/")
 
-    def _login_with_existing_account(self) -> str:
-        s = self._new_session()
+    def _use_session_token(self, token: str) -> None:
+        if self._session is None or token != self._session_token:
+            session = self._new_session()
+            self._apply_session_token(session, token)
+            self._session = session
+            self._session_token = token
 
-        if self._configured_session_token:
-            self._apply_session_token(s, self._configured_session_token)
-            self._session = s
-            self._session_token = self._configured_session_token
-            print("[MoeMail] 使用已提供的 session-token")
-            return self._configured_session_token
-
-        if not (self._configured_username and self._configured_password):
-            raise RuntimeError("MoeMail 未配置可复用账号，请提供用户名密码或 session-token")
-
+    def _login(self, username: str, password: str, session=None) -> str:
+        s = session if session is not None else self._new_session()
         with suppress_insecure_request_warning():
             csrf_r = s.get(f"{self.api}/api/auth/csrf", timeout=10)
+        csrf_r.raise_for_status()
         csrf = csrf_r.json().get("csrfToken", "")
         with suppress_insecure_request_warning():
             login_resp = s.post(
                 f"{self.api}/api/auth/callback/credentials",
                 headers={"content-type": "application/x-www-form-urlencoded"},
                 data=urlencode({
-                    "username": self._configured_username,
-                    "password": self._configured_password,
+                    "username": username,
+                    "password": password,
                     "csrfToken": csrf,
                     "redirect": "false",
                     "callbackUrl": self.api,
@@ -98,35 +95,41 @@ class MoeMailMailbox(BaseMailbox):
                 allow_redirects=True,
                 timeout=15,
             )
-        self._session = s
-        self._username = self._configured_username
-        self._password = self._configured_password
+        login_resp.raise_for_status()
         token = self._extract_session_token(s)
-        if token:
-            self._session_token = token
-            print("[MoeMail] 使用手动注册账号登录成功")
-            return token
-        raise RuntimeError(
-            f"MoeMail 登录失败: 已提供用户名密码，但未获取到 session-token (HTTP {login_resp.status_code})"
-        )
+        if not token:
+            raise RuntimeError(f"MoeMail login failed: no session token (HTTP {login_resp.status_code})")
+        self._session = s
+        self._session_token = token
+        return token
 
-    def _ensure_session(self) -> str:
-        if self._session_token and self._session is not None:
-            return self._session_token
-        if self._configured_session_token or self._configured_username:
-            return self._login_with_existing_account()
-        return self._register_and_login()
+    def _ensure_read_session(self, account: MailboxAccount) -> None:
+        auth = account.extra.get("auth", {})
+        if token := auth.get("session_token"):
+            self._use_session_token(token)
+            return
+        if auth.get("username") and auth.get("password"):
+            token = self._login(auth["username"], auth["password"])
+        elif self._configured_session_token:
+            token = self._configured_session_token
+            self._use_session_token(token)
+        elif self._configured_username and self._configured_password:
+            token = self._login(self._configured_username, self._configured_password)
+        else:
+            raise RuntimeError("MoeMail authentication requires a session token or login credentials")
+        account.extra.setdefault("auth", {})["session_token"] = token
 
-    def _register_and_login(self) -> str:
+    def ensure_read_session(self, account: MailboxAccount) -> None:
+        """Initialize authentication and store the token in account.extra for persistence."""
+        self._ensure_read_session(account)
+
+    def _register_and_login(self) -> dict[str, str]:
         import random, string
 
         s = self._new_session()
         # 注册
         username = "".join(random.choices(string.ascii_lowercase + string.digits, k=12))
         password = "Test" + "".join(random.choices(string.digits, k=8)) + "!"
-        self._username = username
-        self._password = password
-        print(f"[MoeMail] 注册账号: {username} / {password}")
         with suppress_insecure_request_warning():
             r_reg = s.post(f"{self.api}/api/auth/register",
                 json={"username": username, "password": password, "turnstileToken": ""},
@@ -138,40 +141,17 @@ class MoeMailMailbox(BaseMailbox):
             except Exception:
                 register_error = r_reg.text
             raise RuntimeError(f"MoeMail 注册失败: {str(register_error).strip() or f'HTTP {r_reg.status_code}'}")
-        # 获取 CSRF
-        with suppress_insecure_request_warning():
-            csrf_r = s.get(f"{self.api}/api/auth/csrf", timeout=10)
-        csrf = csrf_r.json().get("csrfToken", "")
-        # 登录
-        with suppress_insecure_request_warning():
-            login_resp = s.post(f"{self.api}/api/auth/callback/credentials",
-                headers={"content-type": "application/x-www-form-urlencoded"},
-                data=urlencode({
-                    "username": username,
-                    "password": password,
-                    "csrfToken": csrf,
-                    "redirect": "false",
-                    "callbackUrl": self.api,
-                }),
-                allow_redirects=True, timeout=15)
-        self._session = s
-        token = self._extract_session_token(s)
-        if token:
-            self._session_token = token
-            print(f"[MoeMail] 登录成功")
-            return token
-        print(f"[MoeMail] 登录失败，cookies: {[c.name for c in s.cookies]}")
-        raise RuntimeError(
-            f"MoeMail 登录失败: 未获取到 session-token (HTTP {login_resp.status_code})"
-        )
+        return {"username": username, "password": password, "session_token": self._login(username, password, s)}
 
     # 优先用这些域名（信誉较好，不易被 AWS/Google 等拒绝）
     _PREFERRED_DOMAINS = ("sall.cc", "cnmlgb.de", "zhooo.org", "coolkid.icu")
 
-    def get_email(self) -> MailboxAccount:
-        self._session_token = self._configured_session_token or None
-        self._session = None
-        self._ensure_session()
+    def acquire_mailbox(self) -> MailboxAccount:
+        account = MailboxAccount(email="")
+        if self._configured_session_token or self._configured_username or self._configured_password:
+            self._ensure_read_session(account)
+        else:
+            account.extra["auth"] = self._register_and_login()
         import random, string
         name = "".join(random.choices(string.ascii_letters + string.digits, k=8))
         # 获取可用域名列表，优先选信誉好的域名，避免被 AWS 等平台拒绝
@@ -195,71 +175,74 @@ class MoeMailMailbox(BaseMailbox):
                 json={"name": name, "domain": domain, "expiryTime": 86400000},
                 timeout=15)
         data = r.json()
-        self._email = data.get("email", data.get("address", ""))
+        email = data.get("email", data.get("address", ""))
         email_id = data.get("id", "")
-        print(f"[MoeMail] 生成邮箱: {self._email} id={email_id} domain={domain} status={r.status_code}")
-        if not email_id:
+        print(f"[MoeMail] 生成邮箱: {email} id={email_id} domain={domain} status={r.status_code}")
+        if not 200 <= r.status_code < 300 or not email_id:
             print(f"[MoeMail] 生成失败: {data}")
             generate_error = data.get("error") or data.get("message") or r.text
             raise RuntimeError(f"MoeMail 生成邮箱失败: {str(generate_error).strip() or f'HTTP {r.status_code}'}")
-        if not self._email:
+        if not email:
             raise RuntimeError("MoeMail 生成邮箱失败: 返回结果缺少 email")
-        self._email_count = getattr(self, '_email_count', 0) + 1
-        return MailboxAccount(
-            email=self._email,
-            account_id=str(email_id),
-            extra={
-                "provider_account": {
-                    "provider_type": "mailbox",
-                    "provider_name": "moemail",
-                    "login_identifier": getattr(self, "_username", ""),
-                    "display_name": getattr(self, "_username", "") or self._email,
-                    "credentials": {
-                        "username": getattr(self, "_username", ""),
-                        "password": getattr(self, "_password", ""),
-                        "session_token": self._session_token,
-                    },
-                    "metadata": {
-                        "api_url": self.api,
-                        "email": self._email,
-                    },
-                },
-                "provider_resource": {
-                    "provider_type": "mailbox",
-                    "provider_name": "moemail",
-                    "resource_type": "mailbox",
-                    "resource_identifier": str(email_id),
-                    "handle": self._email,
-                    "display_name": self._email,
-                    "metadata": {
-                        "email": self._email,
-                        "api_url": self.api,
-                    },
-                },
-            },
+        account.email = email
+        account.external_id = str(email_id)
+        return account
+
+    def _read_mailbox(self, account: MailboxAccount) -> list[dict]:
+        self._ensure_read_session(account)
+        url = f"{self.api}/api/emails/{account.external_id}"
+        with suppress_insecure_request_warning():
+            response = self._session.get(url, timeout=10)
+        if response.status_code in (401, 403):
+            auth = account.extra["auth"]
+            username, password = auth.get("username"), auth.get("password")
+            if not (username and password):
+                if username and username != self._configured_username:
+                    response.raise_for_status()
+                username, password = self._configured_username, self._configured_password
+            if not (username and password):
+                response.raise_for_status()
+            auth["session_token"] = self._login(username, password)
+            with suppress_insecure_request_warning():
+                response = self._session.get(url, timeout=10)
+        response.raise_for_status()
+        if not 200 <= response.status_code < 300:
+            raise RuntimeError(f"MoeMail mailbox read failed (HTTP {response.status_code})")
+        messages = response.json()["messages"]
+        if not isinstance(messages, list):
+            raise RuntimeError("MoeMail mailbox response must contain a message list")
+        return messages
+
+    @staticmethod
+    def _summary(mail: dict) -> dict:
+        return {
+            "id": str(mail.get("id") or ""),
+            "subject": mail.get("subject") or "",
+            "sender": mail.get("sender") or mail.get("from") or "",
+            "received_at": mail.get("received_at") or mail.get("receivedAt") or mail.get("createdAt"),
+            "preview": mail.get("preview") or "",
+        }
+
+    def list_messages(self, account: MailboxAccount, *, limit: int = 20,
+                      cursor: str | None = None) -> MailboxMessagePage:
+        mails = [mail for mail in self._read_mailbox(account) if mail.get("id")]
+        start = int(cursor or 0)
+        end = start + limit
+        has_more = end < len(mails)
+        return MailboxMessagePage(
+            items=[MailboxMessageSummary(**self._summary(mail)) for mail in mails[start:end]],
+            has_more=has_more, next_cursor=str(end) if has_more else None,
         )
 
-    def get_current_ids(self, account: MailboxAccount) -> set:
-        try:
-            with suppress_insecure_request_warning():
-                r = self._session.get(f"{self.api}/api/emails/{account.account_id}", timeout=10)
-            return {str(m.get("id", "")) for m in r.json().get("messages", [])}
-        except Exception:
-            return set()
-
-    def _iter_new_messages(self, account: MailboxAccount, seen: set[str], keyword: str = ""):
-
-        with suppress_insecure_request_warning():
-            response = self._session.get(f"{self.api}/api/emails/{account.account_id}", timeout=10)
-        for message in response.json().get("messages", []):
-            message_id = str(message.get("id", ""))
-            if not message_id or message_id in seen:
-                continue
-            seen.add(message_id)
-            body = " ".join(str(message.get(key) or "") for key in ("content", "text", "body", "html", "subject"))
-            code = str(message.get("verification_code") or "")
-            yield message_id, f"{body} {code}"
-
-    def _extract_code(self, text: str, code_pattern: str) -> str:
-        code = text.rsplit(" ", 1)[-1]
-        return code if code.isdigit() and code != "None" else super()._extract_code(text, code_pattern)
+    def get_message(self, account: MailboxAccount, message_id: str) -> MailboxMessageDetail:
+        for mail in self._read_mailbox(account):
+            if mail.get("id") and str(mail["id"]) == message_id:
+                code = mail.get("verification_code")
+                return MailboxMessageDetail(
+                    **self._summary(mail), to=mail.get("to") or "",
+                    body_text=(mail.get("body_text") or mail.get("text") or mail.get("content")
+                               or mail.get("body") or ""),
+                    body_html=mail.get("body_html") or mail.get("html") or "",
+                    metadata={"verification_code": code} if code is not None else {},
+                )
+        raise MailboxMessageNotFoundError(message_id)
