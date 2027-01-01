@@ -40,92 +40,92 @@ class RequestBody(BaseModel):
 
 
 class MailboxAllocate(RequestBody):
-    provider_key: str | None = None
+    provider_key: str | None = Field(default=None, description="指定邮箱 Provider 标识（留空则使用默认配置）")
 
 
 class MailboxWait(RequestBody):
-    session_id: str | None = None
-    account_resource_id: StrictInt | None = None
-    provider_key: str | None = None
-    email: str = ""
-    external_id: str = ""
-    extra: dict = Field(default_factory=dict)
-    keyword: str = ""
-    timeout: int = Field(default=120, ge=1, le=180)
-    code_pattern: str | None = None
-    ignore_existing: StrictBool = True
+    session_id: str | None = Field(default=None, description="已有服务会话 ID（与 account_resource_id、外部直连三选一）")
+    account_resource_id: StrictInt | None = Field(default=None, description="账号关联邮箱资源 ID（服务端自动加载凭据）")
+    provider_key: str | None = Field(default=None, description="外部直连模式下的邮箱 Provider 标识")
+    email: str = Field(default="", description="外部直连模式下的邮箱地址")
+    external_id: str = Field(default="", description="外部直连模式下的上游资源 ID")
+    extra: dict = Field(default_factory=dict, description="外部直连附加参数对象")
+    keyword: str = Field(default="", description="邮件筛选关键词")
+    timeout: int = Field(default=120, ge=1, le=180, description="最长等待秒数（1-180）")
+    code_pattern: str | None = Field(default=None, description="自定义验证码提取正则表达式")
+    ignore_existing: StrictBool = Field(default=True, description="是否忽略请求前已存在的历史邮件")
 
 
 class SmsRent(RequestBody):
-    service: str
-    country: str = ""
-    provider_key: str | None = None
+    service: str = Field(description="接码业务代码")
+    country: str = Field(default="", description="国家/地区代码（留空由供应商默认或自动选国）")
+    provider_key: str | None = Field(default=None, description="指定接码 Provider 标识")
 
 
 class SmsAction(RequestBody):
-    session_id: str | None = None
-    provider_key: str | None = None
-    external_id: str | None = None
-    timeout: int = Field(default=120, ge=1, le=180)
+    session_id: str | None = Field(default=None, description="已有接码会话 ID（与 provider_key+external_id 二选一）")
+    provider_key: str | None = Field(default=None, description="外部直连模式下的接码 Provider 标识")
+    external_id: str | None = Field(default=None, description="外部直连模式下的上游 activation_id")
+    timeout: int = Field(default=120, ge=1, le=180, description="等待验证码超时秒数（1-180）")
 
 
 class ProviderOption(BaseModel):
-    provider_type: str
-    provider_key: str
-    label: str
-    description: str
-    is_default: bool
+    provider_type: str = Field(description="服务域类型")
+    provider_key: str = Field(description="Provider 标识键")
+    label: str = Field(description="展示名称")
+    description: str = Field(description="说明")
+    is_default: bool = Field(description="是否为默认 Provider")
 
 
 class ProviderOptions(BaseModel):
-    mailbox: list[ProviderOption]
-    sms: list[ProviderOption]
+    mailbox: list[ProviderOption] = Field(description="可用的邮箱 Provider 列表")
+    sms: list[ProviderOption] = Field(description="可用的接码 Provider 列表")
 
 
 class AccountResource(BaseModel):
-    id: int
-    account_id: int
-    account_email: str
-    platform: str
-    provider_type: str
-    provider_key: str
-    resource_id: str
-    resource_value: str
+    id: int = Field(description="资源记录 ID")
+    account_id: int = Field(description="所属账号 ID")
+    account_email: str = Field(description="所属账号邮箱")
+    platform: str = Field(description="所属平台")
+    provider_type: str = Field(description="服务域类型")
+    provider_key: str = Field(description="Provider 标识键")
+    resource_id: str = Field(description="上游资源 ID")
+    resource_value: str = Field(description="资源展示值（邮箱地址或手机号）")
 
 
 class AccountResourceList(BaseModel):
-    items: list[AccountResource]
-    total: int
+    items: list[AccountResource] = Field(description="匹配的账号关联资源列表（不含敏感凭据）")
+    total: int = Field(description="匹配总数")
 
 
 class MailboxAccount(BaseModel):
-    mailbox_id: str
-    session_id: str
-    email: str
-    provider_key: str
-    external_id: str
-    expires_at: datetime | None
+    mailbox_id: str = Field(description="邮箱会话句柄 ID")
+    session_id: str = Field(description="持久化会话 ID")
+    email: str = Field(description="分配得到的邮箱地址")
+    provider_key: str = Field(description="实际使用的邮箱 Provider 标识")
+    external_id: str = Field(description="上游邮箱外部 ID")
+    expires_at: datetime | None = Field(description="会话过期时间")
 
 
 class WaitResult(BaseModel):
-    code: str | None = None
-    link: str | None = None
-    provider_key: str | None = None
-    session_id: str | None = None
-    email: str | None = None
-    external_id: str | None = None
-    ok: bool | None = None
-    status: str | None = None
+    code: str | None = Field(default=None, description="提取到的验证码")
+    link: str | None = Field(default=None, description="提取到的验证链接")
+    provider_key: str | None = Field(default=None, description="实际使用的 Provider 标识")
+    session_id: str | None = Field(default=None, description="关联会话 ID")
+    email: str | None = Field(default=None, description="目标邮箱地址")
+    external_id: str | None = Field(default=None, description="上游资源 ID")
+    ok: bool | None = Field(default=None, description="状态类操作是否成功")
+    status: str | None = Field(default=None, description="更新后的会话状态")
 
 
 class SmsActivation(BaseModel):
-    id: str
-    session_id: str
-    phone_number: str
-    country: str
-    provider_key: str
-    external_id: str
-    expires_at: datetime | None
+    id: str = Field(description="接码会话句柄 ID")
+    session_id: str = Field(description="持久化会话 ID")
+    phone_number: str = Field(description="租用得到的手机号")
+    country: str = Field(description="号码所属国家代码")
+    provider_key: str = Field(description="实际使用的接码 Provider 标识")
+    external_id: str = Field(description="上游 activation_id")
+    expires_at: datetime | None = Field(description="会话过期时间")
 
 
 def _call(operation):
@@ -135,20 +135,20 @@ def _call(operation):
         raise HTTPException(_ERROR_STATUS[type(exc)], str(exc)) from exc
 
 
-@router.get("/providers", response_model=ProviderOptions, summary="List workbench providers")
+@router.get("/providers", response_model=ProviderOptions, summary="获取工作台可用的邮箱与接码 Provider")
 def list_providers():
     items = api_keys.discover_providers(("mailbox", "sms"))
     return {kind: [item for item in items if item["provider_type"] == kind] for kind in ("mailbox", "sms")}
 
 
-@router.get("/account-resources", response_model=AccountResourceList, summary="Search saved account resources")
+@router.get("/account-resources", response_model=AccountResourceList, summary="搜索已保存的账号邮箱资源")
 def list_account_resources(
     q: str = "", provider_type: str = "mailbox", limit: int = Query(default=30, ge=1, le=100),
 ):
     return _call(lambda: provider_service.list_account_resources(q, provider_type, limit))
 
 
-@router.post("/mailbox/accounts", response_model=MailboxAccount, status_code=status.HTTP_201_CREATED, summary="Allocate a mailbox account")
+@router.post("/mailbox/accounts", response_model=MailboxAccount, status_code=status.HTTP_201_CREATED, summary="在工作台分配新临时邮箱")
 def allocate_mailbox(body: MailboxAllocate = Body(default_factory=MailboxAllocate)):
     result = _call(lambda: provider_service.allocate_mailbox(api_key_id=None, provider_key=body.provider_key))
     return {
@@ -170,17 +170,17 @@ def _mailbox_wait(body: MailboxWait, link: bool):
             "provider_key": result["provider_key"], "session_id": result["session_id"], "email": result["email"]}
 
 
-@router.post("/mailbox/wait-code", response_model=WaitResult, summary="Wait for a mailbox verification code")
+@router.post("/mailbox/wait-code", response_model=WaitResult, summary="在工作台等待邮箱验证码")
 def wait_mailbox_code(body: MailboxWait):
     return _mailbox_wait(body, False)
 
 
-@router.post("/mailbox/wait-link", response_model=WaitResult, summary="Wait for a mailbox verification link")
+@router.post("/mailbox/wait-link", response_model=WaitResult, summary="在工作台等待邮箱验证链接")
 def wait_mailbox_link(body: MailboxWait):
     return _mailbox_wait(body, True)
 
 
-@router.post("/sms/activations", response_model=SmsActivation, status_code=status.HTTP_201_CREATED, summary="Rent an SMS activation")
+@router.post("/sms/activations", response_model=SmsActivation, status_code=status.HTTP_201_CREATED, summary="在工作台租用新接码号码")
 def rent_sms(body: SmsRent):
     result = _call(lambda: provider_service.rent_sms(
         api_key_id=None, service=body.service, country=body.country, provider_key=body.provider_key,
@@ -208,16 +208,16 @@ def _sms_action(body: SmsAction, action: str):
     return _call(lambda: provider_service.sms_external(body.provider_key, body.external_id, action))
 
 
-@router.post("/sms/wait-code", response_model=WaitResult, summary="Wait for an SMS verification code")
+@router.post("/sms/wait-code", response_model=WaitResult, summary="在工作台等待短信验证码")
 def wait_sms_code(body: SmsAction):
     return _sms_action(body, "wait_code")
 
 
-@router.post("/sms/complete", response_model=WaitResult, summary="Complete an SMS activation")
+@router.post("/sms/complete", response_model=WaitResult, summary="在工作台标记接码完成")
 def complete_sms(body: SmsAction):
     return _sms_action(body, "complete")
 
 
-@router.delete("/sms/activations", response_model=WaitResult, summary="Cancel an SMS activation")
+@router.delete("/sms/activations", response_model=WaitResult, summary="在工作台取消并释放接码号码")
 def cancel_sms(body: SmsAction):
     return _sms_action(body, "cancel")

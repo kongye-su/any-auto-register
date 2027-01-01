@@ -64,6 +64,7 @@ def test_domain_contract_and_drift(domain):
     for path, method in actual:
         operation = spec["paths"][path][method]
         assert operation["summary"] and operation["tags"]
+        assert re.search(r"[\u4e00-\u9fff]", operation["summary"]), (method, path, operation["summary"])
         for status, response in operation["responses"].items():
             content = response.get("content", {})
             if status.startswith("2") and "application/json" in content:
@@ -110,7 +111,7 @@ def test_frontend_api_paths_match_openapi():
 
 def test_schema_and_spa_routes_are_excluded():
     sample = FastAPI()
-    for path in ("/v1/docs", "/v1/openapi.json", "/api/openapi.json", "/{full_path:path}"):
+    for path in ("/v1/docs", "/v1/openapi.json", "/api/docs", "/api/openapi.json", "/{full_path:path}"):
         sample.get(path)(lambda: None)
     assert build_v1_openapi(sample)["paths"] == {}
     assert build_api_openapi(sample)["paths"] == {}
@@ -118,10 +119,14 @@ def test_schema_and_spa_routes_are_excluded():
 
 def test_v1_security_scopes_and_responses():
     spec = build_v1_openapi(app)
-    assert spec["components"]["securitySchemes"] == {
-        "ApiKeyAuth": {"type": "apiKey", "in": "header", "name": "X-API-Key"},
-        "BearerApiKeyAuth": {"type": "http", "scheme": "bearer"},
-    }
+    schemes = spec["components"]["securitySchemes"]
+    assert set(schemes) == {"ApiKeyAuth", "BearerApiKeyAuth"}
+    assert schemes["ApiKeyAuth"]["type"] == "apiKey"
+    assert schemes["ApiKeyAuth"]["in"] == "header"
+    assert schemes["ApiKeyAuth"]["name"] == "X-API-Key"
+    assert schemes["BearerApiKeyAuth"]["type"] == "http"
+    assert schemes["BearerApiKeyAuth"]["scheme"] == "bearer"
+    assert all(re.search(r"[\u4e00-\u9fff]", scheme.get("description", "")) for scheme in schemes.values())
     schemas = spec["components"]["schemas"]
     assert schemas["V1ErrorResponse"] == V1ErrorResponse.model_json_schema()
     assert "LoginRequest" not in schemas
@@ -146,10 +151,14 @@ def test_v1_security_scopes_and_responses():
 
 def test_management_security():
     spec = build_api_openapi(app)
-    assert spec["components"]["securitySchemes"] == {
-        "SessionCookieAuth": {"type": "apiKey", "in": "cookie", "name": "_auth"},
-        "SessionBearerAuth": {"type": "http", "scheme": "bearer"},
-    }
+    schemes = spec["components"]["securitySchemes"]
+    assert set(schemes) == {"SessionCookieAuth", "SessionBearerAuth"}
+    assert schemes["SessionCookieAuth"]["type"] == "apiKey"
+    assert schemes["SessionCookieAuth"]["in"] == "cookie"
+    assert schemes["SessionCookieAuth"]["name"] == "_auth"
+    assert schemes["SessionBearerAuth"]["type"] == "http"
+    assert schemes["SessionBearerAuth"]["scheme"] == "bearer"
+    assert all(re.search(r"[\u4e00-\u9fff]", scheme.get("description", "")) for scheme in schemes.values())
     protected = [{"SessionCookieAuth": []}, {"SessionBearerAuth": []}]
     public = {"/api/health", "/api/ready", "/api/auth/session"}
     for path, methods in spec["paths"].items():
@@ -172,6 +181,9 @@ def test_v1_schema_is_public_and_unaudited(monkeypatch):
     assert response.status_code == 200
     assert response.json() == build_v1_openapi(app)
     assert "docs-test-password" not in response.text
+    docs = client.get("/v1/docs")
+    assert docs.status_code == 200
+    assert "/v1/openapi.json" in docs.text
     with Session(engine) as session:
         assert session.exec(select(ApiCallLogModel)).first() is None
     assert client.get("/v1/providers").status_code == 401
@@ -183,13 +195,20 @@ def test_management_schema_uses_session_auth(monkeypatch):
     response = client.get("/api/openapi.json")
     assert response.status_code == 200
     assert response.json() == build_api_openapi(app)
+    docs = client.get("/api/docs")
+    assert docs.status_code == 200
+    assert "/api/openapi.json" in docs.text
     monkeypatch.setenv("APP_PASSWORD", "docs-test-password")
     assert client.get("/api/openapi.json").status_code == 401
+    assert client.get("/api/docs").status_code == 401
     login = client.post(app.url_path_for("auth_login"), json={"password": "docs-test-password"})
     assert login.is_success
     authenticated = client.get("/api/openapi.json")
     assert authenticated.status_code == 200
     assert authenticated.json() == response.json()
+    authenticated_docs = client.get("/api/docs")
+    assert authenticated_docs.status_code == 200
+    assert "/api/openapi.json" in authenticated_docs.text
 
 
 def test_deterministic_export(tmp_path):

@@ -7,7 +7,7 @@ import secrets
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -92,32 +92,32 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
 
 class LoginRequest(BaseModel):
-    password: str = ""
+    password: str = Field(default="", description="管理端访问密码（与环境变量 APP_PASSWORD 校验）")
 
 
 class SessionCheckResponse(BaseModel):
-    required: bool
-    authenticated: bool
+    required: bool = Field(description="当前服务是否启用了密码保护")
+    authenticated: bool = Field(description="当前请求是否已通过会话认证")
 
 
 class SessionCreatedResponse(BaseModel):
-    ok: bool
-    token: str | None = None
-    error: str | None = None
+    ok: bool = Field(description="登录是否成功")
+    token: str | None = Field(default=None, description="派生会话令牌（可用于 Authorization: Bearer，绝非明文密码）")
+    error: str | None = Field(default=None, description="失败原因说明")
 
 
 class SessionDeletedResponse(BaseModel):
-    ok: bool
+    ok: bool = Field(description="登出是否成功")
 
 
 class SessionErrorResponse(BaseModel):
-    ok: bool
-    error: str
+    ok: bool = Field(description="固定为 false")
+    error: str = Field(description="认证失败提示")
 
 
-@router.get("/session", response_model=SessionCheckResponse, summary="Check authentication session", tags=["auth"])
+@router.get("/session", response_model=SessionCheckResponse, summary="检查当前认证会话状态", tags=["auth"])
 def auth_check(request: Request):
-    """Return whether the app requires a password and whether the caller is authenticated."""
+    """返回服务是否要求密码登录，以及当前请求是否已携带有效会话凭据。"""
     password = _get_password()
     return {
         "required": bool(password),
@@ -125,8 +125,21 @@ def auth_check(request: Request):
     }
 
 
-@router.post("/session", response_model=SessionCreatedResponse, response_model_exclude_none=True, responses={200: {"model": SessionCreatedResponse}, 401: {"model": SessionErrorResponse}}, summary="Create authentication session", status_code=201, tags=["auth"])
+@router.post(
+    "/session",
+    response_model=SessionCreatedResponse,
+    response_model_exclude_none=True,
+    responses={
+        200: {"model": SessionCreatedResponse, "description": "未启用密码保护时直接返回成功"},
+        201: {"model": SessionCreatedResponse, "description": "密码校验通过，已签发会话令牌并写入 _auth Cookie"},
+        401: {"model": SessionErrorResponse, "description": "密码错误"},
+    },
+    summary="创建认证会话（登录）",
+    status_code=201,
+    tags=["auth"],
+)
 def auth_login(request: Request, response: Response, body: LoginRequest | None = None):
+    """校验管理密码，成功后返回派生会话令牌并下发 HttpOnly `_auth` Cookie。"""
     password = _get_password()
     if not password:
         response.status_code = 200
@@ -147,8 +160,9 @@ def auth_login(request: Request, response: Response, body: LoginRequest | None =
     return JSONResponse({"ok": False, "error": "密码错误"}, status_code=401)
 
 
-@router.delete("/session", response_model=SessionDeletedResponse, summary="Delete authentication session", tags=["auth"])
+@router.delete("/session", response_model=SessionDeletedResponse, summary="注销当前认证会话（登出）", tags=["auth"])
 def auth_logout(request: Request, response: Response):
+    """清除浏览器侧 `_auth` 会话 Cookie。"""
     response.delete_cookie(
         key=_COOKIE_NAME,
         path=_COOKIE_PATH,

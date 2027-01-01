@@ -130,7 +130,7 @@ class V1GatewayMiddleware:
         if (
             scope["type"] != "http"
             or not is_v1_path(scope["path"])
-            or (scope["method"] == "GET" and scope["path"] == "/v1/openapi.json")
+            or (scope["method"] == "GET" and scope["path"] in {"/v1/openapi.json", "/v1/docs"})
         ):
             await self.app(scope, receive, send)
             return
@@ -248,19 +248,20 @@ def _run(
 
 
 class ProviderInfo(BaseModel):
-    provider_type: str
-    provider_key: str
-    label: str
-    description: str
-    is_default: bool
+    provider_type: str = Field(description="服务域类型（mailbox/sms/captcha/proxy/vision）")
+    provider_key: str = Field(description="Provider 唯一标识键")
+    label: str = Field(description="Provider 展示名称")
+    description: str = Field(description="Provider 说明")
+    is_default: bool = Field(description="是否为该服务域的默认 Provider")
 
 
 class ProvidersResponse(BaseModel):
-    items: list[ProviderInfo]
+    items: list[ProviderInfo] = Field(description="当前 API Key 可访问的已启用 Provider 列表")
 
 
-@router.get("/providers", response_model=ProvidersResponse, tags=["Providers"], summary="List authorized providers")
+@router.get("/providers", response_model=ProvidersResponse, tags=["Providers"], summary="查询已授权的 Provider 列表")
 def discover_providers(request: Request, provider_type: str | None = None):
+    """按当前 API Key 权限范围返回已启用的外部服务 Provider，可选按服务域过滤。"""
     items = api_keys.discover_providers(request.state.scopes, provider_type)
     request.state.response_summary = {"count": len(items)}
     if provider_type in api_keys.PROVIDER_TYPES:
@@ -269,51 +270,52 @@ def discover_providers(request: Request, provider_type: str | None = None):
 
 
 class ProviderRequest(BaseModel):
-    provider_key: str | None = None
+    provider_key: str | None = Field(default=None, description="指定 Provider 标识；留空则按默认配置与回退策略自动选择")
 
 
 class MailboxAllocateRequest(ProviderRequest):
-    action: Literal["allocate"] = "allocate"
+    action: Literal["allocate"] = Field(default="allocate", description="固定动作标识 allocate")
 
 
 class MailboxAccountResponse(BaseModel):
-    mailbox_id: str
-    email: str
-    provider_key: str
-    expires_at: datetime
+    mailbox_id: str = Field(description="服务端生成的邮箱会话句柄（如 mbx_...）")
+    email: str = Field(description="分配得到的邮箱地址")
+    provider_key: str = Field(description="实际使用的邮箱 Provider 标识")
+    expires_at: datetime = Field(description="会话句柄过期时间（UTC）")
 
 
 class WaitRequest(BaseModel):
-    timeout: StrictInt = Field(default=120, ge=1, le=180)
+    timeout: StrictInt = Field(default=120, ge=1, le=180, description="最长等待秒数（1-180）")
 
 
 class MailboxWaitRequest(WaitRequest):
-    keyword: str = ""
-    ignore_existing: StrictBool = False
+    keyword: str = Field(default="", description="邮件筛选关键词（匹配发件人、主题或正文）")
+    ignore_existing: StrictBool = Field(default=False, description="为 true 时忽略等待前已存在的历史邮件")
 
 
 class MailboxCodeRequest(MailboxWaitRequest):
-    action: Literal["wait_code"] = "wait_code"
-    code_pattern: str | None = None
+    action: Literal["wait_code"] = Field(default="wait_code", description="固定动作标识 wait_code")
+    code_pattern: str | None = Field(default=None, description="自定义验证码提取正则表达式（可选）")
 
 
 class MailboxLinkRequest(MailboxWaitRequest):
-    action: Literal["wait_link"] = "wait_link"
+    action: Literal["wait_link"] = Field(default="wait_link", description="固定动作标识 wait_link")
 
 
 class CodeResponse(BaseModel):
-    code: str
+    code: str = Field(description="提取到的验证码")
 
 
 class LinkResponse(BaseModel):
-    link: str
+    link: str = Field(description="提取到的验证链接")
 
 
 @router.post(
     "/mailbox/accounts", status_code=201, response_model=MailboxAccountResponse,
-    tags=["Mailbox"], summary="Allocate a mailbox account", responses=_errors(502, 503),
+    tags=["Mailbox"], summary="分配临时邮箱账号", responses=_errors(502, 503),
 )
 def allocate_mailbox(request: Request, body: MailboxAllocateRequest = Body(default_factory=MailboxAllocateRequest)):
+    """分配一个临时邮箱并持久化会话句柄，用于后续等待验证码或验证链接。"""
     return _run(
         request,
         body.action,
@@ -325,11 +327,12 @@ def allocate_mailbox(request: Request, body: MailboxAllocateRequest = Body(defau
 
 @router.post(
     "/mailbox/accounts/{mailbox_id}/wait-code", response_model=CodeResponse, tags=["Mailbox"],
-    summary="Wait for an email verification code", responses=_errors(404, 501, 502, 504),
+    summary="等待邮箱验证码", responses=_errors(404, 501, 502, 504),
 )
 def wait_mailbox_code(
     mailbox_id: str, request: Request, body: MailboxCodeRequest = Body(default_factory=MailboxCodeRequest),
 ):
+    """阻塞轮询指定邮箱会话，直到收到匹配的验证码或超时。"""
     return _run(
         request,
         body.action,
@@ -348,11 +351,12 @@ def wait_mailbox_code(
 
 @router.post(
     "/mailbox/accounts/{mailbox_id}/wait-link", response_model=LinkResponse, tags=["Mailbox"],
-    summary="Wait for an email verification link", responses=_errors(404, 501, 502, 504),
+    summary="等待邮箱验证链接", responses=_errors(404, 501, 502, 504),
 )
 def wait_mailbox_link(
     mailbox_id: str, request: Request, body: MailboxLinkRequest = Body(default_factory=MailboxLinkRequest),
 ):
+    """阻塞轮询指定邮箱会话，直到提取到匹配的验证链接或超时。"""
     return _run(
         request,
         body.action,
@@ -369,31 +373,32 @@ def wait_mailbox_link(
 
 
 class TurnstileRequest(ProviderRequest):
-    action: Literal["solve_turnstile"] = "solve_turnstile"
-    page_url: str
-    site_key: str
+    action: Literal["solve_turnstile"] = Field(default="solve_turnstile", description="固定动作标识 solve_turnstile")
+    page_url: str = Field(description="目标页面 URL")
+    site_key: str = Field(description="Cloudflare Turnstile 站点密钥")
 
 
 class TurnstileResponse(BaseModel):
-    token: str
-    provider_key: str
+    token: str = Field(description="求解得到的 Turnstile Token")
+    provider_key: str = Field(description="实际使用的验证码 Provider 标识")
 
 
 class ImageCaptchaRequest(ProviderRequest):
-    action: Literal["solve_image"] = "solve_image"
-    image_b64: str
+    action: Literal["solve_image"] = Field(default="solve_image", description="固定动作标识 solve_image")
+    image_b64: str = Field(description="Base64 编码的验证码图片数据")
 
 
 class ImageCaptchaResponse(BaseModel):
-    text: str
-    provider_key: str
+    text: str = Field(description="识别出的图片验证码文本")
+    provider_key: str = Field(description="实际使用的验证码 Provider 标识")
 
 
 @router.post(
     "/captcha/turnstile", response_model=TurnstileResponse, tags=["Captcha"],
-    summary="Solve a Turnstile challenge", responses=_errors(501, 502, 503, 504),
+    summary="求解 Turnstile 验证码", responses=_errors(501, 502, 503, 504),
 )
 def solve_turnstile(request: Request, body: TurnstileRequest):
+    """调用已启用的验证码 Provider 求解 Cloudflare Turnstile 挑战。"""
     return _run(
         request,
         body.action,
@@ -405,9 +410,10 @@ def solve_turnstile(request: Request, body: TurnstileRequest):
 
 @router.post(
     "/captcha/image", response_model=ImageCaptchaResponse, tags=["Captcha"],
-    summary="Solve an image captcha", responses=_errors(501, 502, 503, 504),
+    summary="识别图片验证码", responses=_errors(501, 502, 503, 504),
 )
 def solve_image(request: Request, body: ImageCaptchaRequest):
+    """识别 Base64 图片验证码并返回识别文本。"""
     return _run(
         request,
         body.action,
@@ -418,32 +424,33 @@ def solve_image(request: Request, body: ImageCaptchaRequest):
 
 
 class SmsRentRequest(ProviderRequest):
-    action: Literal["rent"] = "rent"
-    service: str
-    country: str = ""
+    action: Literal["rent"] = Field(default="rent", description="固定动作标识 rent")
+    service: str = Field(description="接码目标业务代码（如各接码平台定义的 service code）")
+    country: str = Field(default="", description="国家/地区代码（留空则由 Provider 默认或自动选国）")
 
 
 class SmsActivationResponse(BaseModel):
-    id: str
-    phone_number: str
-    country: str
-    provider_key: str
-    expires_at: datetime
+    id: str = Field(description="服务端生成的接码会话句柄（如 sms_...）")
+    phone_number: str = Field(description="租用得到的手机号")
+    country: str = Field(description="号码所属国家/地区代码")
+    provider_key: str = Field(description="实际使用的接码 Provider 标识")
+    expires_at: datetime = Field(description="接码会话过期时间（UTC）")
 
 
 class SmsCodeRequest(WaitRequest):
-    action: Literal["wait_code"] = "wait_code"
+    action: Literal["wait_code"] = Field(default="wait_code", description="固定动作标识 wait_code")
 
 
 class SmsCompleteRequest(BaseModel):
-    action: Literal["complete"] = "complete"
+    action: Literal["complete"] = Field(default="complete", description="固定动作标识 complete")
 
 
 @router.post(
     "/sms/activations", status_code=201, response_model=SmsActivationResponse, tags=["SMS"],
-    summary="Rent an SMS number", responses=_errors(502, 503),
+    summary="租用接码手机号", responses=_errors(502, 503),
 )
 def rent_sms(request: Request, body: SmsRentRequest):
+    """向接码 Provider 申请一个临时手机号并创建持久化接码会话。"""
     return _run(
         request,
         body.action,
@@ -455,9 +462,10 @@ def rent_sms(request: Request, body: SmsRentRequest):
 
 @router.post(
     "/sms/activations/{activation_id}/wait-code", response_model=CodeResponse, tags=["SMS"],
-    summary="Wait for an SMS verification code", responses=_errors(404, 502, 504),
+    summary="等待短信验证码", responses=_errors(404, 502, 504),
 )
 def wait_sms_code(activation_id: str, request: Request, body: SmsCodeRequest = Body(default_factory=SmsCodeRequest)):
+    """阻塞轮询指定接码会话，直到收到短信验证码或超时。"""
     return _run(
         request,
         body.action,
@@ -469,11 +477,12 @@ def wait_sms_code(activation_id: str, request: Request, body: SmsCodeRequest = B
 
 @router.post(
     "/sms/activations/{activation_id}/complete", response_model=OkResponse, tags=["SMS"],
-    summary="Complete an SMS activation", responses=_errors(404, 502),
+    summary="标记接码完成", responses=_errors(404, 502),
 )
 def complete_sms(
     activation_id: str, request: Request, body: SmsCompleteRequest = Body(default_factory=SmsCompleteRequest),
 ):
+    """通知上游接码平台本次激活已完成，并关闭本地接码会话。"""
     return _run(
         request,
         body.action,
@@ -486,9 +495,10 @@ def complete_sms(
 
 @router.delete(
     "/sms/activations/{activation_id}", response_model=OkResponse, tags=["SMS"],
-    summary="Cancel an SMS activation", responses=_errors(404, 502),
+    summary="取消并释放接码号码", responses=_errors(404, 502),
 )
 def cancel_sms(activation_id: str, request: Request):
+    """向接码平台取消并释放已租用号码，同时将会话标记为已取消。"""
     return _run(
         request,
         "cancel",
@@ -500,20 +510,21 @@ def cancel_sms(activation_id: str, request: Request):
 
 
 class ProxyLeaseRequest(ProviderRequest):
-    action: Literal["acquire"] = "acquire"
-    allow_static_fallback: StrictBool = True
+    action: Literal["acquire"] = Field(default="acquire", description="固定动作标识 acquire")
+    allow_static_fallback: StrictBool = Field(default=True, description="动态代理不可用时是否允许回退到本地静态代理池")
 
 
 class ProxyLeaseResponse(BaseModel):
-    proxy_url: str
-    source: str
+    proxy_url: str = Field(description="获取到的可用代理地址（含协议、凭据与端口）")
+    source: str = Field(description="代理来源标识（动态 Provider 键或静态代理池）")
 
 
 @router.post(
     "/proxies/leases", response_model=ProxyLeaseResponse, tags=["Proxy"],
-    summary="Acquire a proxy lease", responses=_errors(503),
+    summary="获取代理租约", responses=_errors(503),
 )
 def acquire_proxy(request: Request, body: ProxyLeaseRequest = Body(default_factory=ProxyLeaseRequest)):
+    """从指定动态代理 Provider 或本地静态代理池获取一条可用代理地址。"""
     return _run(
         request,
         body.action,
@@ -524,24 +535,25 @@ def acquire_proxy(request: Request, body: ProxyLeaseRequest = Body(default_facto
 
 
 class VisionAnswerRequest(ProviderRequest):
-    action: Literal["answer"] = "answer"
-    prompt: str
-    images: list[str] = Field(min_length=1)
-    timeout: StrictInt = Field(default=60, ge=1, le=120)
+    action: Literal["answer"] = Field(default="answer", description="固定动作标识 answer")
+    prompt: str = Field(description="针对图片提出的问题提示词")
+    images: list[str] = Field(min_length=1, description="Base64 编码的图片列表（至少 1 张）")
+    timeout: StrictInt = Field(default=60, ge=1, le=120, description="识别超时秒数（1-120）")
 
 
 class VisionAnswerResponse(BaseModel):
-    answer: int | None
-    raw: str
-    error: str
-    provider_key: str
+    answer: int | None = Field(description="解析出的数字选项答案（无法解析时为 null）")
+    raw: str = Field(description="模型返回的原始文本内容")
+    error: str = Field(description="错误信息（成功时为空字符串）")
+    provider_key: str = Field(description="实际使用的视觉 Provider 标识")
 
 
 @router.post(
     "/vision/answers", response_model=VisionAnswerResponse, tags=["Vision"],
-    summary="Answer a question about images", responses=_errors(501, 502, 503, 504),
+    summary="多图视觉问答", responses=_errors(501, 502, 503, 504),
 )
 def answer_vision(request: Request, body: VisionAnswerRequest):
+    """提交提示词与多张图片给视觉 Provider，返回解析后的答案与原始响应。"""
     return _run(
         request,
         body.action,

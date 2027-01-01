@@ -22,12 +22,12 @@ The repository SHALL maintain two committed OpenAPI 3.1.0 YAML documents under `
 - **AND** public endpoints (`GET /api/health`, `GET /api/ready`, `GET/POST/DELETE /api/auth/session`) mark security as optional/empty while protected endpoints reference management authentication
 
 ### Requirement: FastAPI runtime exposes split OpenAPI JSON endpoints for v1 and management APIs
-The running backend application SHALL expose separate OpenAPI 3.1 JSON schemas at `GET /v1/openapi.json` (matching `docs/openapi-v1.yaml`) and `GET /api/openapi.json` (matching `docs/openapi-api.yaml`). `GET /v1/openapi.json` SHALL be readable without consuming an API key audit call and SHALL NOT leak management routes or secrets.
+The running backend application SHALL expose separate OpenAPI 3.1 JSON schemas at `GET /v1/openapi.json` (matching `docs/openapi-v1.yaml`) and `GET /api/openapi.json` (matching `docs/openapi-api.yaml`), along with domain-scoped interactive Swagger UI pages at `GET /v1/docs` and `GET /api/docs`. `GET /v1/openapi.json` and `GET /v1/docs` SHALL be readable without consuming an API key audit call and SHALL NOT leak management routes or secrets. All operations, tags, security schemes, and schema fields in both specifications SHALL carry Chinese descriptions for direct use in API tooling.
 
 #### Scenario: Runtime split OpenAPI JSON endpoints return domain-scoped schemas
-- **WHEN** a client requests `GET /v1/openapi.json` and `GET /api/openapi.json`
-- **THEN** `/v1/openapi.json` returns valid OpenAPI 3.1 JSON containing only `/v1/*` paths
-- **AND** `/api/openapi.json` returns valid OpenAPI 3.1 JSON containing only `/api/*` paths
+- **WHEN** a client requests `GET /v1/openapi.json`, `GET /v1/docs`, `GET /api/openapi.json`, and `GET /api/docs`
+- **THEN** `/v1/openapi.json` returns valid OpenAPI 3.1 JSON containing only `/v1/*` paths with Chinese summaries and field descriptions, and `/v1/docs` renders Swagger UI referencing `/v1/openapi.json` without API key auth or audit logs
+- **AND** `/api/openapi.json` returns valid OpenAPI 3.1 JSON containing only `/api/*` paths, and `/api/docs` renders Swagger UI referencing `/api/openapi.json` protected by management session authentication when `APP_PASSWORD` is configured
 
 ### Requirement: OpenAPI specifications are deterministically exported from code and protected by drift tests
 The project SHALL provide an export command (`scripts/export_openapi.py`) that deterministically generates both `docs/openapi-v1.yaml` and `docs/openapi-api.yaml` from the live FastAPI route definitions. An automated test suite SHALL verify that both committed YAML files conform to OpenAPI 3.1 structure (typed schemas, summaries, tags, and security schemes) and exactly match freshly exported schemas.

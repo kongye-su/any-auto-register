@@ -18,6 +18,7 @@ from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
@@ -138,9 +139,19 @@ def v1_openapi():
     return build_v1_openapi(app)
 
 
+@app.get("/v1/docs", include_in_schema=False)
+def v1_swagger_ui():
+    return get_swagger_ui_html(openapi_url="/v1/openapi.json", title=f"{app.title} - 外部服务 API (/v1)")
+
+
 @app.get("/api/openapi.json", include_in_schema=False)
 def api_openapi():
     return build_api_openapi(app)
+
+
+@app.get("/api/docs", include_in_schema=False)
+def api_swagger_ui():
+    return get_swagger_ui_html(openapi_url="/api/openapi.json", title=f"{app.title} - 管理端 API (/api)")
 
 
 _static_dir = os.path.join(os.path.dirname(__file__), "static")

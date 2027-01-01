@@ -1,13 +1,21 @@
 openapi: 3.1.0
 info:
-  title: Account Manager
+  title: Account Manager 管理端 API
+  description: '面向 Web 控制台与项目维护者的内部管理接口文档。
+
+
+    - 鉴权方式：开启 `APP_PASSWORD` 时，通过 `POST /api/auth/session` 获取 `_auth` HttpOnly Cookie
+    或 Bearer 会话令牌。
+
+    - 公开端点：`GET /api/health`、`GET /api/ready` 以及 `GET/POST/DELETE /api/auth/session`
+    无需登录即可访问。'
   version: 2.0.0
 paths:
   /api/accounts:
     get:
       tags:
       - accounts
-      summary: List accounts
+      summary: 分页查询账号列表
       operationId: list_accounts_api_accounts_get
       parameters:
       - name: platform
@@ -110,13 +118,13 @@ paths:
           title: Page Size
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AccountListResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -127,7 +135,7 @@ paths:
     post:
       tags:
       - accounts
-      summary: Create an account
+      summary: 新建账号记录
       operationId: create_account_api_accounts_post
       requestBody:
         required: true
@@ -137,7 +145,7 @@ paths:
               $ref: '#/components/schemas/AccountCreateRequest'
       responses:
         '201':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -149,7 +157,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Bad Request
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -160,7 +168,7 @@ paths:
     delete:
       tags:
       - accounts
-      summary: Delete accounts
+      summary: 批量删除账号
       operationId: delete_accounts_api_accounts_delete
       requestBody:
         required: true
@@ -170,7 +178,7 @@ paths:
               $ref: '#/components/schemas/AccountDeleteRequest'
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -182,7 +190,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Bad Request
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -194,11 +202,11 @@ paths:
     get:
       tags:
       - accounts
-      summary: Get account statistics
+      summary: 获取账号多维度统计
       operationId: get_stats_api_accounts_stats_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -210,7 +218,7 @@ paths:
     get:
       tags:
       - accounts
-      summary: Download an account CSV
+      summary: 导出账号 CSV 文件
       operationId: export_accounts_api_accounts_exports_get
       parameters:
       - name: platform
@@ -243,9 +251,10 @@ paths:
           title: Subscription Plan
       responses:
         '200':
-          description: Account export attachment
+          description: 账号导出文件流附件
           headers:
             Content-Disposition:
+              description: 下载文件名响应头
               schema:
                 type: string
           content:
@@ -254,7 +263,7 @@ paths:
                 type: string
                 format: binary
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -265,7 +274,7 @@ paths:
     post:
       tags:
       - accounts
-      summary: Export accounts in a selected format
+      summary: 按指定格式批量导出账号
       operationId: export_selected_accounts_api_accounts_exports_post
       requestBody:
         required: true
@@ -275,9 +284,10 @@ paths:
               $ref: '#/components/schemas/BatchExportRequest'
       responses:
         '200':
-          description: Account export attachment
+          description: 账号导出文件流附件
           headers:
             Content-Disposition:
+              description: 下载文件名响应头
               schema:
                 type: string
           content:
@@ -304,7 +314,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Bad Request
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -316,7 +326,7 @@ paths:
     post:
       tags:
       - accounts
-      summary: Import accounts from lines or platform data
+      summary: 批量导入账号
       operationId: import_accounts_api_accounts_imports_post
       requestBody:
         content:
@@ -326,13 +336,13 @@ paths:
         required: true
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AccountImportResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -344,7 +354,7 @@ paths:
     get:
       tags:
       - accounts
-      summary: Get an account
+      summary: 获取单个账号详情
       operationId: get_account_api_accounts__account_id__get
       parameters:
       - name: account_id
@@ -355,7 +365,7 @@ paths:
           title: Account Id
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -367,7 +377,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -378,7 +388,7 @@ paths:
     patch:
       tags:
       - accounts
-      summary: Update an account
+      summary: 更新单个账号信息
       operationId: update_account_api_accounts__account_id__patch
       parameters:
       - name: account_id
@@ -395,7 +405,7 @@ paths:
               $ref: '#/components/schemas/AccountUpdateRequest'
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -407,7 +417,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -418,7 +428,7 @@ paths:
     delete:
       tags:
       - accounts
-      summary: Delete an account
+      summary: 删除单个账号
       operationId: delete_account_api_accounts__account_id__delete
       parameters:
       - name: account_id
@@ -429,7 +439,7 @@ paths:
           title: Account Id
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -441,7 +451,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -453,7 +463,7 @@ paths:
     post:
       tags:
       - account-checks
-      summary: Queue an account check
+      summary: 提交账号有效性异步检测任务
       operationId: check_accounts_api_accounts_checks_post
       requestBody:
         content:
@@ -463,7 +473,7 @@ paths:
         required: true
       responses:
         '202':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -475,7 +485,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -487,7 +497,7 @@ paths:
     get:
       tags:
       - actions
-      summary: List platform actions
+      summary: 获取平台可用扩展动作列表
       operationId: list_actions_api_platforms__platform__actions_get
       parameters:
       - name: platform
@@ -498,7 +508,7 @@ paths:
           title: Platform
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -510,7 +520,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -522,7 +532,7 @@ paths:
     get:
       tags:
       - actions
-      summary: List platform capabilities
+      summary: 获取平台支持的能力标识列表
       operationId: list_capabilities_api_platforms__platform__capabilities_get
       parameters:
       - name: platform
@@ -533,7 +543,7 @@ paths:
           title: Platform
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -549,7 +559,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -561,7 +571,7 @@ paths:
     post:
       tags:
       - actions
-      summary: Queue an account action
+      summary: 为指定账号提交平台扩展动作任务
       operationId: execute_action_api_accounts__account_id__actions__action_id__post
       parameters:
       - name: account_id
@@ -584,7 +594,7 @@ paths:
               $ref: '#/components/schemas/ActionRequest'
       responses:
         '202':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -596,7 +606,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -609,7 +619,7 @@ paths:
       tags:
       - provider-api-admin
       - api-keys
-      summary: List API keys
+      summary: 查询外部服务 API Key 列表
       operationId: list_keys_api_api_keys_get
       parameters:
       - name: search
@@ -642,13 +652,13 @@ paths:
           title: Scope
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiKeyList'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -660,7 +670,7 @@ paths:
       tags:
       - provider-api-admin
       - api-keys
-      summary: Create an API key
+      summary: 创建外部服务 API Key
       operationId: create_key_api_api_keys_post
       requestBody:
         required: true
@@ -670,13 +680,13 @@ paths:
               $ref: '#/components/schemas/KeyCreate'
       responses:
         '201':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiKeyItem'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -689,7 +699,7 @@ paths:
       tags:
       - provider-api-admin
       - api-keys
-      summary: Update an API key
+      summary: 更新外部服务 API Key
       operationId: update_key_api_api_keys__key_id__patch
       parameters:
       - name: key_id
@@ -706,13 +716,13 @@ paths:
               $ref: '#/components/schemas/KeyPatch'
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiKeyItem'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -724,7 +734,7 @@ paths:
       tags:
       - provider-api-admin
       - api-keys
-      summary: Delete an API key
+      summary: 删除外部服务 API Key
       operationId: delete_key_api_api_keys__key_id__delete
       parameters:
       - name: key_id
@@ -735,13 +745,13 @@ paths:
           title: Key Id
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/OkResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -754,7 +764,7 @@ paths:
       tags:
       - provider-api-admin
       - provider-api-audit
-      summary: Get provider API statistics
+      summary: 获取对外 /v1 服务调用统计
       operationId: get_stats_api_provider_api_stats_get
       parameters:
       - name: days
@@ -775,13 +785,13 @@ paths:
           title: Api Key Id
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProviderStats'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -794,7 +804,7 @@ paths:
       tags:
       - provider-api-admin
       - provider-api-audit
-      summary: List provider API logs
+      summary: 分页查询对外 /v1 调用审计日志
       operationId: list_logs_api_provider_api_logs_get
       parameters:
       - name: api_key_id
@@ -875,13 +885,13 @@ paths:
           title: Page Size
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaginatedResponse_ProviderLog_'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -893,7 +903,7 @@ paths:
       tags:
       - provider-api-admin
       - provider-api-audit
-      summary: Delete old provider API logs
+      summary: 清理历史 /v1 调用审计日志
       operationId: prune_logs_api_provider_api_logs_delete
       parameters:
       - name: before_days
@@ -904,13 +914,13 @@ paths:
           title: Before Days
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeletedCountResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -923,7 +933,7 @@ paths:
       tags:
       - provider-api-admin
       - provider-api-audit
-      summary: List provider sessions
+      summary: 分页查询 Provider 服务会话列表
       operationId: list_sessions_api_provider_api_sessions_get
       parameters:
       - name: provider_type
@@ -968,13 +978,13 @@ paths:
           title: Page Size
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaginatedResponse_ProviderSession_'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -987,13 +997,12 @@ paths:
       tags:
       - auth
       - auth
-      summary: Check authentication session
-      description: Return whether the app requires a password and whether the caller
-        is authenticated.
+      summary: 检查当前认证会话状态
+      description: 返回服务是否要求密码登录，以及当前请求是否已携带有效会话凭据。
       operationId: auth_check_api_auth_session_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1003,7 +1012,8 @@ paths:
       tags:
       - auth
       - auth
-      summary: Create authentication session
+      summary: 创建认证会话（登录）
+      description: 校验管理密码，成功后返回派生会话令牌并下发 HttpOnly `_auth` Cookie。
       operationId: auth_login_api_auth_session_post
       requestBody:
         content:
@@ -1015,25 +1025,25 @@ paths:
               title: Body
       responses:
         '201':
-          description: Successful Response
+          description: 密码校验通过，已签发会话令牌并写入 _auth Cookie
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SessionCreatedResponse'
         '200':
-          description: OK
+          description: 未启用密码保护时直接返回成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SessionCreatedResponse'
         '401':
-          description: Unauthorized
+          description: 密码错误
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SessionErrorResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1043,11 +1053,12 @@ paths:
       tags:
       - auth
       - auth
-      summary: Delete authentication session
+      summary: 注销当前认证会话（登出）
+      description: 清除浏览器侧 `_auth` 会话 Cookie。
       operationId: auth_logout_api_auth_session_delete
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1058,11 +1069,11 @@ paths:
       tags:
       - config
       - config
-      summary: Get application configuration
+      summary: 获取全局应用配置
       operationId: get_config_api_config_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1077,7 +1088,7 @@ paths:
       tags:
       - config
       - config
-      summary: Update application configuration
+      summary: 更新全局应用配置
       operationId: update_config_api_config_put
       requestBody:
         content:
@@ -1087,13 +1098,13 @@ paths:
         required: true
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConfigUpdateResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1106,11 +1117,11 @@ paths:
       tags:
       - config
       - config
-      summary: Get configuration options
+      summary: 获取配置可选项与元数据
       operationId: get_config_options_api_config_options_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1123,11 +1134,12 @@ paths:
       tags:
       - health
       - health
-      summary: Check service health
+      summary: 存活健康检查
+      description: 轻量级存活探针，免认证访问。
       operationId: health_api_health_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1138,11 +1150,12 @@ paths:
       tags:
       - health
       - health
-      summary: Check service readiness
+      summary: 服务就绪检查
+      description: 检查数据库、平台注册表与内置 Solver 的就绪状态，免认证访问。
       operationId: ready_api_ready_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1152,11 +1165,11 @@ paths:
     get:
       tags:
       - lifecycle
-      summary: Get lifecycle settings
+      summary: 获取生命周期策略配置
       operationId: get_settings_api_lifecycle_settings_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1167,7 +1180,7 @@ paths:
     patch:
       tags:
       - lifecycle
-      summary: Update lifecycle settings
+      summary: 更新生命周期策略配置
       operationId: update_settings_api_lifecycle_settings_patch
       requestBody:
         content:
@@ -1177,13 +1190,13 @@ paths:
         required: true
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/LifecycleSettingsResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1195,7 +1208,7 @@ paths:
     post:
       tags:
       - lifecycle
-      summary: Run account validity checks
+      summary: 手动触发账号有效性批量检测
       description: 手动触发账号有效性批量检测。
       operationId: trigger_validity_check_api_lifecycle_validity_checks_post
       requestBody:
@@ -1206,13 +1219,13 @@ paths:
         required: true
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/LifecycleCountsResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1224,7 +1237,7 @@ paths:
     post:
       tags:
       - lifecycle
-      summary: Refresh account tokens
+      summary: 手动触发即将过期令牌批量刷新
       description: 手动触发 token 批量刷新。
       operationId: trigger_token_refresh_api_lifecycle_token_refreshes_post
       requestBody:
@@ -1235,13 +1248,13 @@ paths:
         required: true
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/LifecycleCountsResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1253,7 +1266,7 @@ paths:
     post:
       tags:
       - lifecycle
-      summary: Flag expiring trials
+      summary: 手动触发试用期到期预警扫描
       description: 手动触发过期预警扫描。
       operationId: trigger_expiry_warning_api_lifecycle_trial_warnings_post
       requestBody:
@@ -1264,13 +1277,13 @@ paths:
         required: true
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/LifecycleCountsResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1282,12 +1295,12 @@ paths:
     get:
       tags:
       - lifecycle
-      summary: Get lifecycle status
+      summary: 获取生命周期管理器运行状态
       description: 返回生命周期管理器运行状态。
       operationId: lifecycle_status_api_lifecycle_status_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1299,7 +1312,7 @@ paths:
     post:
       tags:
       - oauth
-      summary: Queue a Grok OAuth task
+      summary: 提交 Grok OAuth 授权/刷新任务
       operationId: authorize_grok_accounts_api_platforms_grok_oauth_tasks_post
       requestBody:
         content:
@@ -1309,7 +1322,7 @@ paths:
         required: true
       responses:
         '202':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1321,7 +1334,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1333,11 +1346,11 @@ paths:
     get:
       tags:
       - platforms
-      summary: List platforms
+      summary: 获取已注册平台列表
       operationId: list_platforms_api_platforms_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1352,7 +1365,7 @@ paths:
     get:
       tags:
       - provider-definitions
-      summary: List provider definitions
+      summary: 获取指定服务域的 Provider 定义列表
       operationId: list_provider_definitions_api_provider_definitions_get
       parameters:
       - name: provider_type
@@ -1363,7 +1376,7 @@ paths:
           title: Provider Type
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1373,7 +1386,7 @@ paths:
                 title: Response List Provider Definitions Api Provider Definitions
                   Get
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1384,7 +1397,7 @@ paths:
     post:
       tags:
       - provider-definitions
-      summary: Create provider definition
+      summary: 新增自定义 Provider 定义
       operationId: create_provider_definition_api_provider_definitions_post
       requestBody:
         required: true
@@ -1394,13 +1407,13 @@ paths:
               $ref: '#/components/schemas/ProviderDefinitionRequest'
       responses:
         '201':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SavedProviderDefinition'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1412,7 +1425,7 @@ paths:
     get:
       tags:
       - provider-definitions
-      summary: List provider driver templates
+      summary: 获取指定服务域的驱动模板列表
       operationId: list_provider_drivers_api_provider_definitions_drivers_get
       parameters:
       - name: provider_type
@@ -1423,7 +1436,7 @@ paths:
           title: Provider Type
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1433,7 +1446,7 @@ paths:
                 title: Response List Provider Drivers Api Provider Definitions Drivers
                   Get
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1445,7 +1458,7 @@ paths:
     put:
       tags:
       - provider-definitions
-      summary: Update provider definition
+      summary: 更新指定 Provider 定义
       operationId: save_provider_definition_api_provider_definitions__definition_id__put
       parameters:
       - name: definition_id
@@ -1463,7 +1476,7 @@ paths:
               $ref: '#/components/schemas/ProviderDefinitionRequest'
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1475,7 +1488,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1486,7 +1499,7 @@ paths:
     delete:
       tags:
       - provider-definitions
-      summary: Delete provider definition
+      summary: 删除指定 Provider 定义
       operationId: delete_provider_definition_api_provider_definitions__definition_id__delete
       parameters:
       - name: definition_id
@@ -1497,7 +1510,7 @@ paths:
           title: Definition Id
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1509,7 +1522,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1521,11 +1534,11 @@ paths:
     get:
       tags:
       - provider-settings
-      summary: List Instant Mail domains
+      summary: 获取 Instant Mail 可用邮箱域名列表
       operationId: get_instant_mail_domains_api_providers_mailbox_instant_mail_domains_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1547,7 +1560,7 @@ paths:
     get:
       tags:
       - provider-settings
-      summary: List provider settings
+      summary: 获取指定服务域的 Provider 配置列表
       operationId: list_provider_settings_api_provider_settings_get
       parameters:
       - name: provider_type
@@ -1558,7 +1571,7 @@ paths:
           title: Provider Type
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1567,7 +1580,7 @@ paths:
                   $ref: '#/components/schemas/ProviderSettingResponse'
                 title: Response List Provider Settings Api Provider Settings Get
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1578,7 +1591,7 @@ paths:
     post:
       tags:
       - provider-settings
-      summary: Create provider setting
+      summary: 创建 Provider 实例配置
       operationId: create_provider_setting_api_provider_settings_post
       requestBody:
         required: true
@@ -1588,7 +1601,7 @@ paths:
               $ref: '#/components/schemas/ProviderSettingCreateRequest'
       responses:
         '201':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1600,7 +1613,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Bad Request
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1612,7 +1625,7 @@ paths:
     put:
       tags:
       - provider-settings
-      summary: Update provider setting
+      summary: 更新指定 Provider 实例配置
       operationId: save_provider_setting_api_provider_settings__definition_id__put
       parameters:
       - name: definition_id
@@ -1629,7 +1642,7 @@ paths:
               $ref: '#/components/schemas/ProviderSettingUpdateRequest'
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1641,7 +1654,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Bad Request
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1652,7 +1665,7 @@ paths:
     delete:
       tags:
       - provider-settings
-      summary: Delete provider setting
+      summary: 删除指定 Provider 实例配置
       operationId: delete_provider_setting_api_provider_settings__definition_id__delete
       parameters:
       - name: definition_id
@@ -1663,7 +1676,7 @@ paths:
           title: Definition Id
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1675,7 +1688,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1687,7 +1700,7 @@ paths:
     post:
       tags:
       - provider-settings
-      summary: Test provider configuration
+      summary: 测试 Provider 配置连通性
       operationId: test_provider_api_provider_settings_tests_post
       requestBody:
         content:
@@ -1697,7 +1710,7 @@ paths:
         required: true
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1706,7 +1719,7 @@ paths:
                 - $ref: '#/components/schemas/ProviderTestFailure'
                 title: Response Test Provider Api Provider Settings Tests Post
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1718,11 +1731,11 @@ paths:
     get:
       tags:
       - proxies
-      summary: List proxies
+      summary: 获取静态代理池列表
       operationId: list_proxies_api_proxies_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1736,7 +1749,7 @@ paths:
     post:
       tags:
       - proxies
-      summary: Create proxy
+      summary: 新增单个静态代理
       operationId: create_proxy_api_proxies_post
       requestBody:
         required: true
@@ -1746,7 +1759,7 @@ paths:
               $ref: '#/components/schemas/ProxyCreateRequest'
       responses:
         '201':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1758,7 +1771,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Bad Request
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1769,7 +1782,8 @@ paths:
     delete:
       tags:
       - proxies
-      summary: Delete proxies
+      summary: 清空代理池或删除无效代理
+      description: 不传 `status` 时清空全部代理；传 `status=invalid` 时仅删除无效代理。
       operationId: delete_proxies_api_proxies_delete
       parameters:
       - name: status
@@ -1783,13 +1797,13 @@ paths:
           title: Status
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeletedCountResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1801,7 +1815,7 @@ paths:
     post:
       tags:
       - proxies
-      summary: Create proxies in batch
+      summary: 批量导入静态代理
       operationId: bulk_create_proxies_api_proxies_batch_post
       requestBody:
         content:
@@ -1811,13 +1825,13 @@ paths:
         required: true
       responses:
         '201':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProxyBatchResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1829,7 +1843,7 @@ paths:
     delete:
       tags:
       - proxies
-      summary: Delete proxy
+      summary: 删除单个静态代理
       operationId: delete_proxy_api_proxies__proxy_id__delete
       parameters:
       - name: proxy_id
@@ -1840,7 +1854,7 @@ paths:
           title: Proxy Id
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1852,7 +1866,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1863,7 +1877,7 @@ paths:
     patch:
       tags:
       - proxies
-      summary: Update proxy active state
+      summary: 幂等更新代理启用状态
       operationId: update_proxy_api_proxies__proxy_id__patch
       parameters:
       - name: proxy_id
@@ -1880,7 +1894,7 @@ paths:
               $ref: '#/components/schemas/ProxyActiveRequest'
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1892,7 +1906,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1904,11 +1918,11 @@ paths:
     post:
       tags:
       - proxies
-      summary: Start proxy checks
+      summary: 提交代理池连通性检测任务
       operationId: check_proxies_api_proxies_checks_post
       responses:
         '202':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1920,7 +1934,7 @@ paths:
     get:
       tags:
       - sms
-      summary: List SMS provider countries
+      summary: 获取接码供应商支持的国家列表
       operationId: sms_countries_api_providers_sms__provider_key__countries_get
       parameters:
       - name: provider_key
@@ -1934,7 +1948,7 @@ paths:
           title: Provider Key
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1946,7 +1960,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Bad Gateway
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -1958,7 +1972,7 @@ paths:
     get:
       tags:
       - sms
-      summary: List SMS provider services
+      summary: 获取接码供应商支持的业务列表
       operationId: sms_services_api_providers_sms__provider_key__services_get
       parameters:
       - name: provider_key
@@ -1979,7 +1993,7 @@ paths:
           title: Country
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -1991,7 +2005,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Bad Gateway
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2003,7 +2017,7 @@ paths:
     post:
       tags:
       - sms
-      summary: Query SMS provider balance
+      summary: 查询接码供应商账户余额
       operationId: sms_balance_api_providers_sms__provider_key__balance_post
       parameters:
       - name: provider_key
@@ -2025,7 +2039,7 @@ paths:
               title: Body
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2043,7 +2057,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Bad Gateway
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2055,7 +2069,7 @@ paths:
     post:
       tags:
       - sms
-      summary: Query SMS provider prices
+      summary: 查询接码供应商实时价格与库存
       operationId: sms_prices_api_providers_sms__provider_key__prices_post
       parameters:
       - name: provider_key
@@ -2077,7 +2091,7 @@ paths:
               title: Body
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2095,7 +2109,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Bad Gateway
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2107,7 +2121,7 @@ paths:
     post:
       tags:
       - sms
-      summary: List top HeroSMS countries by price and stock
+      summary: 查询 HeroSMS 性价比排名前列国家
       operationId: herosms_top_countries_api_providers_sms_herosms_top_countries_post
       requestBody:
         content:
@@ -2119,7 +2133,7 @@ paths:
               title: Body
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2137,7 +2151,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2149,7 +2163,7 @@ paths:
     post:
       tags:
       - sms
-      summary: Find the best HeroSMS country for a service
+      summary: 筛选 HeroSMS 指定业务的最优国家
       operationId: herosms_best_country_api_providers_sms_herosms_best_country_post
       requestBody:
         content:
@@ -2161,7 +2175,7 @@ paths:
               title: Body
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2179,7 +2193,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2192,11 +2206,11 @@ paths:
       tags:
       - stats
       - stats
-      summary: Get registration overview statistics
+      summary: 获取注册总览统计
       operationId: stats_overview_api_stats_overview_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2209,11 +2223,11 @@ paths:
       tags:
       - stats
       - stats
-      summary: Get statistics by platform
+      summary: 按平台获取注册统计
       operationId: stats_by_platform_api_stats_by_platform_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2229,7 +2243,7 @@ paths:
       tags:
       - stats
       - stats
-      summary: Get statistics by day
+      summary: 按天获取注册趋势统计
       operationId: stats_by_day_api_stats_by_day_get
       parameters:
       - name: days
@@ -2248,7 +2262,7 @@ paths:
           title: Platform
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2257,7 +2271,7 @@ paths:
                   $ref: '#/components/schemas/DayStatsResponse'
                 title: Response Stats By Day Api Stats By Day Get
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2270,11 +2284,11 @@ paths:
       tags:
       - stats
       - stats
-      summary: Get statistics by proxy
+      summary: 按代理获取成功率统计
       operationId: stats_by_proxy_api_stats_by_proxy_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2290,7 +2304,7 @@ paths:
       tags:
       - stats
       - stats
-      summary: Get registration errors
+      summary: 获取注册高频错误排行
       operationId: stats_errors_api_stats_errors_get
       parameters:
       - name: days
@@ -2316,7 +2330,7 @@ paths:
           title: Limit
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2325,7 +2339,7 @@ paths:
                   $ref: '#/components/schemas/StatsErrorResponse'
                 title: Response Stats Errors Api Stats Errors Get
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2337,7 +2351,7 @@ paths:
     get:
       tags:
       - tasks
-      summary: List tasks
+      summary: 分页查询后台任务列表
       operationId: list_tasks_api_tasks_get
       parameters:
       - name: platform
@@ -2370,13 +2384,13 @@ paths:
           title: Page Size
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/TaskListResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2387,7 +2401,7 @@ paths:
     post:
       tags:
       - task-commands
-      summary: Create registration task
+      summary: 创建账号注册任务
       operationId: create_register_task_api_tasks_post
       requestBody:
         required: true
@@ -2397,13 +2411,13 @@ paths:
               $ref: '#/components/schemas/RegisterTaskRequest'
       responses:
         '201':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CommandTaskResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2414,7 +2428,7 @@ paths:
     delete:
       tags:
       - task-commands
-      summary: Delete tasks
+      summary: 批量删除或清空任务记录
       operationId: delete_tasks_api_tasks_delete
       requestBody:
         required: true
@@ -2424,13 +2438,13 @@ paths:
               $ref: '#/components/schemas/DeleteTasksRequest'
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/TaskDeleteResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2442,7 +2456,7 @@ paths:
     get:
       tags:
       - tasks
-      summary: Get task
+      summary: 获取单个任务详情
       operationId: get_task_api_tasks__task_id__get
       parameters:
       - name: task_id
@@ -2453,7 +2467,7 @@ paths:
           title: Task Id
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2465,7 +2479,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2476,7 +2490,7 @@ paths:
     delete:
       tags:
       - task-commands
-      summary: Delete task
+      summary: 删除单个任务记录
       operationId: delete_task_api_tasks__task_id__delete
       parameters:
       - name: task_id
@@ -2487,7 +2501,7 @@ paths:
           title: Task Id
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2499,7 +2513,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2511,7 +2525,7 @@ paths:
     get:
       tags:
       - tasks
-      summary: List task events
+      summary: 分页查询任务事件日志
       operationId: list_task_events_api_tasks__task_id__events_get
       parameters:
       - name: task_id
@@ -2544,7 +2558,7 @@ paths:
           title: Limit
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2556,7 +2570,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2568,7 +2582,7 @@ paths:
     post:
       tags:
       - task-commands
-      summary: Cancel task
+      summary: 取消运行中的任务
       operationId: cancel_task_api_tasks__task_id__cancellations_post
       parameters:
       - name: task_id
@@ -2579,7 +2593,7 @@ paths:
           title: Task Id
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2591,7 +2605,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2603,7 +2617,7 @@ paths:
     get:
       tags:
       - task-commands
-      summary: Stream task events
+      summary: 订阅任务实时事件流（SSE）
       operationId: stream_logs_api_tasks__task_id__events_stream_get
       parameters:
       - name: task_id
@@ -2621,7 +2635,7 @@ paths:
           title: Since
       responses:
         '200':
-          description: Successful Response
+          description: SSE 实时事件流（text/event-stream）
           content:
             text/event-stream:
               schema:
@@ -2633,7 +2647,7 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
           description: Not Found
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2645,7 +2659,7 @@ paths:
     get:
       tags:
       - task-logs
-      summary: List registration task logs
+      summary: 分页查询历史注册任务日志
       operationId: list_task_logs_api_task_logs_get
       parameters:
       - name: platform
@@ -2671,13 +2685,13 @@ paths:
           title: Page Size
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/TaskLogsResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2690,11 +2704,11 @@ paths:
       tags:
       - system
       - system
-      summary: Get solver status
+      summary: 查询内置 Solver 运行状态
       operationId: solver_status_api_system_solver_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2706,7 +2720,7 @@ paths:
       tags:
       - system
       - system
-      summary: Update solver settings
+      summary: 更新内置 Solver 配置
       operationId: update_solver_settings_api_system_solver_patch
       requestBody:
         content:
@@ -2716,13 +2730,13 @@ paths:
         required: true
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SolverSettingsResponse'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2735,11 +2749,11 @@ paths:
       tags:
       - system
       - system
-      summary: Restart solver
+      summary: 重启内置 Solver 进程
       operationId: solver_restart_api_system_solver_restarts_post
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2752,11 +2766,11 @@ paths:
       tags:
       - system
       - system
-      summary: Get application version
+      summary: 查询应用当前版本与更新信息
       operationId: get_version_api_system_version_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2768,11 +2782,11 @@ paths:
     get:
       tags:
       - provider-workbench
-      summary: List workbench providers
+      summary: 获取工作台可用的邮箱与接码 Provider
       operationId: list_providers_api_provider_workbench_providers_get
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
@@ -2784,7 +2798,7 @@ paths:
     get:
       tags:
       - provider-workbench
-      summary: Search saved account resources
+      summary: 搜索已保存的账号邮箱资源
       operationId: list_account_resources_api_provider_workbench_account_resources_get
       parameters:
       - name: q
@@ -2812,13 +2826,13 @@ paths:
           title: Limit
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AccountResourceList'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2830,7 +2844,7 @@ paths:
     post:
       tags:
       - provider-workbench
-      summary: Allocate a mailbox account
+      summary: 在工作台分配新临时邮箱
       operationId: allocate_mailbox_api_provider_workbench_mailbox_accounts_post
       requestBody:
         content:
@@ -2839,13 +2853,13 @@ paths:
               $ref: '#/components/schemas/MailboxAllocate'
       responses:
         '201':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/MailboxAccount'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2857,7 +2871,7 @@ paths:
     post:
       tags:
       - provider-workbench
-      summary: Wait for a mailbox verification code
+      summary: 在工作台等待邮箱验证码
       operationId: wait_mailbox_code_api_provider_workbench_mailbox_wait_code_post
       requestBody:
         content:
@@ -2867,13 +2881,13 @@ paths:
         required: true
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/WaitResult'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2885,7 +2899,7 @@ paths:
     post:
       tags:
       - provider-workbench
-      summary: Wait for a mailbox verification link
+      summary: 在工作台等待邮箱验证链接
       operationId: wait_mailbox_link_api_provider_workbench_mailbox_wait_link_post
       requestBody:
         content:
@@ -2895,13 +2909,13 @@ paths:
         required: true
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/WaitResult'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2913,7 +2927,7 @@ paths:
     post:
       tags:
       - provider-workbench
-      summary: Rent an SMS activation
+      summary: 在工作台租用新接码号码
       operationId: rent_sms_api_provider_workbench_sms_activations_post
       requestBody:
         content:
@@ -2923,13 +2937,13 @@ paths:
         required: true
       responses:
         '201':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SmsActivation'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2940,7 +2954,7 @@ paths:
     delete:
       tags:
       - provider-workbench
-      summary: Cancel an SMS activation
+      summary: 在工作台取消并释放接码号码
       operationId: cancel_sms_api_provider_workbench_sms_activations_delete
       requestBody:
         content:
@@ -2950,13 +2964,13 @@ paths:
         required: true
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/WaitResult'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2968,7 +2982,7 @@ paths:
     post:
       tags:
       - provider-workbench
-      summary: Wait for an SMS verification code
+      summary: 在工作台等待短信验证码
       operationId: wait_sms_code_api_provider_workbench_sms_wait_code_post
       requestBody:
         content:
@@ -2978,13 +2992,13 @@ paths:
         required: true
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/WaitResult'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -2996,7 +3010,7 @@ paths:
     post:
       tags:
       - provider-workbench
-      summary: Complete an SMS activation
+      summary: 在工作台标记接码完成
       operationId: complete_sms_api_provider_workbench_sms_complete_post
       requestBody:
         content:
@@ -3006,13 +3020,13 @@ paths:
         required: true
       responses:
         '200':
-          description: Successful Response
+          description: 请求成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/WaitResult'
         '422':
-          description: Validation Error
+          description: 请求参数校验失败
           content:
             application/json:
               schema:
@@ -3027,51 +3041,65 @@ components:
         task_id:
           type: string
           title: Task Id
+          description: 后台任务 ID
         type:
           type: string
           title: Type
+          description: 任务类型
         platform:
           type: string
           title: Platform
+          description: 所属平台
         status:
           type: string
           title: Status
+          description: 当前任务状态（pending/running/completed/failed/cancelled）
         progress_detail:
-          $ref: '#/components/schemas/TaskProgressResponse'
+          $ref: '#/components/schemas/api__account_checks__TaskProgressResponse'
+          description: 执行进度明细
         success:
           type: integer
           title: Success
+          description: 成功数
         error_count:
           type: integer
           title: Error Count
+          description: 失败数
         error:
           type: string
           title: Error
+          description: 任务级错误信息
         created_at:
           anyOf:
           - type: string
           - type: 'null'
           title: Created At
+          description: 创建时间
         started_at:
           anyOf:
           - type: string
           - type: 'null'
           title: Started At
+          description: 开始执行时间
         finished_at:
           anyOf:
           - type: string
           - type: 'null'
           title: Finished At
+          description: 完成时间
         result:
           additionalProperties: true
           type: object
           title: Result
+          description: 任务汇总结果
         terminal:
           type: boolean
           title: Terminal
+          description: 是否已进入终态
         cancellable:
           type: boolean
           title: Cancellable
+          description: 当前是否允许取消
       type: object
       required:
       - task_id
@@ -3094,50 +3122,60 @@ components:
         platform:
           type: string
           title: Platform
+          description: 平台标识（如 chatgpt、grok、kiro、windsurf 等）
         email:
           type: string
           title: Email
+          description: 账号邮箱
         password:
           type: string
           title: Password
+          description: 账号密码
         account_type:
           type: string
           title: Account Type
+          description: 账号类型（如 account_only、oauth 等）
           default: account_only
         extra:
           additionalProperties: true
           type: object
           title: Extra
+          description: 平台扩展字段 JSON
         state:
           anyOf:
           - additionalProperties: true
             type: object
           - type: 'null'
           title: State
+          description: 账号状态快照
         subscription:
           anyOf:
           - additionalProperties: true
             type: object
           - type: 'null'
           title: Subscription
+          description: 订阅信息快照
         credentials:
           anyOf:
           - additionalProperties: true
             type: object
           - type: 'null'
           title: Credentials
+          description: 平台凭据数据
         oauth:
           anyOf:
           - additionalProperties: true
             type: object
           - type: 'null'
           title: Oauth
+          description: OAuth 令牌数据
         provider_resources:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Provider Resources
+          description: 关联的外部 Provider 资源列表
       type: object
       required:
       - platform
@@ -3150,24 +3188,29 @@ components:
           additionalProperties: true
           type: object
           title: Data
+          description: 凭据详情对象
         status:
           anyOf:
           - type: string
           - type: 'null'
           title: Status
+          description: 凭据状态
         checked_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Checked At
+          description: 最近校验时间
         check_error:
           type: string
           title: Check Error
+          description: 最近校验错误信息
         updated_at:
           type: string
           format: date-time
           title: Updated At
+          description: 更新时间
       type: object
       required:
       - data
@@ -3181,12 +3224,14 @@ components:
         platform:
           type: string
           title: Platform
+          description: 目标平台标识
         ids:
           items:
             type: integer
             exclusiveMinimum: 0.0
           type: array
           title: Ids
+          description: 待删除的账号 ID 列表
       type: object
       required:
       - platform
@@ -3197,13 +3242,16 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 操作是否成功
           default: true
         deleted:
           type: integer
           title: Deleted
+          description: 实际删除的记录数
         requested:
           type: integer
           title: Requested
+          description: 请求删除的账号总数
       type: object
       required:
       - deleted
@@ -3214,14 +3262,17 @@ components:
         created:
           type: integer
           title: Created
+          description: 成功导入并创建的账号数
         platform:
           anyOf:
           - type: string
           - type: 'null'
           title: Platform
+          description: 目标平台
         skipped:
           type: integer
           title: Skipped
+          description: 跳过的重复或无效记录数
           default: 0
         status:
           type: string
@@ -3230,25 +3281,30 @@ components:
           - partial
           - not_implemented
           title: Status
+          description: 导入结果状态
           default: ok
         message:
           anyOf:
           - type: string
           - type: 'null'
           title: Message
+          description: 结果说明信息
         received_lines:
           type: integer
           title: Received Lines
+          description: 接收到的文本行数
           default: 0
         received_items:
           type: integer
           title: Received Items
+          description: 解析出的条目数
           default: 0
         errors:
           items:
             type: string
           type: array
           title: Errors
+          description: 导入过程中的错误详情列表
       type: object
       required:
       - created
@@ -3258,14 +3314,17 @@ components:
         total:
           type: integer
           title: Total
+          description: 符合条件的账号总数
         page:
           type: integer
           title: Page
+          description: 当前页码
         items:
           items:
             $ref: '#/components/schemas/AccountResponse'
           type: array
           title: Items
+          description: 当前页账号列表
       type: object
       required:
       - total
@@ -3277,39 +3336,47 @@ components:
         access_token:
           type: string
           title: Access Token
+          description: 访问令牌
         refresh_token:
           type: string
           title: Refresh Token
+          description: 刷新令牌
         expires_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Expires At
+          description: 令牌过期时间
         last_refresh_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Last Refresh At
+          description: 最近刷新时间
         extra:
           additionalProperties: true
           type: object
           title: Extra
+          description: OAuth 扩展字段
         status:
           anyOf:
           - type: string
           - type: 'null'
           title: Status
+          description: OAuth 状态
         checked_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Checked At
+          description: 最近校验时间
         check_error:
           type: string
           title: Check Error
+          description: 最近校验错误
       type: object
       required:
       - access_token
@@ -3326,22 +3393,28 @@ components:
         id:
           type: integer
           title: Id
+          description: 资源记录 ID
         provider_type:
           type: string
           title: Provider Type
+          description: Provider 服务域类型
         provider_key:
           type: string
           title: Provider Key
+          description: Provider 标识键
         resource_id:
           type: string
           title: Resource Id
+          description: 上游资源 ID
         resource_value:
           type: string
           title: Resource Value
+          description: 资源值（如邮箱地址或手机号）
         credentials:
           additionalProperties: true
           type: object
           title: Credentials
+          description: 资源关联凭据
       type: object
       required:
       - id
@@ -3356,27 +3429,35 @@ components:
         id:
           type: integer
           title: Id
+          description: 资源记录 ID
         account_id:
           type: integer
           title: Account Id
+          description: 所属账号 ID
         account_email:
           type: string
           title: Account Email
+          description: 所属账号邮箱
         platform:
           type: string
           title: Platform
+          description: 所属平台
         provider_type:
           type: string
           title: Provider Type
+          description: 服务域类型
         provider_key:
           type: string
           title: Provider Key
+          description: Provider 标识键
         resource_id:
           type: string
           title: Resource Id
+          description: 上游资源 ID
         resource_value:
           type: string
           title: Resource Value
+          description: 资源展示值（邮箱地址或手机号）
       type: object
       required:
       - id
@@ -3395,9 +3476,11 @@ components:
             $ref: '#/components/schemas/AccountResource'
           type: array
           title: Items
+          description: 匹配的账号关联资源列表（不含敏感凭据）
         total:
           type: integer
           title: Total
+          description: 匹配总数
       type: object
       required:
       - items
@@ -3408,53 +3491,66 @@ components:
         id:
           type: integer
           title: Id
+          description: 账号 ID
         platform:
           type: string
           title: Platform
+          description: 所属平台
         email:
           type: string
           title: Email
+          description: 账号邮箱
         password:
           type: string
           title: Password
+          description: 账号密码
         account_type:
           type: string
           title: Account Type
+          description: 账号类型
         extra:
           additionalProperties: true
           type: object
           title: Extra
+          description: 平台扩展数据
         state:
           anyOf:
           - $ref: '#/components/schemas/AccountStateResponse'
           - type: 'null'
+          description: 账号状态信息
         subscription:
           anyOf:
           - $ref: '#/components/schemas/AccountSubscriptionResponse'
           - type: 'null'
+          description: 订阅信息
         credentials:
           anyOf:
           - $ref: '#/components/schemas/AccountCredentialsResponse'
           - type: 'null'
+          description: 凭据信息
         oauth:
           anyOf:
           - $ref: '#/components/schemas/AccountOAuthResponse'
           - type: 'null'
+          description: OAuth 信息
         provider_resources:
           items:
             $ref: '#/components/schemas/AccountProviderResourceResponse'
           type: array
           title: Provider Resources
+          description: 关联的 Provider 资源列表
         display_summary:
           additionalProperties: true
           type: object
           title: Display Summary
+          description: 前端展示用摘要字段
         created_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Created At
+          description: 创建时间
       type: object
       required:
       - id
@@ -3476,22 +3572,27 @@ components:
         account_status:
           type: string
           title: Account Status
+          description: 账号有效性状态
         actual_email:
           type: string
           title: Actual Email
+          description: 检测返回的实际邮箱
         checked_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Checked At
+          description: 最近检测时间
         check_error:
           type: string
           title: Check Error
+          description: 最近检测错误信息
         updated_at:
           type: string
           format: date-time
           title: Updated At
+          description: 更新时间
       type: object
       required:
       - account_status
@@ -3505,41 +3606,49 @@ components:
         total:
           type: integer
           title: Total
+          description: 账号总数
         by_platform:
           additionalProperties:
             type: integer
           type: object
           title: By Platform
+          description: 按平台统计数量
         by_account_type:
           additionalProperties:
             type: integer
           type: object
           title: By Account Type
+          description: 按账号类型统计数量
         by_account_status:
           additionalProperties:
             type: integer
           type: object
           title: By Account Status
+          description: 按账号状态统计数量
         by_subscription_status:
           additionalProperties:
             type: integer
           type: object
           title: By Subscription Status
+          description: 按订阅状态统计数量
         by_subscription_plan:
           additionalProperties:
             type: integer
           type: object
           title: By Subscription Plan
+          description: 按订阅套餐统计数量
         by_credential_status:
           additionalProperties:
             type: integer
           type: object
           title: By Credential Status
+          description: 按凭据状态统计数量
         by_oauth_status:
           additionalProperties:
             type: integer
           type: object
           title: By Oauth Status
+          description: 按 OAuth 状态统计数量
       type: object
       required:
       - total
@@ -3556,23 +3665,28 @@ components:
         subscription_status:
           type: string
           title: Subscription Status
+          description: 订阅状态
         subscription_plan:
           type: string
           title: Subscription Plan
+          description: 订阅套餐名称
         expires_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Expires At
+          description: 订阅到期时间
         usage:
           additionalProperties: true
           type: object
           title: Usage
+          description: 用量明细
         updated_at:
           type: string
           format: date-time
           title: Updated At
+          description: 更新时间
       type: object
       required:
       - subscription_status
@@ -3588,41 +3702,48 @@ components:
           - type: string
           - type: 'null'
           title: Password
+          description: 新密码
         account_type:
           anyOf:
           - type: string
           - type: 'null'
           title: Account Type
+          description: 账号类型
         extra:
           anyOf:
           - additionalProperties: true
             type: object
           - type: 'null'
           title: Extra
+          description: 平台扩展字段 JSON
         state:
           anyOf:
           - additionalProperties: true
             type: object
           - type: 'null'
           title: State
+          description: 账号状态快照
         subscription:
           anyOf:
           - additionalProperties: true
             type: object
           - type: 'null'
           title: Subscription
+          description: 订阅信息快照
         credentials:
           anyOf:
           - additionalProperties: true
             type: object
           - type: 'null'
           title: Credentials
+          description: 平台凭据数据
         oauth:
           anyOf:
           - additionalProperties: true
             type: object
           - type: 'null'
           title: Oauth
+          description: OAuth 令牌数据
         provider_resources:
           anyOf:
           - items:
@@ -3631,6 +3752,7 @@ components:
             type: array
           - type: 'null'
           title: Provider Resources
+          description: 关联的外部 Provider 资源列表
       type: object
       title: AccountUpdateRequest
     ActionParameterResponse:
@@ -3638,17 +3760,21 @@ components:
         key:
           type: string
           title: Key
+          description: 参数键名
         label:
           type: string
           title: Label
+          description: 参数展示标签
         type:
           type: string
           title: Type
+          description: 参数输入控件类型
         options:
           items:
             type: string
           type: array
           title: Options
+          description: 可选值列表
       type: object
       required:
       - key
@@ -3662,6 +3788,7 @@ components:
           additionalProperties: true
           type: object
           title: Params
+          description: 动作执行参数键值对
       type: object
       title: ActionRequest
     ApiKeyItem:
@@ -3669,54 +3796,67 @@ components:
         id:
           type: integer
           title: Id
+          description: 密钥记录 ID
         name:
           type: string
           title: Name
+          description: 密钥名称
         api_key:
           type: string
           title: Api Key
+          description: 完整密钥值
         key_preview:
           type: string
           title: Key Preview
+          description: 脱敏展示的密钥预览
         scopes:
           items:
             type: string
           type: array
           title: Scopes
+          description: 已授权 Scope 列表
         ip_whitelist:
           items:
             type: string
           type: array
           title: Ip Whitelist
+          description: 客户端 IP 白名单
         enabled:
           type: boolean
           title: Enabled
+          description: 是否启用
         expires_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Expires At
+          description: 过期时间（null 表示永不过期）
         last_used_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Last Used At
+          description: 最近调用时间
         created_at:
           type: string
           format: date-time
           title: Created At
+          description: 创建时间
         updated_at:
           type: string
           format: date-time
           title: Updated At
+          description: 更新时间
         today_calls:
           type: integer
           title: Today Calls
+          description: 今日调用次数
         total_calls:
           type: integer
           title: Total Calls
+          description: 累计调用次数
       type: object
       required:
       - id
@@ -3740,9 +3880,11 @@ components:
             $ref: '#/components/schemas/ApiKeyItem'
           type: array
           title: Items
+          description: API Key 列表
         total:
           type: integer
           title: Total
+          description: 总密钥数
       type: object
       required:
       - items
@@ -3773,54 +3915,66 @@ components:
           - tavily
           - trae
           title: Format
+          description: 导出格式（如 json、csv、sub2api、cpa、kiro-go、any2api、grok-sso、grok-cpa
+            或具体平台名）
         platform:
           type: string
           title: Platform
+          description: 目标平台标识
           default: chatgpt
         ids:
           items:
             type: integer
           type: array
           title: Ids
+          description: 指定导出的账号 ID 列表
         select_all:
           type: boolean
           title: Select All
+          description: 为 true 时按当前筛选条件导出全部匹配账号
           default: false
         account_type:
           anyOf:
           - type: string
           - type: 'null'
           title: Account Type
+          description: 按账号类型筛选
         account_status:
           anyOf:
           - type: string
           - type: 'null'
           title: Account Status
+          description: 按账号状态筛选
         subscription_status:
           anyOf:
           - type: string
           - type: 'null'
           title: Subscription Status
+          description: 按订阅状态筛选
         subscription_plan:
           anyOf:
           - type: string
           - type: 'null'
           title: Subscription Plan
+          description: 按订阅套餐筛选
         credential_status:
           anyOf:
           - type: string
           - type: 'null'
           title: Credential Status
+          description: 按凭据状态筛选
         oauth_status:
           anyOf:
           - type: string
           - type: 'null'
           title: Oauth Status
+          description: 按 OAuth 状态筛选
         search_filter:
           anyOf:
           - type: string
           - type: 'null'
           title: Search Filter
+          description: 邮箱关键字模糊筛选
       type: object
       required:
       - format
@@ -3830,11 +3984,13 @@ components:
         platform:
           type: string
           title: Platform
+          description: 待检测账号所属平台
         ids:
           items:
             type: integer
           type: array
           title: Ids
+          description: 待检测账号 ID 列表（留空表示按平台检测）
       type: object
       required:
       - platform
@@ -3844,10 +4000,12 @@ components:
         platform:
           type: string
           title: Platform
+          description: 目标平台（留空表示全部平台）
           default: ''
         limit:
           type: integer
           title: Limit
+          description: 单次最多检测账号数
           default: 100
       type: object
       title: CheckRequest
@@ -3856,55 +4014,69 @@ components:
         task_id:
           type: string
           title: Task Id
+          description: 任务唯一 ID
         type:
           type: string
           title: Type
+          description: 任务类型（register/check/action/oauth 等）
         platform:
           type: string
           title: Platform
+          description: 所属平台
         status:
           type: string
           title: Status
+          description: 任务状态
         progress_detail:
-          $ref: '#/components/schemas/TaskProgressResponse'
+          $ref: '#/components/schemas/api__tasks__TaskProgressResponse'
+          description: 进度详情
         success:
           type: integer
           title: Success
+          description: 成功数
         error_count:
           type: integer
           title: Error Count
+          description: 失败数
         error:
           anyOf:
           - type: string
           - type: 'null'
           title: Error
+          description: 错误信息
         created_at:
           anyOf:
           - type: string
           - type: 'null'
           title: Created At
+          description: 创建时间
         started_at:
           anyOf:
           - type: string
           - type: 'null'
           title: Started At
+          description: 开始时间
         finished_at:
           anyOf:
           - type: string
           - type: 'null'
           title: Finished At
+          description: 结束时间
         result:
           anyOf:
           - additionalProperties: true
             type: object
           - type: 'null'
           title: Result
+          description: 任务结果数据
         terminal:
           type: boolean
           title: Terminal
+          description: 是否已进入终态
         cancellable:
           type: boolean
           title: Cancellable
+          description: 是否允许取消
       type: object
       required:
       - task_id
@@ -3930,112 +4102,131 @@ components:
             type: object
           type: array
           title: Mailbox Providers
+          description: 可用邮箱 Provider 选项
         captcha_providers:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Captcha Providers
+          description: 可用验证码 Provider 选项
         sms_providers:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Sms Providers
+          description: 可用接码 Provider 选项
         vision_providers:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Vision Providers
+          description: 可用视觉 Provider 选项
         proxy_providers:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Proxy Providers
+          description: 可用代理 Provider 选项
         mailbox_drivers:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Mailbox Drivers
+          description: 邮箱驱动模板列表
         captcha_drivers:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Captcha Drivers
+          description: 验证码驱动模板列表
         sms_drivers:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Sms Drivers
+          description: 接码驱动模板列表
         vision_drivers:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Vision Drivers
+          description: 视觉驱动模板列表
         proxy_drivers:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Proxy Drivers
+          description: 代理驱动模板列表
         captcha_policy:
           additionalProperties: true
           type: object
           title: Captcha Policy
+          description: 验证码求解策略选项
         mailbox_settings:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Mailbox Settings
+          description: 邮箱 Provider 当前配置列表
         captcha_settings:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Captcha Settings
+          description: 验证码 Provider 当前配置列表
         sms_settings:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Sms Settings
+          description: 接码 Provider 当前配置列表
         vision_settings:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Vision Settings
+          description: 视觉 Provider 当前配置列表
         proxy_settings:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Proxy Settings
+          description: 代理 Provider 当前配置列表
         executor_options:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Executor Options
+          description: 注册执行器类型选项
         identity_mode_options:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Identity Mode Options
+          description: 注册身份模式选项
         oauth_provider_options:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Oauth Provider Options
+          description: OAuth 提供方选项
       type: object
       required:
       - mailbox_providers
@@ -4065,6 +4256,7 @@ components:
             type: string
           type: object
           title: Data
+          description: 待更新的配置键值对
       type: object
       title: ConfigUpdateRequest
     ConfigUpdateResponse:
@@ -4072,11 +4264,13 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 更新是否成功
         updated:
           additionalProperties:
             type: string
           type: object
           title: Updated
+          description: 实际生效的配置键值对
       type: object
       required:
       - ok
@@ -4087,18 +4281,23 @@ components:
         success:
           type: integer
           title: Success
+          description: 成功次数
         failed:
           type: integer
           title: Failed
+          description: 失败次数
         total:
           type: integer
           title: Total
+          description: 总次数
         success_rate:
           type: number
           title: Success Rate
+          description: 成功率（百分比）
         date:
           type: string
           title: Date
+          description: 统计日期（YYYY-MM-DD）
       type: object
       required:
       - success
@@ -4114,13 +4313,16 @@ components:
             type: string
           type: array
           title: Ids
+          description: 待删除的任务 ID 列表（留空表示按平台/状态条件清空）
         platform:
           type: string
           title: Platform
+          description: 按平台过滤删除
           default: ''
         status:
           type: string
           title: Status
+          description: 按状态过滤删除
           default: ''
       type: object
       title: DeleteTasksRequest
@@ -4129,10 +4331,12 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 操作是否成功
           default: true
         deleted:
           type: integer
           title: Deleted
+          description: 实际删除的记录数
       type: object
       required:
       - deleted
@@ -4142,6 +4346,7 @@ components:
         detail:
           type: string
           title: Detail
+          description: 错误详情说明
       type: object
       required:
       - detail
@@ -4153,22 +4358,26 @@ components:
             type: integer
           type: array
           title: Ids
+          description: 目标 Grok 账号 ID 列表（留空表示按全部符合条件账号执行）
         mode:
           type: string
           enum:
           - authorize
           - refresh
           title: Mode
+          description: 执行模式：authorize（首次授权）或 refresh（刷新令牌）
           default: authorize
         concurrency:
           type: integer
           maximum: 5.0
           minimum: 1.0
           title: Concurrency
+          description: 并发数（1-5）
           default: 1
         use_proxy:
           type: boolean
           title: Use Proxy
+          description: 是否通过代理执行 OAuth 流程
           default: false
       type: object
       title: GrokOAuthRequest
@@ -4186,9 +4395,11 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 服务进程是否存活
         service:
           type: string
           title: Service
+          description: 服务名称标识
       type: object
       required:
       - ok
@@ -4199,26 +4410,32 @@ components:
         api_key:
           type: string
           title: Api Key
+          description: HeroSMS API Key（留空则使用已保存配置）
           default: ''
         service:
           type: string
           title: Service
+          description: 目标业务代码
           default: ''
         proxy:
           type: string
           title: Proxy
+          description: 请求使用的代理地址
           default: ''
         min_stock:
           type: integer
           title: Min Stock
+          description: 最低可用库存阈值
           default: 20
         max_price:
           type: number
           title: Max Price
+          description: 最高单价上限（0 表示不限制）
           default: 0
         top_n:
           type: integer
           title: Top N
+          description: 返回前 N 个最优国家
           default: 10
       type: object
       title: HeroSmsBestCountryRequest
@@ -4229,13 +4446,16 @@ components:
           - type: string
           - type: 'null'
           title: Country
+          description: 推荐的最优国家代码（无匹配时为 null）
         detail:
           anyOf:
           - $ref: '#/components/schemas/HeroSmsCountryOffer'
           - type: 'null'
+          description: 最优国家报价详情
         service:
           type: string
           title: Service
+          description: 查询的业务代码
       type: object
       required:
       - country
@@ -4247,17 +4467,21 @@ components:
         country:
           type: string
           title: Country
+          description: 国家代码
         name:
           anyOf:
           - type: string
           - type: 'null'
           title: Name
+          description: 国家名称
         count:
           type: integer
           title: Count
+          description: 当前库存数量
         price:
           type: number
           title: Price
+          description: 单价
       type: object
       required:
       - country
@@ -4271,9 +4495,11 @@ components:
             $ref: '#/components/schemas/HeroSmsCountryOffer'
           type: array
           title: Countries
+          description: 按性价比排序的国家报价列表
         service:
           type: string
           title: Service
+          description: 查询的业务代码
       type: object
       required:
       - countries
@@ -4286,6 +4512,7 @@ components:
           minLength: 1
           pattern: \S
           title: Platform
+          description: 目标平台标识
         lines:
           anyOf:
           - items:
@@ -4293,11 +4520,13 @@ components:
             type: array
           - type: 'null'
           title: Lines
+          description: 按行传入的通用导入列表（与 text 二选一）
         text:
           anyOf:
           - type: string
           - type: 'null'
           title: Text
+          description: 平台原始导入文本内容（与 lines 二选一）
       type: object
       required:
       - platform
@@ -4307,9 +4536,11 @@ components:
         value:
           type: string
           title: Value
+          description: 邮箱域名值
         label:
           type: string
           title: Label
+          description: 邮箱域名展示标签
       type: object
       required:
       - value
@@ -4320,11 +4551,13 @@ components:
         name:
           type: string
           title: Name
+          description: API Key 名称
         scopes:
           items:
             type: string
           type: array
           title: Scopes
+          description: 授权 Scope 列表（至少 1 项，如 mailbox/sms/captcha/proxy/vision 或 *）
         ip_whitelist:
           anyOf:
           - items:
@@ -4332,22 +4565,26 @@ components:
             type: array
           - type: 'null'
           title: Ip Whitelist
+          description: 允许访问的客户端 IP / CIDR 白名单（空列表表示不限制）
         enabled:
           anyOf:
           - type: boolean
           - type: 'null'
           title: Enabled
+          description: 是否启用该密钥
         expires_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Expires At
+          description: 绝对过期时间（ISO 8601，与 expires_in_days 二选一）
         expires_in_days:
           anyOf:
           - type: integer
           - type: 'null'
           title: Expires In Days
+          description: 有效天数（从当前时间起算，与 expires_at 二选一）
       additionalProperties: false
       type: object
       required:
@@ -4361,6 +4598,7 @@ components:
           - type: string
           - type: 'null'
           title: Name
+          description: API Key 名称
         scopes:
           anyOf:
           - items:
@@ -4368,6 +4606,7 @@ components:
             type: array
           - type: 'null'
           title: Scopes
+          description: 授权 Scope 列表（如 mailbox/sms/captcha/proxy/vision 或 *）
         ip_whitelist:
           anyOf:
           - items:
@@ -4375,22 +4614,26 @@ components:
             type: array
           - type: 'null'
           title: Ip Whitelist
+          description: 允许访问的客户端 IP / CIDR 白名单（空列表表示不限制）
         enabled:
           anyOf:
           - type: boolean
           - type: 'null'
           title: Enabled
+          description: 是否启用该密钥
         expires_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Expires At
+          description: 绝对过期时间（ISO 8601，与 expires_in_days 二选一）
         expires_in_days:
           anyOf:
           - type: integer
           - type: 'null'
           title: Expires In Days
+          description: 有效天数（从当前时间起算，与 expires_at 二选一）
       additionalProperties: false
       type: object
       title: KeyPatch
@@ -4399,11 +4642,13 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 执行是否成功
         data:
           additionalProperties:
             type: integer
           type: object
           title: Data
+          description: 各类处理结果计数汇总
       type: object
       required:
       - ok
@@ -4414,22 +4659,27 @@ components:
         enabled:
           type: boolean
           title: Enabled
+          description: 是否启用后台生命周期总开关
           default: true
         warning:
           type: boolean
           title: Warning
+          description: 是否启用到期预警扫描
           default: true
         check:
           type: boolean
           title: Check
+          description: 是否启用定期有效性检测
           default: true
         refresh:
           type: boolean
           title: Refresh
+          description: 是否启用即将过期令牌自动刷新
           default: true
         cpa_sync:
           type: boolean
           title: Cpa Sync
+          description: 是否启用 CPA 同步
           default: true
       additionalProperties: false
       type: object
@@ -4439,18 +4689,23 @@ components:
         enabled:
           type: boolean
           title: Enabled
+          description: 生命周期总开关
         warning:
           type: boolean
           title: Warning
+          description: 到期预警开关
         check:
           type: boolean
           title: Check
+          description: 定期有效性检测开关
         refresh:
           type: boolean
           title: Refresh
+          description: 令牌自动刷新开关
         cpa_sync:
           type: boolean
           title: Cpa Sync
+          description: CPA 同步开关
       type: object
       required:
       - enabled
@@ -4464,15 +4719,19 @@ components:
         running:
           type: boolean
           title: Running
+          description: 生命周期后台线程是否运行中
         check_interval_hours:
           type: number
           title: Check Interval Hours
+          description: 有效性检测轮询间隔（小时）
         refresh_interval_hours:
           type: number
           title: Refresh Interval Hours
+          description: 令牌刷新轮询间隔（小时）
         warning_hours:
           type: integer
           title: Warning Hours
+          description: 试用期到期预警窗口（小时）
       type: object
       required:
       - running
@@ -4485,6 +4744,7 @@ components:
         password:
           type: string
           title: Password
+          description: 管理端访问密码（与环境变量 APP_PASSWORD 校验）
           default: ''
       type: object
       title: LoginRequest
@@ -4493,24 +4753,30 @@ components:
         mailbox_id:
           type: string
           title: Mailbox Id
+          description: 邮箱会话句柄 ID
         session_id:
           type: string
           title: Session Id
+          description: 持久化会话 ID
         email:
           type: string
           title: Email
+          description: 分配得到的邮箱地址
         provider_key:
           type: string
           title: Provider Key
+          description: 实际使用的邮箱 Provider 标识
         external_id:
           type: string
           title: External Id
+          description: 上游邮箱外部 ID
         expires_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Expires At
+          description: 会话过期时间
       type: object
       required:
       - mailbox_id
@@ -4527,6 +4793,7 @@ components:
           - type: string
           - type: 'null'
           title: Provider Key
+          description: 指定邮箱 Provider 标识（留空则使用默认配置）
       additionalProperties: false
       type: object
       title: MailboxAllocate
@@ -4537,46 +4804,56 @@ components:
           - type: string
           - type: 'null'
           title: Session Id
+          description: 已有服务会话 ID（与 account_resource_id、外部直连三选一）
         account_resource_id:
           anyOf:
           - type: integer
           - type: 'null'
           title: Account Resource Id
+          description: 账号关联邮箱资源 ID（服务端自动加载凭据）
         provider_key:
           anyOf:
           - type: string
           - type: 'null'
           title: Provider Key
+          description: 外部直连模式下的邮箱 Provider 标识
         email:
           type: string
           title: Email
+          description: 外部直连模式下的邮箱地址
           default: ''
         external_id:
           type: string
           title: External Id
+          description: 外部直连模式下的上游资源 ID
           default: ''
         extra:
           additionalProperties: true
           type: object
           title: Extra
+          description: 外部直连附加参数对象
         keyword:
           type: string
           title: Keyword
+          description: 邮件筛选关键词
           default: ''
         timeout:
           type: integer
           maximum: 180.0
           minimum: 1.0
           title: Timeout
+          description: 最长等待秒数（1-180）
           default: 120
         code_pattern:
           anyOf:
           - type: string
           - type: 'null'
           title: Code Pattern
+          description: 自定义验证码提取正则表达式
         ignore_existing:
           type: boolean
           title: Ignore Existing
+          description: 是否忽略请求前已存在的历史邮件
           default: true
       additionalProperties: false
       type: object
@@ -4586,6 +4863,7 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 操作是否成功
           default: true
       type: object
       title: OkResponse
@@ -4596,15 +4874,19 @@ components:
             $ref: '#/components/schemas/ProviderLog'
           type: array
           title: Items
+          description: 当前页数据列表
         total:
           type: integer
           title: Total
+          description: 符合条件的总记录数
         page:
           type: integer
           title: Page
+          description: 当前页码（从 1 开始）
         page_size:
           type: integer
           title: Page Size
+          description: 每页返回条数
       type: object
       required:
       - items
@@ -4619,15 +4901,19 @@ components:
             $ref: '#/components/schemas/ProviderSession'
           type: array
           title: Items
+          description: 当前页数据列表
         total:
           type: integer
           title: Total
+          description: 符合条件的总记录数
         page:
           type: integer
           title: Page
+          description: 当前页码（从 1 开始）
         page_size:
           type: integer
           title: Page Size
+          description: 每页返回条数
       type: object
       required:
       - items
@@ -4640,17 +4926,21 @@ components:
         id:
           type: string
           title: Id
+          description: 动作唯一标识
         label:
           type: string
           title: Label
+          description: 动作展示名称
         sync:
           type: boolean
           title: Sync
+          description: 是否为同步动作
         params:
           items:
             $ref: '#/components/schemas/ActionParameterResponse'
           type: array
           title: Params
+          description: 动作参数定义列表
       type: object
       required:
       - id
@@ -4665,6 +4955,7 @@ components:
             $ref: '#/components/schemas/PlatformActionResponse'
           type: array
           title: Actions
+          description: 平台支持的动作列表
       type: object
       required:
       - actions
@@ -4674,9 +4965,11 @@ components:
         value:
           type: string
           title: Value
+          description: 选项值
         label:
           type: string
           title: Label
+          description: 选项展示文案
       type: object
       required:
       - value
@@ -4687,47 +4980,57 @@ components:
         name:
           type: string
           title: Name
+          description: 平台唯一标识
         display_name:
           type: string
           title: Display Name
+          description: 平台展示名称
         version:
           type: string
           title: Version
+          description: 平台插件版本
         allowed_plans:
           items:
             type: string
           type: array
           title: Allowed Plans
+          description: 支持的订阅套餐列表
         supported_executors:
           items:
             type: string
           type: array
           title: Supported Executors
+          description: 支持的执行器类型列表
         supported_identity_modes:
           items:
             type: string
           type: array
           title: Supported Identity Modes
+          description: 支持的身份模式列表
         supported_oauth_providers:
           items:
             type: string
           type: array
           title: Supported Oauth Providers
+          description: 支持的 OAuth 提供方列表
         supported_executor_options:
           items:
             $ref: '#/components/schemas/PlatformOptionResponse'
           type: array
           title: Supported Executor Options
+          description: 执行器下拉选项
         supported_identity_mode_options:
           items:
             $ref: '#/components/schemas/PlatformOptionResponse'
           type: array
           title: Supported Identity Mode Options
+          description: 身份模式下拉选项
         supported_oauth_provider_options:
           items:
             $ref: '#/components/schemas/PlatformOptionResponse'
           type: array
           title: Supported Oauth Provider Options
+          description: OAuth 提供方下拉选项
       type: object
       required:
       - name
@@ -4746,18 +5049,23 @@ components:
         success:
           type: integer
           title: Success
+          description: 成功次数
         failed:
           type: integer
           title: Failed
+          description: 失败次数
         total:
           type: integer
           title: Total
+          description: 总次数
         success_rate:
           type: number
           title: Success Rate
+          description: 成功率（百分比）
         platform:
           type: string
           title: Platform
+          description: 平台标识
       type: object
       required:
       - success
@@ -4771,23 +5079,29 @@ components:
         provider_type:
           type: string
           title: Provider Type
+          description: 服务域类型（mailbox/sms/captcha/proxy/vision）
         provider_key:
           type: string
           title: Provider Key
+          description: Provider 唯一标识键
         label:
           type: string
           title: Label
+          description: 展示名称
         description:
           type: string
           title: Description
+          description: 说明描述
           default: ''
         driver_type:
           type: string
           title: Driver Type
+          description: 底层驱动类型标识
         metadata:
           additionalProperties: true
           type: object
           title: Metadata
+          description: 驱动扩展元数据
       type: object
       required:
       - provider_type
@@ -4800,39 +5114,50 @@ components:
         provider_type:
           type: string
           title: Provider Type
+          description: 服务域类型
         provider_key:
           type: string
           title: Provider Key
+          description: 默认 Provider 键
         label:
           type: string
           title: Label
+          description: 驱动展示名称
         description:
           type: string
           title: Description
+          description: 驱动说明
         driver_type:
           type: string
           title: Driver Type
+          description: 驱动类型标识
         fields:
           items:
             $ref: '#/components/schemas/ProviderField'
           type: array
           title: Fields
+          description: 表单配置字段定义列表
         id:
           type: integer
           title: Id
+          description: Provider 定义 ID
         value:
           type: string
           title: Value
+          description: 下拉值标识
         is_builtin:
           type: boolean
           title: Is Builtin
+          description: 是否为内置定义
         category:
           type: string
           title: Category
+          description: 分类标签
         metadata:
           additionalProperties: true
           type: object
           title: Metadata
+          description: 扩展元数据
       type: object
       required:
       - provider_type
@@ -4852,23 +5177,29 @@ components:
         provider_type:
           type: string
           title: Provider Type
+          description: 服务域类型
         provider_key:
           type: string
           title: Provider Key
+          description: 默认 Provider 键
         label:
           type: string
           title: Label
+          description: 驱动展示名称
         description:
           type: string
           title: Description
+          description: 驱动说明
         driver_type:
           type: string
           title: Driver Type
+          description: 驱动类型标识
         fields:
           items:
             $ref: '#/components/schemas/ProviderField'
           type: array
           title: Fields
+          description: 表单配置字段定义列表
       type: object
       required:
       - provider_type
@@ -4883,39 +5214,47 @@ components:
         key:
           type: string
           title: Key
+          description: 配置字段键名
         label:
           type: string
           title: Label
+          description: 字段展示标签
         type:
           anyOf:
           - type: string
           - type: 'null'
           title: Type
+          description: 前端表单控件类型
         category:
           anyOf:
           - type: string
           - type: 'null'
           title: Category
+          description: 字段分组（如 auth/identity）
         secret:
           anyOf:
           - type: boolean
           - type: 'null'
           title: Secret
+          description: 是否为敏感凭据字段
         default_value:
           anyOf:
           - type: string
           - type: 'null'
           title: Default Value
+          description: 默认值
         placeholder:
           anyOf:
           - type: string
           - type: 'null'
           title: Placeholder
+          description: 输入提示占位符
         hint:
           anyOf:
           - type: string
           - type: 'null'
           title: Hint
+          description: 字段帮助说明
         options:
           anyOf:
           - items:
@@ -4925,21 +5264,25 @@ components:
             type: array
           - type: 'null'
           title: Options
+          description: 静态下拉选项列表
         asyncUrl:
           anyOf:
           - type: string
           - type: 'null'
           title: Asyncurl
+          description: 异步拉取下拉选项的后端 API 路径
         asyncValueKey:
           anyOf:
           - type: string
           - type: 'null'
           title: Asyncvaluekey
+          description: 异步选项值字段名
         asyncLabelKey:
           anyOf:
           - type: string
           - type: 'null'
           title: Asynclabelkey
+          description: 异步选项展示字段名
       additionalProperties: true
       type: object
       required:
@@ -4951,63 +5294,80 @@ components:
         id:
           type: integer
           title: Id
+          description: 审计日志 ID
         request_id:
           type: string
           title: Request Id
+          description: 请求追踪 ID（X-Request-Id）
         api_key_id:
           anyOf:
           - type: integer
           - type: 'null'
           title: Api Key Id
+          description: 关联的 API Key ID
         api_key_name:
           anyOf:
           - type: string
           - type: 'null'
           title: Api Key Name
+          description: 关联的 API Key 名称
         session_id:
           anyOf:
           - type: string
           - type: 'null'
           title: Session Id
+          description: 关联的服务会话 ID
         method:
           type: string
           title: Method
+          description: HTTP 方法
         path:
           type: string
           title: Path
+          description: 请求路径
         provider_type:
           type: string
           title: Provider Type
+          description: 服务域类型
         provider_key:
           type: string
           title: Provider Key
+          description: 实际使用的 Provider 标识
         action:
           type: string
           title: Action
+          description: 业务动作标识
         status_code:
           type: integer
           title: Status Code
+          description: HTTP 响应状态码
         latency_ms:
           type: integer
           title: Latency Ms
+          description: 请求耗时（毫秒）
         client_ip:
           type: string
           title: Client Ip
+          description: 调用方客户端 IP
         error:
           type: string
           title: Error
+          description: 错误码（成功时为空）
         request_summary:
           additionalProperties: true
           type: object
           title: Request Summary
+          description: 脱敏后的请求摘要
         response_summary:
           additionalProperties: true
           type: object
           title: Response Summary
+          description: 脱敏后的响应摘要
         created_at:
           type: string
           format: date-time
           title: Created At
+          description: 调用时间
       type: object
       required:
       - id
@@ -5033,18 +5393,23 @@ components:
         provider_type:
           type: string
           title: Provider Type
+          description: 服务域类型
         provider_key:
           type: string
           title: Provider Key
+          description: Provider 标识键
         label:
           type: string
           title: Label
+          description: 展示名称
         description:
           type: string
           title: Description
+          description: 说明
         is_default:
           type: boolean
           title: Is Default
+          description: 是否为默认 Provider
       type: object
       required:
       - provider_type
@@ -5060,11 +5425,13 @@ components:
             $ref: '#/components/schemas/ProviderOption'
           type: array
           title: Mailbox
+          description: 可用的邮箱 Provider 列表
         sms:
           items:
             $ref: '#/components/schemas/ProviderOption'
           type: array
           title: Sms
+          description: 可用的接码 Provider 列表
       type: object
       required:
       - mailbox
@@ -5075,49 +5442,61 @@ components:
         id:
           type: string
           title: Id
+          description: 会话句柄 ID（如 mbx_... / sms_...）
         api_key_id:
           anyOf:
           - type: integer
           - type: 'null'
           title: Api Key Id
+          description: 归属 API Key ID（工作台创建为 null）
         api_key_name:
           anyOf:
           - type: string
           - type: 'null'
           title: Api Key Name
+          description: 归属 API Key 名称
         provider_type:
           type: string
           title: Provider Type
+          description: 服务域类型（mailbox/sms）
         provider_key:
           type: string
           title: Provider Key
+          description: Provider 标识
         external_id:
           type: string
           title: External Id
+          description: 上游外部资源 ID
         resource_value:
           type: string
           title: Resource Value
+          description: 资源值（邮箱地址或手机号）
         status:
           type: string
           title: Status
+          description: 会话状态（active/completed/cancelled/expired）
         result:
           additionalProperties: true
           type: object
           title: Result
+          description: 已获取到的验证码/链接等结果摘要
         expires_at:
           type: string
           format: date-time
           title: Expires At
+          description: 过期时间
         closed_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Closed At
+          description: 关闭时间
         created_at:
           type: string
           format: date-time
           title: Created At
+          description: 创建时间
       type: object
       required:
       - id
@@ -5138,28 +5517,34 @@ components:
         display_name:
           type: string
           title: Display Name
+          description: 自定义展示名称
           default: ''
         enabled:
           type: boolean
           title: Enabled
+          description: 是否启用该 Provider
           default: true
         is_default:
           type: boolean
           title: Is Default
+          description: 是否设为当前服务域默认 Provider
           default: false
         config:
           additionalProperties:
             type: string
           type: object
           title: Config
+          description: 非敏感配置项键值对
         auth:
           additionalProperties:
             type: string
           type: object
           title: Auth
+          description: 敏感鉴权配置项键值对
         definition_id:
           type: integer
           title: Definition Id
+          description: 关联的 Provider 定义 ID
       type: object
       required:
       - definition_id
@@ -5169,56 +5554,71 @@ components:
         definition_id:
           type: integer
           title: Definition Id
+          description: 关联的 Provider 定义 ID
         provider_type:
           type: string
           title: Provider Type
+          description: 服务域类型
         provider_key:
           type: string
           title: Provider Key
+          description: Provider 标识键
         display_name:
           type: string
           title: Display Name
+          description: 展示名称
         catalog_label:
           type: string
           title: Catalog Label
+          description: 目录默认名称
         description:
           type: string
           title: Description
+          description: Provider 说明
         driver_type:
           type: string
           title: Driver Type
+          description: 驱动类型
         enabled:
           type: boolean
           title: Enabled
+          description: 是否启用
         is_default:
           type: boolean
           title: Is Default
+          description: 是否为默认 Provider
         is_builtin:
           type: boolean
           title: Is Builtin
+          description: 是否为内置 Provider
         category:
           type: string
           title: Category
+          description: 分类标签
         fields:
           items:
             $ref: '#/components/schemas/ProviderField'
           type: array
           title: Fields
+          description: 字段元数据列表
         config:
           additionalProperties:
             type: string
           type: object
           title: Config
+          description: 非敏感配置项
         auth:
           additionalProperties:
             type: string
           type: object
           title: Auth
+          description: 敏感鉴权配置项
         auth_preview:
           additionalProperties:
             type: string
           type: object
           title: Auth Preview
+          description: 脱敏后的鉴权预览值
       type: object
       required:
       - definition_id
@@ -5242,25 +5642,30 @@ components:
         display_name:
           type: string
           title: Display Name
+          description: 自定义展示名称
           default: ''
         enabled:
           type: boolean
           title: Enabled
+          description: 是否启用该 Provider
           default: true
         is_default:
           type: boolean
           title: Is Default
+          description: 是否设为当前服务域默认 Provider
           default: false
         config:
           additionalProperties:
             type: string
           type: object
           title: Config
+          description: 非敏感配置项键值对
         auth:
           additionalProperties:
             type: string
           type: object
           title: Auth
+          description: 敏感鉴权配置项键值对
       type: object
       title: ProviderSettingUpdateRequest
     ProviderStats:
@@ -5268,18 +5673,23 @@ components:
         total_calls:
           type: integer
           title: Total Calls
+          description: 总调用次数
         success_calls:
           type: integer
           title: Success Calls
+          description: 2xx 成功调用次数
         success_rate:
           type: number
           title: Success Rate
+          description: 调用成功率（百分比）
         avg_latency_ms:
           type: integer
           title: Avg Latency Ms
+          description: 平均响应耗时（毫秒）
         active_sessions:
           type: integer
           title: Active Sessions
+          description: 当前活跃服务会话数
       type: object
       required:
       - total_calls
@@ -5294,14 +5704,17 @@ components:
           type: boolean
           const: false
           title: Ok
+          description: 测试失败（固定 false）
         error:
           type: string
           title: Error
+          description: 失败摘要
         detail:
           anyOf:
           - type: string
           - type: 'null'
           title: Detail
+          description: 失败详情
       type: object
       required:
       - ok
@@ -5312,19 +5725,23 @@ components:
         provider_type:
           type: string
           title: Provider Type
+          description: 服务域类型
         provider_key:
           type: string
           title: Provider Key
+          description: Provider 标识键
         config:
           additionalProperties:
             type: string
           type: object
           title: Config
+          description: 待测试的非敏感配置
         auth:
           additionalProperties:
             type: string
           type: object
           title: Auth
+          description: 待测试的敏感鉴权配置
       type: object
       required:
       - provider_type
@@ -5336,19 +5753,23 @@ components:
           type: boolean
           const: true
           title: Ok
+          description: 测试通过（固定 true）
         message:
           type: string
           title: Message
+          description: 成功提示消息
         email:
           anyOf:
           - type: string
           - type: 'null'
           title: Email
+          description: 邮箱测试时分配到的示例邮箱
         proxy:
           anyOf:
           - type: string
           - type: 'null'
           title: Proxy
+          description: 代理测试时获取到的示例代理
       type: object
       required:
       - ok
@@ -5359,6 +5780,7 @@ components:
         is_active:
           type: boolean
           title: Is Active
+          description: 目标启用状态（幂等设置 true/false）
       type: object
       required:
       - is_active
@@ -5368,6 +5790,7 @@ components:
         is_active:
           type: boolean
           title: Is Active
+          description: 更新后的启用状态
       type: object
       required:
       - is_active
@@ -5377,6 +5800,7 @@ components:
         added:
           type: integer
           title: Added
+          description: 实际新增入库的代理条数
       type: object
       required:
       - added
@@ -5388,6 +5812,7 @@ components:
             type: string
           type: array
           title: Proxies
+          description: 批量导入的代理地址列表
       type: object
       required:
       - proxies
@@ -5397,6 +5822,7 @@ components:
         message:
           type: string
           title: Message
+          description: 异步检测触发反馈消息
       type: object
       required:
       - message
@@ -5406,6 +5832,7 @@ components:
         url:
           type: string
           title: Url
+          description: 代理地址（如 http://user:pass@host:port 或 socks5://...）
       type: object
       required:
       - url
@@ -5415,23 +5842,29 @@ components:
         id:
           type: integer
           title: Id
+          description: 代理 ID
         url:
           type: string
           title: Url
+          description: 代理地址
         success_count:
           type: integer
           title: Success Count
+          description: 历史成功次数
         fail_count:
           type: integer
           title: Fail Count
+          description: 历史失败次数
         is_active:
           type: boolean
           title: Is Active
+          description: 当前是否启用
         last_checked:
           anyOf:
           - type: string
           - type: 'null'
           title: Last Checked
+          description: 最近检测时间
       type: object
       required:
       - id
@@ -5446,24 +5879,31 @@ components:
         id:
           type: integer
           title: Id
+          description: 代理 ID
         url:
           type: string
           title: Url
+          description: 代理地址
         success:
           type: integer
           title: Success
+          description: 成功次数
         fail:
           type: integer
           title: Fail
+          description: 失败次数
         total:
           type: integer
           title: Total
+          description: 总使用次数
         success_rate:
           type: number
           title: Success Rate
+          description: 成功率（百分比）
         is_active:
           type: boolean
           title: Is Active
+          description: 当前是否启用
       type: object
       required:
       - id
@@ -5479,9 +5919,11 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 检查项是否就绪
         error:
           type: string
           title: Error
+          description: 失败时的错误信息
       type: object
       required:
       - ok
@@ -5492,12 +5934,16 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 服务整体是否就绪
         database:
           $ref: '#/components/schemas/ReadinessCheckResponse'
+          description: 数据库连接检查结果
         registry:
           $ref: '#/components/schemas/RegistryReadinessResponse'
+          description: 平台注册表检查结果
         solver:
           $ref: '#/components/schemas/SolverReadinessResponse'
+          description: 内置 Solver 运行状态
       type: object
       required:
       - ok
@@ -5510,10 +5956,12 @@ components:
         platform:
           type: string
           title: Platform
+          description: 目标平台（留空表示全部平台）
           default: ''
         limit:
           type: integer
           title: Limit
+          description: 单次最多刷新令牌账号数
           default: 50
       type: object
       title: RefreshRequest
@@ -5522,41 +5970,50 @@ components:
         platform:
           type: string
           title: Platform
+          description: 注册目标平台标识
         email:
           anyOf:
           - type: string
           - type: 'null'
           title: Email
+          description: 指定注册邮箱（留空则自动分配临时邮箱）
         password:
           anyOf:
           - type: string
           - type: 'null'
           title: Password
+          description: 指定密码（留空则自动生成）
         count:
           type: integer
           title: Count
+          description: 计划注册账号数量
           default: 1
         concurrency:
           type: integer
           title: Concurrency
+          description: 并发执行数
           default: 1
         proxy:
           anyOf:
           - type: string
           - type: 'null'
           title: Proxy
+          description: 指定代理地址（留空则按配置自动获取）
         executor_type:
           type: string
           title: Executor Type
+          description: 执行器类型（如 protocol、browser）
           default: protocol
         captcha_solver:
           type: string
           title: Captcha Solver
+          description: 验证码求解策略
           default: auto
         extra:
           additionalProperties: true
           type: object
           title: Extra
+          description: 平台附加注册参数
       type: object
       required:
       - platform
@@ -5566,12 +6023,15 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 检查项是否就绪
         error:
           type: string
           title: Error
+          description: 失败时的错误信息
         platform_count:
           type: integer
           title: Platform Count
+          description: 已加载的平台插件数量
       type: object
       required:
       - ok
@@ -5583,18 +6043,23 @@ components:
         tag:
           type: string
           title: Tag
+          description: 最新发行版标签
         name:
           type: string
           title: Name
+          description: 发行版标题
         html_url:
           type: string
           title: Html Url
+          description: 发布页链接
         body:
           type: string
           title: Body
+          description: 更新说明
         published_at:
           type: string
           title: Published At
+          description: 发布时间
       type: object
       required:
       - tag
@@ -5608,9 +6073,11 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 操作是否成功
           default: true
         item:
           $ref: '#/components/schemas/ProviderDefinitionResponse'
+          description: 保存后的 Provider 定义详情
       type: object
       required:
       - item
@@ -5620,9 +6087,11 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 操作是否成功
           default: true
         item:
           $ref: '#/components/schemas/ProviderSettingResponse'
+          description: 保存后的 Provider 配置详情
       type: object
       required:
       - item
@@ -5632,9 +6101,11 @@ components:
         required:
           type: boolean
           title: Required
+          description: 当前服务是否启用了密码保护
         authenticated:
           type: boolean
           title: Authenticated
+          description: 当前请求是否已通过会话认证
       type: object
       required:
       - required
@@ -5645,16 +6116,19 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 登录是否成功
         token:
           anyOf:
           - type: string
           - type: 'null'
           title: Token
+          description: '派生会话令牌（可用于 Authorization: Bearer，绝非明文密码）'
         error:
           anyOf:
           - type: string
           - type: 'null'
           title: Error
+          description: 失败原因说明
       type: object
       required:
       - ok
@@ -5664,6 +6138,7 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 登出是否成功
       type: object
       required:
       - ok
@@ -5673,9 +6148,11 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 固定为 false
         error:
           type: string
           title: Error
+          description: 认证失败提示
       type: object
       required:
       - ok
@@ -5688,21 +6165,25 @@ components:
           - type: string
           - type: 'null'
           title: Session Id
+          description: 已有接码会话 ID（与 provider_key+external_id 二选一）
         provider_key:
           anyOf:
           - type: string
           - type: 'null'
           title: Provider Key
+          description: 外部直连模式下的接码 Provider 标识
         external_id:
           anyOf:
           - type: string
           - type: 'null'
           title: External Id
+          description: 外部直连模式下的上游 activation_id
         timeout:
           type: integer
           maximum: 180.0
           minimum: 1.0
           title: Timeout
+          description: 等待验证码超时秒数（1-180）
           default: 120
       additionalProperties: false
       type: object
@@ -5712,27 +6193,34 @@ components:
         id:
           type: string
           title: Id
+          description: 接码会话句柄 ID
         session_id:
           type: string
           title: Session Id
+          description: 持久化会话 ID
         phone_number:
           type: string
           title: Phone Number
+          description: 租用得到的手机号
         country:
           type: string
           title: Country
+          description: 号码所属国家代码
         provider_key:
           type: string
           title: Provider Key
+          description: 实际使用的接码 Provider 标识
         external_id:
           type: string
           title: External Id
+          description: 上游 activation_id
         expires_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Expires At
+          description: 会话过期时间
       type: object
       required:
       - id
@@ -5748,6 +6236,7 @@ components:
         balance:
           type: number
           title: Balance
+          description: 账户当前余额
       type: object
       required:
       - balance
@@ -5759,6 +6248,7 @@ components:
             $ref: '#/components/schemas/SmsCountry'
           type: array
           title: Countries
+          description: 支持的国家列表
       type: object
       required:
       - countries
@@ -5770,21 +6260,25 @@ components:
           - type: integer
           - type: string
           title: Id
+          description: 国家编号
         eng:
           anyOf:
           - type: string
           - type: 'null'
           title: Eng
+          description: 英文名称
         chn:
           anyOf:
           - type: string
           - type: 'null'
           title: Chn
+          description: 中文名称
         name:
           anyOf:
           - type: string
           - type: 'null'
           title: Name
+          description: 展示名称
       additionalProperties: true
       type: object
       required:
@@ -5798,18 +6292,21 @@ components:
           - type: string
           - type: 'null'
           title: Cost
+          description: 价格（cost 字段）
         price:
           anyOf:
           - type: number
           - type: string
           - type: 'null'
           title: Price
+          description: 价格（price 字段）
         count:
           anyOf:
           - type: integer
           - type: string
           - type: 'null'
           title: Count
+          description: 可用库存数量
       additionalProperties: true
       type: object
       title: SmsPrice
@@ -5822,6 +6319,7 @@ components:
             type: object
           type: object
           title: Prices
+          description: 按国家与业务组织的报价表
       type: object
       required:
       - prices
@@ -5831,18 +6329,22 @@ components:
         api_key:
           type: string
           title: Api Key
+          description: 供应商 API Key（留空则使用已保存配置）
           default: ''
         service:
           type: string
           title: Service
+          description: 目标业务代码
           default: ''
         country:
           type: string
           title: Country
+          description: 目标国家代码
           default: ''
         proxy:
           type: string
           title: Proxy
+          description: 请求使用的代理地址
           default: ''
       type: object
       title: SmsQueryRequest
@@ -5851,15 +6353,18 @@ components:
         service:
           type: string
           title: Service
+          description: 接码业务代码
         country:
           type: string
           title: Country
+          description: 国家/地区代码（留空由供应商默认或自动选国）
           default: ''
         provider_key:
           anyOf:
           - type: string
           - type: 'null'
           title: Provider Key
+          description: 指定接码 Provider 标识
       additionalProperties: false
       type: object
       required:
@@ -5870,11 +6375,13 @@ components:
         code:
           type: string
           title: Code
+          description: 业务代码
         name:
           anyOf:
           - type: string
           - type: 'null'
           title: Name
+          description: 业务名称
       additionalProperties: true
       type: object
       required:
@@ -5887,6 +6394,7 @@ components:
             $ref: '#/components/schemas/SmsServiceOption'
           type: array
           title: Services
+          description: 支持的接码业务列表
       type: object
       required:
       - services
@@ -5896,6 +6404,7 @@ components:
         running:
           type: boolean
           title: Running
+          description: 内置验证码 Solver 是否运行中
       type: object
       required:
       - running
@@ -5905,6 +6414,7 @@ components:
         message:
           type: string
           title: Message
+          description: 重启操作反馈消息
       type: object
       required:
       - message
@@ -5914,6 +6424,7 @@ components:
         autostart:
           type: boolean
           title: Autostart
+          description: 应用启动时是否自动拉起内置 Turnstile Solver
       type: object
       required:
       - autostart
@@ -5923,6 +6434,7 @@ components:
         autostart:
           type: boolean
           title: Autostart
+          description: 更新后的自动启动开关状态
       type: object
       required:
       - autostart
@@ -5932,9 +6444,11 @@ components:
         running:
           type: boolean
           title: Running
+          description: 内置 Solver 当前是否运行中
         autostart:
           type: boolean
           title: Autostart
+          description: 是否已开启随应用自动启动
       type: object
       required:
       - running
@@ -5945,9 +6459,11 @@ components:
         error:
           type: string
           title: Error
+          description: 错误原因文本
         count:
           type: integer
           title: Count
+          description: 出现次数
       type: object
       required:
       - error
@@ -5958,23 +6474,29 @@ components:
         total_registrations:
           type: integer
           title: Total Registrations
+          description: 累计注册尝试总次数
         success:
           type: integer
           title: Success
+          description: 注册成功次数
         failed:
           type: integer
           title: Failed
+          description: 注册失败次数
         success_rate:
           type: number
           title: Success Rate
+          description: 整体注册成功率（百分比）
         total_accounts:
           type: integer
           title: Total Accounts
+          description: 当前账号总数
         account_distribution:
           additionalProperties:
             type: integer
           type: object
           title: Account Distribution
+          description: 各平台账号数量分布
       type: object
       required:
       - total_registrations
@@ -5989,18 +6511,22 @@ components:
         ok:
           type: boolean
           title: Ok
+          description: 操作是否成功
           default: true
         deleted:
           type: integer
           title: Deleted
+          description: 实际删除的记录数
         ids:
           items:
             type: string
           type: array
           title: Ids
+          description: 本次删除命中的任务 ID 列表
         select_all:
           type: boolean
           title: Select All
+          description: 是否为全选/按条件批量清空模式
       type: object
       required:
       - deleted
@@ -6012,30 +6538,38 @@ components:
         id:
           type: integer
           title: Id
+          description: 事件自增 ID（可用于 since/before 游标分页）
         task_id:
           type: string
           title: Task Id
+          description: 所属任务 ID
         type:
           type: string
           title: Type
+          description: 事件类型
         level:
           type: string
           title: Level
+          description: 日志级别（info/warn/error 等）
         message:
           type: string
           title: Message
+          description: 事件摘要消息
         line:
           type: string
           title: Line
+          description: 格式化日志行
         detail:
           additionalProperties: true
           type: object
           title: Detail
+          description: 结构化事件详情
         created_at:
           anyOf:
           - type: string
           - type: 'null'
           title: Created At
+          description: 事件时间
       type: object
       required:
       - id
@@ -6054,9 +6588,11 @@ components:
             $ref: '#/components/schemas/TaskEventResponse'
           type: array
           title: Items
+          description: 事件记录列表
         has_more:
           type: boolean
           title: Has More
+          description: 是否还有更早的历史事件
       type: object
       required:
       - items
@@ -6067,14 +6603,17 @@ components:
         total:
           type: integer
           title: Total
+          description: 符合条件的任务总数
         page:
           type: integer
           title: Page
+          description: 当前页码
         items:
           items:
             $ref: '#/components/schemas/TaskResponse'
           type: array
           title: Items
+          description: 任务列表
       type: object
       required:
       - total
@@ -6086,31 +6625,38 @@ components:
         id:
           type: integer
           title: Id
+          description: 日志记录 ID
         platform:
           type: string
           title: Platform
+          description: 所属平台
         email:
           anyOf:
           - type: string
           - type: 'null'
           title: Email
+          description: 涉及的账号邮箱
         status:
           type: string
           title: Status
+          description: 执行结果状态
         error:
           anyOf:
           - type: string
           - type: 'null'
           title: Error
+          description: 失败时的错误信息
         detail:
           additionalProperties: true
           type: object
           title: Detail
+          description: 结构化日志明细
         created_at:
           anyOf:
           - type: string
           - type: 'null'
           title: Created At
+          description: 记录时间
       type: object
       required:
       - id
@@ -6126,81 +6672,83 @@ components:
         total:
           type: integer
           title: Total
+          description: 总日志条数
         page:
           type: integer
           title: Page
+          description: 当前页码
         items:
           items:
             $ref: '#/components/schemas/TaskLogItemResponse'
           type: array
           title: Items
+          description: 日志记录列表
       type: object
       required:
       - total
       - page
       - items
       title: TaskLogsResponse
-    TaskProgressResponse:
-      properties:
-        current:
-          type: integer
-          title: Current
-        total:
-          type: integer
-          title: Total
-      type: object
-      required:
-      - current
-      - total
-      title: TaskProgressResponse
     TaskResponse:
       properties:
         task_id:
           type: string
           title: Task Id
+          description: 任务唯一 ID
         type:
           type: string
           title: Type
+          description: 任务类型（register/check/action/oauth 等）
         platform:
           type: string
           title: Platform
+          description: 所属平台
         status:
           type: string
           title: Status
+          description: 任务状态
         progress_detail:
-          $ref: '#/components/schemas/TaskProgressResponse'
+          $ref: '#/components/schemas/api__tasks__TaskProgressResponse'
+          description: 进度详情
         success:
           type: integer
           title: Success
+          description: 成功数
         error_count:
           type: integer
           title: Error Count
+          description: 失败数
         error:
           anyOf:
           - type: string
           - type: 'null'
           title: Error
+          description: 错误信息
         created_at:
           anyOf:
           - type: string
           - type: 'null'
           title: Created At
+          description: 创建时间
         started_at:
           anyOf:
           - type: string
           - type: 'null'
           title: Started At
+          description: 开始时间
         finished_at:
           anyOf:
           - type: string
           - type: 'null'
           title: Finished At
+          description: 结束时间
         result:
           anyOf:
           - additionalProperties: true
             type: object
           - type: 'null'
           title: Result
+          description: 任务结果数据
       type: object
       required:
       - task_id
@@ -6247,13 +6795,16 @@ components:
         current:
           type: string
           title: Current
+          description: 当前运行版本号
         latest:
           anyOf:
           - $ref: '#/components/schemas/ReleaseResponse'
           - type: 'null'
+          description: 远程最新发行版信息（未检测到时为 null）
         has_update:
           type: boolean
           title: Has Update
+          description: 是否存在可更新的新版本
       type: object
       required:
       - current
@@ -6267,41 +6818,49 @@ components:
           - type: string
           - type: 'null'
           title: Code
+          description: 提取到的验证码
         link:
           anyOf:
           - type: string
           - type: 'null'
           title: Link
+          description: 提取到的验证链接
         provider_key:
           anyOf:
           - type: string
           - type: 'null'
           title: Provider Key
+          description: 实际使用的 Provider 标识
         session_id:
           anyOf:
           - type: string
           - type: 'null'
           title: Session Id
+          description: 关联会话 ID
         email:
           anyOf:
           - type: string
           - type: 'null'
           title: Email
+          description: 目标邮箱地址
         external_id:
           anyOf:
           - type: string
           - type: 'null'
           title: External Id
+          description: 上游资源 ID
         ok:
           anyOf:
           - type: boolean
           - type: 'null'
           title: Ok
+          description: 状态类操作是否成功
         status:
           anyOf:
           - type: string
           - type: 'null'
           title: Status
+          description: 更新后的会话状态
       type: object
       title: WaitResult
     WarningRequest:
@@ -6309,14 +6868,90 @@ components:
         hours:
           type: integer
           title: Hours
+          description: 试用期到期预警提前小时数
           default: 48
       type: object
       title: WarningRequest
+    api__account_checks__TaskProgressResponse:
+      properties:
+        current:
+          type: integer
+          title: Current
+          description: 已完成进度数
+        total:
+          type: integer
+          title: Total
+          description: 总任务条目数
+      type: object
+      required:
+      - current
+      - total
+      title: TaskProgressResponse
+    api__tasks__TaskProgressResponse:
+      properties:
+        current:
+          type: integer
+          title: Current
+          description: 已完成数
+        total:
+          type: integer
+          title: Total
+          description: 总数
+      type: object
+      required:
+      - current
+      - total
+      title: TaskProgressResponse
   securitySchemes:
     SessionCookieAuth:
       type: apiKey
       in: cookie
       name: _auth
+      description: 登录 POST /api/auth/session 后由服务端下发的 HttpOnly 会话 Cookie
     SessionBearerAuth:
       type: http
       scheme: bearer
+      description: '通过 Authorization: Bearer <session_token> 传递登录返回的派生会话令牌（非明文密码）'
+tags:
+- name: auth
+  description: 管理端密码会话登录、状态检查与登出
+- name: health
+  description: 服务存活与就绪探针
+- name: system
+  description: 应用版本信息与内置验证码 Solver 控制
+- name: config
+  description: 全局应用配置读写与可选项元数据
+- name: stats
+  description: 注册成功率、按平台/按天/按代理统计与错误分布
+- name: accounts
+  description: 账号增删改查、批量导入导出与统计
+- name: account-checks
+  description: 异步账号有效性检测任务
+- name: platforms
+  description: 已注册平台列表与能力元数据
+- name: actions
+  description: 平台扩展动作目录与账号动作触发
+- name: oauth
+  description: 平台 OAuth 授权与令牌刷新任务
+- name: tasks
+  description: 后台任务列表、详情与分页事件日志查询
+- name: task-commands
+  description: 创建注册任务、取消、删除与 SSE 实时事件流
+- name: task-logs
+  description: 历史注册任务日志分页查询
+- name: proxies
+  description: 静态代理池增删改查、启停与连通性检测
+- name: lifecycle
+  description: 账号生命周期策略配置与手动触发
+- name: provider-definitions
+  description: Provider 定义模板与驱动元数据管理
+- name: provider-settings
+  description: Provider 实例配置、连通性测试与 Instant Mail 域名查询
+- name: sms
+  description: SMS 供应商国家、服务、余额与价格辅助查询
+- name: api-keys
+  description: 对外 /v1 API Key 密钥管理
+- name: provider-api-audit
+  description: 对外 /v1 调用统计、审计日志与服务会话查询
+- name: provider-workbench
+  description: 管理端免 Key 的邮箱与接码服务调试工作台
