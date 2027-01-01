@@ -2,17 +2,46 @@
 import re
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Iterable
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 
 from providers.mailbox._utils import extract_verification_link
-from dataclasses import dataclass
 
 
 @dataclass
 class MailboxAccount:
     email: str
-    account_id: str = ""
-    extra: dict = None  # 平台额外信息
+    external_id: str = ""
+    extra: dict = field(default_factory=dict)
+
+
+@dataclass
+class MailboxMessageSummary:
+    id: str
+    subject: str = ""
+    sender: str = ""
+    received_at: str | None = None
+    preview: str = ""
+
+
+@dataclass
+class MailboxMessageDetail(MailboxMessageSummary):
+    to: str = ""
+    body_text: str = ""
+    body_html: str = ""
+    metadata: dict = field(default_factory=dict)
+
+
+@dataclass
+class MailboxMessagePage:
+    items: list[MailboxMessageSummary] = field(default_factory=list)
+    has_more: bool = False
+    next_cursor: str | None = None
+    is_complete: bool = True
+
+
+class MailboxMessageNotFoundError(LookupError):
+    pass
 
 
 class MailboxContextError(RuntimeError):
@@ -25,28 +54,54 @@ class BaseMailbox(ABC):
     code_pattern = r'(?<!#)(?<!\d)(\d{6})(?!\d)'
 
     @abstractmethod
-    def get_email(self) -> MailboxAccount:
+    def acquire_mailbox(self) -> MailboxAccount:
         """获取一个可用邮箱"""
         ...
 
     @abstractmethod
-    def get_current_ids(self, account: MailboxAccount) -> set:
-        """返回当前邮件 ID 集合（用于过滤旧邮件）"""
+    def list_messages(self, account: MailboxAccount, *, limit: int = 20,
+                      cursor: str | None = None) -> MailboxMessagePage:
+        """单次查询邮件摘要，不拉取详情。"""
         ...
 
-    def _fetch_messages(self, account: MailboxAccount) -> list[tuple[str, str]]:
-        raise NotImplementedError
+    @abstractmethod
+    def get_message(self, account: MailboxAccount, message_id: str) -> MailboxMessageDetail:
+        """读取单封邮件，找不到时抛出 MailboxMessageNotFoundError。"""
+        ...
 
-    def _iter_new_messages(self, account: MailboxAccount, seen: set[str], keyword: str = "") -> Iterable[tuple[str, str]]:
-        for message_id, text in self._fetch_messages(account):
-            if not message_id or message_id in seen:
-                continue
-            seen.add(message_id)
-            yield message_id, text
+    def get_current_ids(self, account: MailboxAccount) -> set[str]:
+        """返回当前邮件 ID 集合（用于过滤旧邮件）。"""
+        return {item.id for item in self.list_messages(account, limit=100).items if item.id}
 
-    @staticmethod
-    def _matches_message_keyword(text: str, keyword: str) -> bool:
-        return not keyword or keyword.lower() in text.lower()
+    def _poll_matching_messages(
+        self, account: MailboxAccount, keyword: str, timeout: int, before_ids: set[str] | None,
+    ) -> Iterator[tuple[MailboxMessageDetail, str]]:
+        seen = set(before_ids or ())
+        keyword = keyword.lower()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                page = self.list_messages(account)
+            except Exception:
+                pass
+            else:
+                for item in page.items:
+                    if not item.id or item.id in seen:
+                        continue
+                    if time.monotonic() >= deadline:
+                        return
+                    try:
+                        detail = self.get_message(account, item.id)
+                    except Exception:
+                        # Leave failed detail reads eligible for a retry on the next poll.
+                        continue
+                    seen.add(item.id)
+                    text = "\n".join((detail.subject, detail.sender, detail.preview,
+                                      detail.body_text, detail.body_html))
+                    summary = "\n".join((item.subject, item.sender, item.preview))
+                    if not keyword or keyword in text.lower() or keyword in summary.lower():
+                        yield detail, text
+            time.sleep(min(self.poll_interval, max(0, deadline - time.monotonic())))
 
     @staticmethod
     def _verification_code(text: str, code_pattern: str) -> str:
@@ -60,35 +115,22 @@ class BaseMailbox(ABC):
         return self._verification_code(redacted, code_pattern)
 
     def wait_for_code(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None,
-                      code_pattern: str = None) -> str:
-        seen = set(before_ids or ())
+                      timeout: int = 120, before_ids: set[str] | None = None,
+                      code_pattern: str | None = None) -> str:
+        keyword = keyword or getattr(self, "default_keyword", "")
         pattern = code_pattern or self.code_pattern
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            try:
-                for _, text in self._iter_new_messages(account, seen, keyword):
-                    if not self._matches_message_keyword(text, keyword or getattr(self, "default_keyword", "")):
-                        continue
-                    if code := self._extract_code(text, pattern):
-                        return code
-            except Exception:
-                pass
-            time.sleep(min(self.poll_interval, max(0, deadline - time.monotonic())))
+        for detail, text in self._poll_matching_messages(account, keyword, timeout, before_ids):
+            if code := detail.metadata.get("verification_code"):
+                return str(code)
+            if code := self._extract_code(text, pattern):
+                return code
         raise TimeoutError(f"等待验证码超时 ({timeout}s)")
 
     def wait_for_link(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None) -> str:
-        seen = set(before_ids or ())
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            try:
-                for _, text in self._iter_new_messages(account, seen, keyword):
-                    if link := extract_verification_link(text, keyword):
-                        return link
-            except Exception:
-                pass
-            time.sleep(min(self.poll_interval, max(0, deadline - time.monotonic())))
+                      timeout: int = 120, before_ids: set[str] | None = None) -> str:
+        for _, text in self._poll_matching_messages(account, keyword, timeout, before_ids):
+            if link := extract_verification_link(text):
+                return link
         raise TimeoutError(f"等待验证链接超时 ({timeout}s)")
 
     def on_registration_event(self, account: MailboxAccount, event: str) -> list[str]:
@@ -98,54 +140,45 @@ class BaseMailbox(ABC):
 class FallbackMailbox(BaseMailbox):
     """按顺序尝试多个 provider，创建邮箱成功后固定使用同一 provider 收件。"""
 
-    def __init__(self, providers: list[tuple[str, 'BaseMailbox']]):
-        self.providers = [(str(key or "").strip(), mailbox) for key, mailbox in providers if str(key or "").strip() and mailbox]
-        self._accounts: dict[str, BaseMailbox] = {}
-
-    @staticmethod
-    def _inject_provider_metadata(account: MailboxAccount, provider_key: str) -> MailboxAccount:
-        account.extra = dict(account.extra or {})
-        account.extra["mailbox_provider_key"] = provider_key
-        provider_resource = dict((account.extra.get("provider_resource") or {}))
-        if provider_resource and not provider_resource.get("provider_name"):
-            provider_resource["provider_name"] = provider_key
-            account.extra["provider_resource"] = provider_resource
-        return account
+    def __init__(self, providers: list[tuple[str, BaseMailbox]]):
+        self.providers = list(providers)
 
     def _resolve_mailbox(self, account: MailboxAccount) -> BaseMailbox:
-        provider_key = str((account.extra or {}).get("mailbox_provider_key") or "").strip()
-        if provider_key:
-            for key, mailbox in self.providers:
-                if key == provider_key:
-                    return mailbox
-        mailbox = self._accounts.get(str(account.email or "").strip())
-        if mailbox is not None:
-            return mailbox
+        provider_key = account.extra.get("mailbox_provider_key")
+        for key, mailbox in self.providers:
+            if key == provider_key:
+                return mailbox
         raise MailboxContextError(f"未找到邮箱 provider 上下文: {account.email}")
 
-    def get_email(self) -> MailboxAccount:
+    def acquire_mailbox(self) -> MailboxAccount:
         errors: list[str] = []
         for provider_key, mailbox in self.providers:
+            print(f"[Mailbox] 尝试 provider: {provider_key}")
             try:
-                print(f"[Mailbox] 尝试 provider: {provider_key}")
-                account = mailbox.get_email()
-                self._accounts[str(account.email or "").strip()] = mailbox
-                self._inject_provider_metadata(account, provider_key)
-                print(f"[Mailbox] 使用 provider 成功: {provider_key} -> {account.email}")
-                return account
+                account = mailbox.acquire_mailbox()
             except Exception as exc:
                 message = str(exc).strip() or exc.__class__.__name__
                 errors.append(f"{provider_key}: {message}")
                 print(f"[Mailbox] provider 失败: {provider_key} -> {message}")
                 continue
+            account.extra = {**account.extra, "mailbox_provider_key": provider_key}
+            print(f"[Mailbox] 使用 provider 成功: {provider_key} -> {account.email}")
+            return account
         raise RuntimeError("所有邮箱 provider 均创建失败: " + " | ".join(errors))
 
-    def get_current_ids(self, account: MailboxAccount) -> set:
+    def list_messages(self, account: MailboxAccount, *, limit: int = 20,
+                      cursor: str | None = None) -> MailboxMessagePage:
+        return self._resolve_mailbox(account).list_messages(account, limit=limit, cursor=cursor)
+
+    def get_message(self, account: MailboxAccount, message_id: str) -> MailboxMessageDetail:
+        return self._resolve_mailbox(account).get_message(account, message_id)
+
+    def get_current_ids(self, account: MailboxAccount) -> set[str]:
         return self._resolve_mailbox(account).get_current_ids(account)
 
     def wait_for_code(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None,
-                      code_pattern: str = None) -> str:
+                      timeout: int = 120, before_ids: set[str] | None = None,
+                      code_pattern: str | None = None) -> str:
         return self._resolve_mailbox(account).wait_for_code(
             account,
             keyword=keyword,
@@ -155,7 +188,7 @@ class FallbackMailbox(BaseMailbox):
         )
 
     def wait_for_link(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None) -> str:
+                      timeout: int = 120, before_ids: set[str] | None = None) -> str:
         return self._resolve_mailbox(account).wait_for_link(
             account,
             keyword=keyword,
