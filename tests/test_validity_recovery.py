@@ -8,6 +8,7 @@ from sqlmodel import Session
 
 from app.system.lifecycle import LifecycleService
 from app.tasks.task_handlers.account_check import _run_single_account_check
+from core.datetime_utils import ensure_utc_datetime
 from platforms.base import RegisterConfig
 from db.database import AccountCredentialModel, AccountModel, AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, engine
 from db.config_store import config_store
@@ -117,7 +118,7 @@ def test_lifecycle_validity_recovers_state_and_preserves_subscription_details(mo
         subscription = session.get(AccountSubscriptionModel, account_id)
         assert subscription.subscription_status == "subscribed"
         assert subscription.subscription_plan == "plus"
-        assert subscription.expires_at == expiry
+        assert ensure_utc_datetime(subscription.expires_at) == expiry
         assert subscription.get_usage() == {"remaining_credits": 10}
 
 
@@ -171,7 +172,7 @@ def test_lifecycle_refresh_and_cpa_persist_credentials_before_validation(monkeyp
         assert oauth.access_token == "new-access"
         assert oauth.refresh_token == "existing-refresh"
         assert oauth.get_extra() == {"id_token": "new-id", "client_id": "existing-client"}
-        assert oauth.expires_at == expiry
+        assert ensure_utc_datetime(oauth.expires_at) == expiry
         assert oauth.last_refresh_at is not None
         state = session.get(AccountStateModel, account_id)
         if valid:

@@ -29,3 +29,11 @@ def test_list_task_events_supports_latest_page_and_before_cursor():
 
     forward = repository.list_task_events(task_id, since=created_ids[2], limit=10)
     assert [item.id for item in forward] == created_ids[3:]
+
+
+def test_task_logs_route_not_shadowed_by_task_id_route(client):
+    resp = client.get("/api/tasks/logs")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total"] == 0
+    assert data["items"] == []

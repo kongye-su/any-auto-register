@@ -68,12 +68,22 @@ export type WorkbenchDomain = typeof SESSION_TYPES[number]
 export type WorkbenchAction = 'mailbox/allocate' | 'mailbox/wait-code' | 'mailbox/wait-link'
   | 'sms/rent' | 'sms/wait-code' | 'sms/complete' | 'sms/cancel'
 
+export type DirectField = 'email' | 'external_id'
+
 export type ProviderOption = {
   provider_type: string
   provider_key: string
+  driver_type?: string
   label: string
   description: string
   is_default: boolean
+  direct_fields?: DirectField[]
+  external_id_label?: string
+}
+
+export function mailboxDirectFields(provider?: Pick<ProviderOption, 'direct_fields'> | null): DirectField[] {
+  if (!provider?.direct_fields?.length) return ['email', 'external_id']
+  return provider.direct_fields
 }
 
 export type AccountResourceItem = {
@@ -91,28 +101,14 @@ export function workbenchDomain(sessionId: string | null): WorkbenchDomain {
   return sessionId?.trim().startsWith('sms_') ? 'sms' : 'mailbox'
 }
 
-export function parseWorkbenchExtra(text: string) {
-  if (!text.trim()) return undefined
-  let value: unknown
-  try {
-    value = JSON.parse(text)
-  } catch {
-    throw new Error('extra 的 JSON 语法有误')
-  }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('extra 必须是 JSON 对象')
-  }
-  return value
-}
-
 function field(form: FormData, name: string) {
   return form.get(name)?.toString().trim() || ''
 }
 
-function workbenchTarget(form: FormData, sms: boolean) {
+function workbenchTarget(form: FormData, sms: boolean, directFields?: DirectField[]) {
   const session = form.has('session_id')
   const account = form.has('account_resource_id')
-  const direct = ['provider_key', 'external_id', 'email', 'extra'].some(name => form.has(name))
+  const direct = ['provider_key', 'external_id', 'email'].some(name => form.has(name))
   if ([session, account, direct].filter(Boolean).length !== 1 || (sms && account)) {
     throw new Error('请选择且仅选择一个有效目标')
   }
@@ -134,12 +130,16 @@ function workbenchTarget(form: FormData, sms: boolean) {
     return { provider_key, external_id }
   }
   const email = field(form, 'email')
-  if (!email && !external_id) throw new Error('请输入邮箱或外部 ID')
-  const extra = parseWorkbenchExtra(field(form, 'extra'))
-  return { provider_key, ...(email && { email }), ...(external_id && { external_id }), ...(extra && { extra }) }
+  if (directFields?.length === 1) {
+    if (directFields[0] === 'email' && !email) throw new Error('请输入邮箱')
+    if (directFields[0] === 'external_id' && !external_id) throw new Error('请输入外部 ID')
+  } else if (!email && !external_id) {
+    throw new Error('请输入邮箱或外部 ID')
+  }
+  return { provider_key, ...(email && { email }), ...(external_id && { external_id }) }
 }
 
-export function buildWorkbenchPayload(action: WorkbenchAction, form: FormData) {
+export function buildWorkbenchPayload(action: WorkbenchAction, form: FormData, directFields?: DirectField[]) {
   if (action === 'mailbox/allocate' || action === 'sms/rent') {
     const provider_key = field(form, 'provider_key')
     const provider = provider_key ? { provider_key } : {}
@@ -149,7 +149,7 @@ export function buildWorkbenchPayload(action: WorkbenchAction, form: FormData) {
     const country = field(form, 'country')
     return { ...provider, service, ...(country && { country }) }
   }
-  const target = workbenchTarget(form, action.startsWith('sms/'))
+  const target = workbenchTarget(form, action.startsWith('sms/'), directFields)
   if (action === 'sms/complete' || action === 'sms/cancel') return target
   const timeout = Number(field(form, 'timeout'))
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 180) throw new Error('超时时间必须是 1–180 秒的整数')
