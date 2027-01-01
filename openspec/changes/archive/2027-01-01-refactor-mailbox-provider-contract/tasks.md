@@ -41,8 +41,8 @@
 
 ## 7. 完整集成验证
 
-- [ ] 7.1 运行完整后端 `pytest`，确认邮箱驱动、Platform 注册、持久化冷恢复、Workbench API、`/v1` API 与 OpenAPI 漂移测试全部通过（新用例仅使用模拟上游与合成邮箱数据）。
-- [ ] 7.2 在 `frontend/` 依次执行 `npm run test`、`npm run lint`、`npm run build`，并运行 `openspec validate refactor-mailbox-provider-contract --strict`，确认全部通过后进入评审与归档准备。
+- [x] 7.1 运行完整后端 `pytest`，确认邮箱驱动、Platform 注册、持久化冷恢复、Workbench API、`/v1` API 与 OpenAPI 漂移测试全部通过（新用例仅使用模拟上游与合成邮箱数据）。
+- [x] 7.2 在 `frontend/` 依次执行 `npm run test`、`npm run lint`、`npm run build`，并运行 `openspec validate refactor-mailbox-provider-contract --strict`，确认全部通过后进入评审与归档准备。
 
 ## Workflow follow-up
 
