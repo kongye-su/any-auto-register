@@ -1,22 +1,26 @@
 """outlookEmail 对外 API 邮箱 provider。"""
 from __future__ import annotations
 
-import html
 import re
 import threading
 import time
-from urllib.parse import urlparse
+from datetime import datetime, timezone
+from email.utils import getaddresses, parsedate_to_datetime
 from typing import Any
+from urllib.parse import quote, urlparse
 
 import requests
 
-from providers.mailbox.base import BaseMailbox, MailboxAccount
 from providers._tls import mark_session_insecure, suppress_insecure_request_warning
-from providers.mailbox._utils import extract_verification_link
 from providers import register_provider
-
-
-DEFAULT_CODE_PATTERN = r"(?<!#)(?<!\d)(\d{6})(?!\d)"
+from providers.mailbox.base import (
+    BaseMailbox,
+    MailboxAccount,
+    MailboxMessageDetail,
+    MailboxMessageNotFoundError,
+    MailboxMessagePage,
+    MailboxMessageSummary,
+)
 
 
 def _text(value: Any) -> str:
@@ -61,14 +65,6 @@ def _bounded_int(value: Any, *, default: int, minimum: int, maximum: int) -> int
     except (TypeError, ValueError):
         number = default
     return min(max(number, minimum), maximum)
-
-
-def _strip_markup(text: str) -> str:
-    cleaned = html.unescape(str(text or ""))
-    cleaned = re.sub(r"<style[^>]*>.*?</style>", " ", cleaned, flags=re.DOTALL | re.IGNORECASE)
-    cleaned = re.sub(r"<script[^>]*>.*?</script>", " ", cleaned, flags=re.DOTALL | re.IGNORECASE)
-    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
-    return re.sub(r"\s+", " ", cleaned).strip()
 
 
 @register_provider("mailbox", "outlook_email_api")
@@ -118,7 +114,7 @@ class OutlookEmailMailbox(BaseMailbox):
         self.email_top = _bounded_int(email_top, default=10, minimum=1, maximum=50)
         self.email_subject_contains = _text(email_subject_contains)
         self.email_from_contains = _text(email_from_contains)
-        self.email_keyword = _text(email_keyword)
+        self.default_keyword = _text(email_keyword)
         self.poll_interval = _bounded_int(poll_interval, default=4, minimum=1, maximum=30)
         self.skip_tag_names = _split_names(skip_tag_names)
         self.reserve_tag_names = _split_names(reserve_tag_names)
@@ -199,7 +195,8 @@ class OutlookEmailMailbox(BaseMailbox):
         if response.status_code in {401, 403}:
             raise RuntimeError("outlookEmail API Key 认证失败")
         if response.status_code >= 400:
-            message = payload.get("error") or payload.get("message") or f"HTTP {response.status_code}"
+            message = payload.get("error") or payload.get("message") if isinstance(payload, dict) else None
+            message = message or f"HTTP {response.status_code}"
             raise RuntimeError(f"outlookEmail 请求失败: {message}")
         if isinstance(payload, dict) and payload.get("success") is False:
             message = payload.get("error") or payload.get("message") or "success=false"
@@ -249,10 +246,13 @@ class OutlookEmailMailbox(BaseMailbox):
             raise RuntimeError(f"{label} 响应不是 JSON: HTTP {response.status_code}") from exc
         return payload if isinstance(payload, dict) else {"items": payload}
 
-    def _admin_get_json(self, path: str) -> dict[str, Any]:
+    def _admin_get_json(self, path: str, *, params: dict | None = None,
+                        missing_message_id: str | None = None) -> dict[str, Any]:
         session = self._get_admin_session()
         with suppress_insecure_request_warning():
-            response = session.get(f"{self.api}{path}", timeout=15)
+            response = session.get(f"{self.api}{path}", params=params, timeout=15)
+        if response.status_code == 404 and missing_message_id is not None:
+            raise MailboxMessageNotFoundError(missing_message_id)
         payload = self._response_json(response, f"outlookEmail GET {path}")
         if response.status_code >= 400 or payload.get("success") is False:
             message = payload.get("error") or payload.get("message") or f"HTTP {response.status_code}"
@@ -285,7 +285,7 @@ class OutlookEmailMailbox(BaseMailbox):
             params["include_untagged"] = "true" if self.account_include_untagged else "false"
         return params
 
-    def _email_query_params(self, account: MailboxAccount, runtime_keyword: str = "") -> dict[str, Any]:
+    def _email_query_params(self, account: MailboxAccount) -> dict[str, Any]:
         params: dict[str, Any] = {
             "email": account.email,
             "folder": self.email_folder,
@@ -295,9 +295,6 @@ class OutlookEmailMailbox(BaseMailbox):
             params["subject_contains"] = self.email_subject_contains
         if self.email_from_contains:
             params["from_contains"] = self.email_from_contains
-        api_keyword = self.email_keyword or _text(runtime_keyword)
-        if api_keyword:
-            params["keyword"] = api_keyword
         return params
 
     def _list_accounts(self) -> list[dict[str, Any]]:
@@ -417,66 +414,21 @@ class OutlookEmailMailbox(BaseMailbox):
                 self._refill_alias_queue()
             return self._alias_queue.pop(0)
 
-    def _build_account(self, *, email: str, account_id: str = "", source: str, raw: dict[str, Any] | None = None) -> MailboxAccount:
-        metadata = {
-            "email": email,
-            "api_url": self.api,
-            "source": source,
-        }
-        raw = raw or {}
-        if source == "account_alias":
-            source_email = self._account_email(raw)
-            alias_email = _text(raw.get("_selected_alias")) or email
-            if source_email:
-                metadata["source_email"] = source_email
-            metadata["alias_email"] = alias_email
-        for key in ("id", "group_id", "group_name", "status", "account_type", "provider", "last_refresh_status"):
-            value = raw.get(key)
-            if value not in (None, ""):
-                metadata[key] = value
-
-        resource_id = account_id or _text(raw.get("id")) or email
-        return MailboxAccount(
-            email=email,
-            account_id=resource_id,
-            extra={
-                "provider_account": {
-                    "provider_type": "mailbox",
-                    "provider_name": "outlook_email",
-                    "login_identifier": email,
-                    "display_name": email,
-                    "credentials": {},
-                    "metadata": metadata,
-                },
-                "provider_resource": {
-                    "provider_type": "mailbox",
-                    "provider_name": "outlook_email",
-                    "resource_type": "mailbox",
-                    "resource_identifier": resource_id,
-                    "handle": email,
-                    "display_name": email,
-                    "metadata": metadata,
-                },
-            },
-        )
-
-    def get_email(self) -> MailboxAccount:
+    def acquire_mailbox(self) -> MailboxAccount:
         if self.fixed_email:
             self._assert_fixed_email_not_skipped()
-            account = self._build_account(email=self.fixed_email, account_id=self.fixed_email, source="fixed")
-            self.mark_reserved(account)
-            return account
-
-        if self.use_aliases_only:
+            account = MailboxAccount(email=self.fixed_email)
+        elif self.use_aliases_only:
             item = self._select_alias_account()
             email = _text(item.get("_selected_alias"))
-            account = self._build_account(email=email, account_id=_text(item.get("id")), source="account_alias", raw=item)
-            self.mark_reserved(account)
-            return account
-
-        item = self._select_account()
-        email = self._account_email(item)
-        account = self._build_account(email=email, account_id=_text(item.get("id")), source="account_list", raw=item)
+            account = MailboxAccount(
+                email=email,
+                external_id=_text(item.get("id")),
+                extra={"metadata": {"alias_email": email, "source_email": self._account_email(item)}},
+            )
+        else:
+            item = self._select_account()
+            account = MailboxAccount(email=self._account_email(item), external_id=_text(item.get("id")))
         self.mark_reserved(account)
         return account
 
@@ -500,46 +452,91 @@ class OutlookEmailMailbox(BaseMailbox):
         )
 
     @staticmethod
-    def _message_text(mail: dict[str, Any]) -> str:
-        fields = (
-            "subject",
-            "body_preview",
-            "preview",
-            "summary",
-            "text",
-            "content",
-            "body",
-            "html",
-            "from",
+    def _summary(mail: dict[str, Any]) -> MailboxMessageSummary:
+        date = mail.get("date") or mail.get("received_at") or mail.get("timestamp")
+        try:
+            if isinstance(date, (float, int)):
+                received_at = datetime.fromtimestamp(date, timezone.utc).isoformat()
+            else:
+                received_at = datetime.fromisoformat(str(date)).isoformat()
+        except (ValueError, OverflowError, OSError):
+            try:
+                received_at = parsedate_to_datetime(str(date)).isoformat()
+            except (TypeError, ValueError, OverflowError):
+                received_at = None
+        return MailboxMessageSummary(
+            id=OutlookEmailMailbox._message_id(mail),
+            subject=_text(mail.get("subject")),
+            sender=_text(mail.get("from") or mail.get("sender")),
+            received_at=received_at,
+            preview=_text(mail.get("body_preview") or mail.get("preview") or mail.get("summary")),
         )
-        return _strip_markup(" ".join(_text(mail.get(field)) for field in fields))
 
-    def _list_emails(self, account: MailboxAccount, runtime_keyword: str = "") -> list[dict[str, Any]]:
-        payload = self._get_json("/api/external/emails", self._email_query_params(account, runtime_keyword))
+    @staticmethod
+    def _recipient_matches(mail: dict[str, Any], email: str) -> bool:
+        return any(address.casefold() == email.casefold()
+                   for _, address in getaddresses([_text(mail.get("to"))]))
+
+    def _list_emails(self, account: MailboxAccount) -> tuple[list[dict[str, Any]], str, bool]:
+        payload = self._get_json("/api/external/emails", self._email_query_params(account))
         items = payload.get("emails")
         if not isinstance(items, list):
-            items = payload.get("items") if isinstance(payload.get("items"), list) else []
-        return [item for item in items if isinstance(item, dict)]
+            items = payload.get("items")
+        if not isinstance(items, list):
+            raise RuntimeError("outlookEmail 读取邮件失败：无效的邮件列表响应")
+        resolved = _text(payload.get("resolved_email"))
+        alias = _text(account.extra.get("metadata", {}).get("alias_email"))
+        if not alias and (payload.get("matched_alias") or (resolved and resolved.casefold() != account.email.casefold())):
+            alias = account.email
+        mails = [item for item in items if isinstance(item, dict) and self._message_id(item)
+                 and (not alias or self._recipient_matches(item, alias))]
+        complete = not (payload.get("has_more") or payload.get("partial") or len(items) >= self.email_top)
+        return mails, alias, complete, bool(payload.get("has_more") or len(items) >= self.email_top)
 
-    def get_current_ids(self, account: MailboxAccount) -> set:
-        return {self._message_id(mail) for mail in self._list_emails(account) if self._message_id(mail)}
+    def list_messages(self, account: MailboxAccount, *, limit: int = 20,
+                      cursor: str | None = None) -> MailboxMessagePage:
+        start = max(0, int(cursor or 0))
+        mails, _, complete, upstream_has_more = self._list_emails(account)
+        end = start + limit
+        has_more = end < len(mails) or upstream_has_more
+        return MailboxMessagePage(
+            items=[self._summary(mail) for mail in mails[start:end]],
+            has_more=has_more,
+            next_cursor=str(end) if has_more else None,
+            is_complete=complete,
+        )
 
-    def _matches_keyword(self, mail: dict[str, Any], runtime_keyword: str = "") -> bool:
-        text = self._message_text(mail).lower()
-        for keyword in (self.email_keyword, _text(runtime_keyword)):
-            if keyword and keyword.lower() not in text:
-                return False
-        return True
-
-    def _iter_new_messages(self, account: MailboxAccount, seen: set[str], keyword: str = ""):
-        for mail in self._list_emails(account, runtime_keyword=keyword):
-            message_id = self._message_id(mail)
-            if not message_id or message_id in seen:
+    def get_message(self, account: MailboxAccount, message_id: str) -> MailboxMessageDetail:
+        mails, alias, _, _ = self._list_emails(account)
+        for mail in mails:
+            if self._message_id(mail) != message_id:
                 continue
-            seen.add(message_id)
-            if not self._matches_keyword(mail, keyword):
-                continue
-            yield message_id, self._message_text(mail)
+            if self.admin_password and not any(key in mail for key in ("body", "text", "html", "content")):
+                email_path = quote(account.email, safe="")
+                id_path = quote(message_id, safe="")
+                folder = mail.get("folder") or ("inbox" if self.email_folder == "all" else self.email_folder)
+                params = {"folder": folder}
+                if mail.get("id_mode"):
+                    params["id_mode"] = mail["id_mode"]
+                payload = self._admin_get_json(f"/api/email/{email_path}/{id_path}", params=params,
+                                               missing_message_id=message_id)
+                detail = payload.get("email")
+                if not isinstance(detail, dict) or self._message_id(detail) != message_id:
+                    raise RuntimeError("outlookEmail 读取邮件失败：无效的邮件详情响应")
+                mail = {**mail, **detail}
+                if alias and not self._recipient_matches(mail, alias):
+                    break
+            elif not any(key in mail for key in ("body", "text", "html", "content")):
+                raise RuntimeError("outlookEmail 读取正文失败：上游列表未提供正文，且未配置管理员密码")
+            body = str(mail.get("body") or mail.get("content") or "")
+            is_html = _text(mail.get("body_type")).lower() == "html"
+            return MailboxMessageDetail(
+                **vars(self._summary(mail)),
+                to=_text(mail.get("to")),
+                body_text=str(mail.get("text") or ("" if is_html else body)),
+                body_html=str(mail.get("html") or (body if is_html else "")),
+            )
+        raise MailboxMessageNotFoundError(message_id)
 
     def _list_tags(self) -> list[dict[str, Any]]:
         payload = self._admin_get_json("/api/tags")
@@ -558,28 +555,30 @@ class OutlookEmailMailbox(BaseMailbox):
             raise RuntimeError(f"outlookEmail 创建标签后未返回有效 ID: {name}")
         return tag_id
 
-    def _resolve_account_id(self, *, email: str, account_id: str = "") -> int:
+    def _resolve_outlook_account_id(self, *, email: str, external_id: str = "") -> int:
         try:
-            numeric_id = int(str(account_id or "").strip())
+            numeric_id = int(external_id)
         except (TypeError, ValueError):
             numeric_id = 0
         if numeric_id > 0:
             return numeric_id
 
-        target = email.strip().lower()
+        target = email.strip().casefold()
         for item in self._list_accounts():
-            if self._account_email(item).lower() == target:
+            if self._account_email(item).casefold() == target or any(
+                alias.casefold() == target for alias in self._account_aliases(item)
+            ):
                 try:
                     return int(item.get("id") or 0)
                 except (TypeError, ValueError):
                     return 0
         return 0
 
-    def add_tags_to_account(self, *, email: str, account_id: str = "", tag_names: list[str] | None = None) -> list[str]:
+    def add_tags_to_account(self, *, email: str, external_id: str = "", tag_names: list[str] | None = None) -> list[str]:
         names = _split_names(tag_names or [])
         if not names:
             return []
-        resolved_account_id = self._resolve_account_id(email=email, account_id=account_id)
+        resolved_account_id = self._resolve_outlook_account_id(email=email, external_id=external_id)
         if resolved_account_id <= 0:
             raise RuntimeError(f"outlookEmail 未找到可打标签的账号 ID: {email}")
 
@@ -598,21 +597,21 @@ class OutlookEmailMailbox(BaseMailbox):
     def mark_registration_success(self, account: MailboxAccount) -> list[str]:
         return self.add_tags_to_account(
             email=account.email,
-            account_id=account.account_id,
+            external_id=account.external_id,
             tag_names=self.register_success_tag_names,
         )
 
     def mark_reserved(self, account: MailboxAccount) -> list[str]:
         return self.add_tags_to_account(
             email=account.email,
-            account_id=account.account_id,
+            external_id=account.external_id,
             tag_names=self.reserve_tag_names,
         )
 
     def mark_plus_success(self, account: MailboxAccount) -> list[str]:
         return self.add_tags_to_account(
             email=account.email,
-            account_id=account.account_id,
+            external_id=account.external_id,
             tag_names=self.plus_success_tag_names,
         )
 

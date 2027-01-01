@@ -14,11 +14,11 @@
 ## 3. 13 个邮箱驱动、FallbackMailbox 适配与认证 Bug 修复
 
 - [x] 3.1 适配 Token-only 驱动（`tempmail_lol.py`、`tempmail_web.py`、`duckmail.py`）：将唯一访问 Token 存入 `external_id`，移除 `extra` 中重复的 `token` 包装，实现 `acquire_mailbox()`、`list_messages()`、`get_message()`；用模拟响应测试验证列表不逐封请求详情、详情返回纯文本/HTML 正文且认证头/参数正确。
-- [ ] 3.2 适配 Email/账号 ID 驱动（`aitre.py`、`cfworker.py`、`freemail.py`、`outlook_email.py`）：按实际取信协议实现 `acquire_mailbox()`、`list_messages()`、`get_message()`，保留 Outlook 别名过滤与 `on_registration_event()` 标签行为；运行驱动单元测试验证不强求无用途 Token、正文可读且 Outlook 注册事件回归通过。
+- [x] 3.2 适配 Email/账号 ID 驱动（`aitre.py`、`cfworker.py`、`freemail.py`、`outlook_email.py`）：按实际取信协议实现 `acquire_mailbox()`、`list_messages()`、`get_message()`，保留 Outlook 别名过滤与 `on_registration_event()` 标签行为；运行驱动单元测试验证不强求无用途 Token、正文可读且 Outlook 注册事件回归通过。
 - [x] 3.3 适配 `instant_mail.py` 与 `testmail.py`：Instant Mail 适配新方法名、`external_id` 与列表/详情模型，保留四种后端（`temp-mail` / `temp-mail-io` / `HD` / `HD_GMAIL`）原请求协议及按资源路由行为（不调整其直连输入框/标签/必填规则）；Testmail 适配 `tag` 与 `created_at_ms` 元数据；扩展参数化测试覆盖列表、详情与正文关键词等待并运行通过。
 - [ ] 3.4 适配 `laoudo.py`、`moemail.py`、`ddg_email.py`、`generic_http.py`：保证 Laoudo 与 MoeMail 的邮箱/账号 ID 使用 `external_id` 且独立认证互不覆盖（Laoudo 读静态配置 `laoudo_auth`，MoeMail 使用 `extra["auth"]` 或配置认证），保留 DDG 转发/IMAP 及 Generic HTTP 管道变量上下文；运行模拟上游测试验证 ID 与认证隔离、正文读取及非空收件箱报错不被吞掉。
 - [x] 3.5 更新 `FallbackMailbox`（`providers/mailbox/base.py`）：适配 `acquire_mailbox()` 并补齐 `list_messages()`、`get_message()` 委托，记录真实注册 `provider_key` 到 `extra["mailbox_provider_key"]`；通过单元测试验证同一邮箱所有读写操作固定落到原供应商，读取失败时不会切换并分配新邮箱。
-- [ ] 3.6 修复 `FreemailMailbox` 读取前 `_session` 未初始化 Bug（`providers/mailbox/freemail.py`）：抽取 `_ensure_session()`，在 `list_messages()`、`get_message()`、`get_current_ids()` 前按已配置 `admin_token` 或 `username/password` 初始化并复用 Session，缺失配置或登录失败直接报错且绝不调用 `/api/generate`；编写驱动及冷恢复测试验证直连、已有会话与账号资源恢复均带正确认证读取原邮箱。
+- [x] 3.6 修复 `FreemailMailbox` 读取前 `_session` 未初始化 Bug（`providers/mailbox/freemail.py`）：抽取 `_ensure_session()`，在 `list_messages()`、`get_message()`、`get_current_ids()` 前按已配置 `admin_token` 或 `username/password` 初始化并复用 Session，缺失配置或登录失败直接报错且绝不调用 `/api/generate`；编写驱动及冷恢复测试验证直连、已有会话与账号资源恢复均带正确认证读取原邮箱。
 - [ ] 3.7 修复 `MoeMailMailbox` 读取前 `_session` 未初始化及误建新账号 Bug（`providers/mailbox/moemail.py`）：抽取 `_ensure_read_session(account)`，按 `extra["auth"]["session_token"]` → 配置 `session_token` / 账号密码登录的顺序重建 Session 并将所得 Token 写回 `account.extra["auth"]["session_token"]`；Token 过期仅允许同账号重登，认证缺失或登录失败直接报错，严禁调用 `_register_and_login()`；编写直连、自动账号冷恢复与无认证失败测试并运行通过。
 
 ## 4. Platform 调用链与持久化恢复打通
