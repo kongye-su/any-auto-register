@@ -1,11 +1,17 @@
 """InstantMailMailbox email provider."""
-import logging
-import re
+from datetime import datetime
+from urllib.parse import quote
 
-from providers.mailbox.base import BaseMailbox, MailboxAccount
 from providers import register_provider
+from providers.mailbox.base import (
+    BaseMailbox,
+    MailboxAccount,
+    MailboxMessageDetail,
+    MailboxMessageNotFoundError,
+    MailboxMessagePage,
+    MailboxMessageSummary,
+)
 
-logger = logging.getLogger(__name__)
 DEFAULT_INSTANT_MAIL_API_URL = "https://api.internal.temp-mail.io/api"
 
 
@@ -97,17 +103,16 @@ class InstantMailMailbox(BaseMailbox):
         return "temp-mail-io"
 
     def _resolve_account_service(self, account: MailboxAccount) -> tuple[str, str]:
-        metadata = ((account.extra or {}).get("provider_resource") or {}).get("metadata") or {}
+        metadata = account.extra.get("metadata", {})
         saved_service = str(metadata.get("service") or "").strip()
         if saved_service in self.SERVICES:
             saved_api = str(metadata.get("api_url") or "").strip()
             default_api = self.api if saved_service == self.service else self.DEFAULTS[saved_service]["api"]
             return saved_service, saved_api or default_api
-        email = str(account.email or "").strip()
-        account_id = str(account.account_id or "").strip()
-        if "@" in email:
-            inferred = self._infer_service(email.rsplit("@", 1)[1].strip().lower())
-            resolved = "temp-mail" if inferred == "temp-mail-io" and account_id else inferred
+        domain = metadata.get("domain") or account.email.rpartition("@")[2]
+        if domain:
+            inferred = self._infer_service(domain)
+            resolved = "temp-mail" if inferred == "temp-mail-io" and account.external_id else inferred
         else:
             resolved = self.service
         return resolved, self.api if resolved == self.service else self.DEFAULTS[resolved]["api"]
@@ -132,10 +137,9 @@ class InstantMailMailbox(BaseMailbox):
         }
 
     def _request_json(self, method: str, path: str, *, payload: dict | None = None,
-                      token: str = "", query: dict | None = None, detail: bool = False,
+                      token: str = "", query: dict | None = None, message_id: str | None = None,
                       service: str | None = None, api: str | None = None):
         import requests
-        from urllib.parse import quote
 
         target_service = service or self.service
         target_api = api or self.api
@@ -169,12 +173,19 @@ class InstantMailMailbox(BaseMailbox):
             data = response.text
         if isinstance(data, dict) and data.get("code") == 101:
             raise RuntimeError("Instant Mail 邮箱凭据无效 (code 101)")
+        if message_id is not None and response.status_code == 404:
+            raise MailboxMessageNotFoundError(message_id)
         if not response.ok:
             raise RuntimeError(
                 f"Instant Mail 请求失败: HTTP {response.status_code} {str(data)[:300]}"
             )
         if target_service in ("HD", "HD_GMAIL") and isinstance(data, dict) and {"data", "type"}.issubset(data):
             data = self._decode_str(data.get("data"), data.get("type"))
+        if isinstance(data, dict):
+            if message_id is not None and str(data.get("code")) == "404":
+                raise MailboxMessageNotFoundError(message_id)
+            if data.get("success") is False or data.get("error"):
+                raise RuntimeError("Instant Mail 上游请求失败")
         return data
 
     @classmethod
@@ -224,111 +235,107 @@ class InstantMailMailbox(BaseMailbox):
             raise RuntimeError("Instant Mail 没有可用域名，请检查域名设置")
         return domains
 
-    def get_email(self) -> MailboxAccount:
+    def acquire_mailbox(self) -> MailboxAccount:
         import secrets
         import string
 
-        import time
-
-        import_domain = secrets.choice(self.get_domains())
+        domain = secrets.choice(self.get_domains())
         name = "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(12))
         if self.service == "temp-mail":
             data = self._request_json("POST", "mailbox")
-            email = str(data.get("mailbox") or "").strip() if isinstance(data, dict) else ""
-            token = str(data.get("token") or "").strip() if isinstance(data, dict) else ""
+            email = str(data.get("mailbox") or "").strip()
+            external_id = str(data.get("token") or "").strip()
         elif self.service == "temp-mail-io":
-            data = self._request_json("POST", "v3/email/new", payload={"domain": import_domain, "name": name})
-            email = str(data.get("email") or "").strip() if isinstance(data, dict) else ""
-            token = ""
+            data = self._request_json("POST", "v3/email/new", payload={"domain": domain, "name": name})
+            email = str(data.get("email") or "").strip()
+            external_id = ""
         else:
-            requested = f"{name}@{import_domain}"
             create_path = "/email" if self.service == "HD" else "/g-mail"
-            data = self._request_json("POST", create_path, payload={"email": requested})
-            email = str(data.get("email") or "").strip() if isinstance(data, dict) else ""
-            token = str((data or {}).get("id") or (data or {}).get("token") or "") if isinstance(data, dict) else ""
-        if not email:
-            raise RuntimeError(f"Instant Mail 创建邮箱失败: {str(data)[:300]}")
-        return MailboxAccount(
-            email=email,
-            account_id=token,
-            extra={
-                "provider_resource": {
-                    "provider_type": "mailbox",
-                    "provider_name": "instant_mail",
-                    "resource_type": "mailbox",
-                    "resource_identifier": email,
-                    "handle": email,
-                    "display_name": email,
-                    "metadata": {"email": email, "token": token, "service": self.service, "api_url": self.api},
-                },
-            },
-        )
+            data = self._request_json("POST", create_path, payload={"email": f"{name}@{domain}"})
+            email = str(data.get("email") or "").strip()
+            external_id = str(data.get("id") or "").strip()
+        if not email or (self.service != "temp-mail-io" and not external_id):
+            raise RuntimeError("Instant Mail 创建邮箱失败")
+        metadata = {"service": self.service, "domain": email.rpartition("@")[2] or domain}
+        if self.api != self.DEFAULTS[self.service]["api"]:
+            metadata["api_url"] = self.api
+        return MailboxAccount(email=email, external_id=external_id, extra={"metadata": metadata})
 
     @staticmethod
-    def _message_id(message: dict) -> str:
-        return str(message.get("id") or message.get("_id") or message.get("messageId") or "")
+    def _address(value: str | dict | list) -> str:
+        if isinstance(value, list):
+            return ", ".join(InstantMailMailbox._address(item) for item in value)
+        if isinstance(value, dict):
+            return str(value.get("address") or value.get("email") or value.get("name") or "")
+        return str(value or "")
 
-    def _fetch_messages(self, account: MailboxAccount) -> list[dict]:
-        from urllib.parse import quote
-
-        service, api = self._resolve_account_service(account)
-        if service == "temp-mail":
-            data = self._request_json("GET", "messages", token=account.account_id, service=service, api=api)
-        elif service == "temp-mail-io":
-            data = self._request_json("GET", f"v3/email/{quote(account.email, safe='@')}/messages", service=service, api=api)
-        else:
-            data = self._request_json("GET", f"email/{quote(account.account_id, safe='')}/messages", query={"email": account.email}, service=service, api=api)
-        items = data if isinstance(data, list) else (data.get("messages", []) if isinstance(data, dict) else [])
-        return [self._map_message(item) for item in items if isinstance(item, dict)]
-
-    @staticmethod
-    def _map_message(message: dict) -> dict:
-        mapped = dict(message)
-        message_id = message.get("id") or message.get("_id") or message.get("messageId")
-        mapped.update({
-            "_id": message_id,
-            "messageId": message_id,
-            "from": message.get("from") or message.get("fromText") or message.get("sender") or "",
-            "bodyPreview": message.get("body_text") or message.get("bodyPreview") or message.get("text") or "",
-            "bodyHtml": message.get("body_html") or message.get("bodyHtml") or message.get("html") or "",
-            "createdAt": message.get("created_at") or message.get("createdAt"),
-            "receivedAt": message.get("created_at") or message.get("receivedAt") or message.get("createdAt"),
-            "attachmentsCount": len(message.get("attachments") or [])
-            if isinstance(message.get("attachments"), list) else int(message.get("attachmentsCount") or 0),
-        })
-        return mapped
-
-    def _fetch_detail(self, account: MailboxAccount, message_id: str) -> dict:
-        from urllib.parse import quote
-
-        service, api = self._resolve_account_service(account)
-        if service == "temp-mail":
-            data = self._request_json("GET", f"messages/{quote(message_id, safe='')}", token=account.account_id, service=service, api=api)
-        elif service == "temp-mail-io":
-            data = self._request_json("GET", f"v3/message/{quote(message_id, safe='')}", service=service, api=api)
-        else:
-            data = self._request_json(
-                "GET", f"email/{quote(account.account_id, safe='')}/messages/{quote(message_id, safe='')}",
-                query={"email": account.email}, service=service, api=api,
-            )
-        return self._map_message(data) if isinstance(data, dict) else {}
-
-    def get_current_ids(self, account: MailboxAccount) -> set:
+    @classmethod
+    def _summary(cls, message: dict) -> MailboxMessageSummary:
+        date = message.get("created_at") or message.get("receivedAt") or message.get("createdAt")
         try:
-            return {self._message_id(item) for item in self._fetch_messages(account) if self._message_id(item)}
-        except Exception:
-            return set()
-
-    def _iter_new_messages(self, account: MailboxAccount, seen: set[str], keyword: str = ""):
-        messages = sorted(
-            self._fetch_messages(account),
-            key=lambda item: str(item.get("createdAt") or ""), reverse=True,
+            received_at = datetime.fromisoformat(str(date)).isoformat() if date else None
+        except ValueError:
+            received_at = None
+        return MailboxMessageSummary(
+            id=str(message.get("id") or message.get("_id") or message.get("messageId") or ""),
+            subject=str(message.get("subject") or ""),
+            sender=cls._address(message.get("from") or message.get("fromText") or message.get("sender") or ""),
+            received_at=received_at,
+            preview=str(message.get("bodyPreview") or message.get("preview") or
+                        message.get("body_text") or message.get("text") or "")[:240],
         )
-        for message in messages:
-            message_id = self._message_id(message)
-            if not message_id or message_id in seen:
-                continue
-            seen.add(message_id)
-            details = self._fetch_detail(account, message_id) or message
-            text = " ".join(str(details.get(key) or "") for key in ("subject", "bodyPreview", "bodyHtml"))
-            yield message_id, text
+
+    def list_messages(self, account: MailboxAccount, *, limit: int = 20,
+                      cursor: str | None = None) -> MailboxMessagePage:
+        service, api = self._resolve_account_service(account)
+        if service == "temp-mail":
+            data = self._request_json("GET", "messages", token=account.external_id, service=service, api=api)
+        elif service == "temp-mail-io":
+            email = quote(account.email, safe="@")
+            data = self._request_json("GET", f"v3/email/{email}/messages", service=service, api=api)
+        else:
+            mailbox_id = quote(account.external_id, safe="")
+            data = self._request_json(
+                "GET", f"email/{mailbox_id}/messages", query={"email": account.email}, service=service, api=api,
+            )
+        messages = data.get("messages") if isinstance(data, dict) else data
+        if not isinstance(messages, list):
+            raise RuntimeError("Instant Mail 返回无效的邮件列表")
+        items = [summary for message in messages if (summary := self._summary(message)).id]
+        items.sort(key=lambda item: item.received_at or "", reverse=True)
+        offset = int(cursor or 0)
+        end = offset + limit
+        has_more = end < len(items)
+        return MailboxMessagePage(items[offset:end], has_more, str(end) if has_more else None)
+
+    def get_message(self, account: MailboxAccount, message_id: str) -> MailboxMessageDetail:
+        service, api = self._resolve_account_service(account)
+        encoded_id = quote(message_id, safe="")
+        if service == "temp-mail":
+            data = self._request_json(
+                "GET", f"messages/{encoded_id}", token=account.external_id,
+                message_id=message_id, service=service, api=api,
+            )
+        elif service == "temp-mail-io":
+            data = self._request_json("GET", f"v3/message/{encoded_id}", message_id=message_id, service=service, api=api)
+        else:
+            mailbox_id = quote(account.external_id, safe="")
+            data = self._request_json(
+                "GET", f"email/{mailbox_id}/messages/{encoded_id}", query={"email": account.email},
+                message_id=message_id, service=service, api=api,
+            )
+        if data is None or data == {} or data == []:
+            raise MailboxMessageNotFoundError(message_id)
+        if not isinstance(data, dict):
+            raise RuntimeError("Instant Mail 返回无效的邮件详情")
+        summary = self._summary(data)
+        if summary.id and summary.id != message_id:
+            raise MailboxMessageNotFoundError(message_id)
+        summary.id = message_id
+        html = data.get("body_html") or data.get("bodyHtml") or data.get("html") or ""
+        return MailboxMessageDetail(
+            **vars(summary),
+            to=self._address(data.get("to") or ""),
+            body_text=str(data.get("body_text") or data.get("bodyText") or data.get("text") or data.get("body") or ""),
+            body_html="\n".join(html) if isinstance(html, list) else str(html),
+        )

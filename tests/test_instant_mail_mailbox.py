@@ -1,15 +1,16 @@
 from types import SimpleNamespace
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
-import json
+from urllib.parse import unquote, urlsplit
 
 import pytest
-
 import requests
 
 from providers import get_provider_class
+from providers.mailbox.base import MailboxAccount, MailboxMessageNotFoundError, MailboxMessageSummary
 from providers.mailbox.instant_mail import InstantMailMailbox
-from providers.mailbox.base import MailboxAccount
+
+
+def upstream(payload, status=200):
+    return SimpleNamespace(ok=status < 400, status_code=status, json=lambda: payload, text="")
 
 
 def test_hd_cipher_matches_reference_client_fixtures():
@@ -24,169 +25,200 @@ def test_hd_cipher_matches_reference_client_fixtures():
     }
 
 
-@pytest.mark.parametrize("service, domain, path", [
-    ("HD", "gmail10p.com", "/api/email"),
-    ("HD_GMAIL", "gmail.com", "/api/g-mail"),
+@pytest.mark.parametrize("service, domain, external_id, create_path, list_path, detail_path", [
+    ("temp-mail", "random.com", "fixture-token", "/mailbox", "/messages", "/messages/msg"),
+    ("temp-mail-io", "mail.example", "", "/api/v3/email/new",
+     "/api/v3/email/inbox@mail.example/messages", "/api/v3/message/msg"),
+    ("HD", "gmail10p.com", "mailbox-id", "/api/email",
+     "/api/email/mailbox-id/messages", "/api/email/mailbox-id/messages/msg"),
+    ("HD_GMAIL", "gmail.com", "mailbox-id", "/api/g-mail",
+     "/api/email/mailbox-id/messages", "/api/email/mailbox-id/messages/msg"),
 ])
-def test_hd_posts_raw_cipher_without_triggering_json_body_parser(service, domain, path):
+def test_instant_mail_acquires_lists_and_reads_each_backend(
+    monkeypatch, service, domain, external_id, create_path, list_path, detail_path,
+):
+    mailbox = InstantMailMailbox(domain=f"{service}::{domain}", app_key="fixture-key")
+    email = f"inbox@{domain}"
     calls = []
-
-    class Handler(BaseHTTPRequestHandler):
-        def do_POST(self):
-            body = self.rfile.read(int(self.headers["Content-Length"]))
-            calls.append((self.path, self.headers, body))
-            if self.headers.get_content_type() == "application/json":
-                self.send_response(400)
-                self.end_headers()
-                self.wfile.write(b"<!DOCTYPE html><pre>Bad Request</pre>")
-                return
-            plain = InstantMailMailbox._decode_str(body.decode("utf-8"))
-            payload = {"email": plain["email"], "id": "fixture-mailbox-token"}
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({
-                "data": InstantMailMailbox._encode_str(payload), "type": "object",
-            }).encode("utf-8"))
-
-        def log_message(self, *args):
-            pass
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        mailbox = InstantMailMailbox(domain=f"{service}::{domain}", app_key="fixture-app-key")
-        mailbox.api = f"http://127.0.0.1:{server.server_port}/api"
-        account = mailbox.get_email()
-        assert account.email.endswith(f"@{domain}")
-        assert account.account_id == "fixture-mailbox-token"
-        assert calls[0][0] == path
-        assert calls[0][1].get_content_type() == "application/x-www-form-urlencoded"
-        assert calls[0][1]["x-app-key"] == "fixture-app-key"
-        assert calls[0][1]["Connection"] == "close"
-        assert not calls[0][2].startswith(b'"')
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
-
-
-def test_instant_mail_creates_mailbox_and_reads_messages(monkeypatch):
-    calls = []
+    hd = service in ("HD", "HD_GMAIL")
 
     def request(method, url, **kwargs):
-        calls.append((method, url, kwargs))
-        if url.endswith("/v4/domains"):
-            payload = {"domains": [{"name": "mail.example"}]}
-        elif url.endswith("/v3/email/new"):
-            payload = {"email": "abc123@mail.example", "token": "secret-token"}
+        parsed = urlsplit(url)
+        path = parsed.path
+        calls.append(path)
+        headers = kwargs["headers"]
+        if path == "/api/v4/domains":
+            assert method == "GET"
+            return upstream({"domains": [{"name": domain}]})
+        if path == create_path:
+            assert method == "POST"
+            if hd:
+                assert headers["content-type"] == "application/x-www-form-urlencoded"
+                assert isinstance(kwargs["data"], bytes)
+                assert kwargs["json"] is None
+                plain = mailbox._decode_str(kwargs["data"].decode())
+                assert plain["email"].endswith(f"@{domain}")
+                return upstream({"data": mailbox._encode_str({"email": email, "id": external_id}), "type": "object"})
+            if service == "temp-mail":
+                assert headers["authorization"] == ""
+                return upstream({"mailbox": email, "token": external_id})
+            assert kwargs["json"]["domain"] == domain
+            return upstream({"email": email, "token": "unused-fixture-token"})
+
+        assert method == "GET"
+        if hd:
+            assert mailbox._decode_str(unquote(parsed.query)) == {"email": email}
+            assert headers["x-app-key"] == "fixture-key"
+            assert headers["connection"] == "close"
+        elif service == "temp-mail":
+            assert headers["authorization"] == external_id
         else:
-            payload = {"messages": [{
-                "id": "message-1", "subject": "Your code",
-                "body_text": "Verification code 123456",
-                "body_html": "<b>123456</b>", "attachments": [],
-            }]}
-        return SimpleNamespace(ok=True, status_code=200, json=lambda: payload, text="")
+            assert headers["application-name"] == "web"
+            assert "authorization" not in headers
+        if path == list_path:
+            return upstream({"messages": [
+                {"messageId": "msg", "subject": "Hello", "fromText": "sender@example.test",
+                 "created_at": "2026-12-31T10:00:00Z", "bodyPreview": "Preview"},
+                {"id": "older"},
+            ]})
+        if path == detail_path:
+            return upstream({"id": "msg", "to": email, "body_text": "Plain text", "body_html": "<p>HTML</p>"})
+        assert path == detail_path.removesuffix("/msg") + "/missing"
+        return upstream({"error": "missing"}, status=404)
 
-    monkeypatch.setattr("requests.request", request)
-    mailbox = InstantMailMailbox(domain="temp-mail-io::mail.example")
+    monkeypatch.setattr(requests, "request", request)
+    account = mailbox.acquire_mailbox()
+    assert account == MailboxAccount(email, external_id, extra={"metadata": {"service": service, "domain": domain}})
 
-    account = mailbox.get_email()
-    messages = mailbox._fetch_messages(account)
+    calls.clear()
+    page = mailbox.list_messages(account, limit=1)
+    assert page.items == [MailboxMessageSummary(
+        "msg", subject="Hello", sender="sender@example.test", received_at="2026-12-31T10:00:00+00:00", preview="Preview",
+    )]
+    assert (page.has_more, page.next_cursor, page.is_complete) == (True, "1", True)
+    assert calls == [list_path]
+    last = mailbox.list_messages(account, limit=1, cursor=page.next_cursor)
+    assert [message.id for message in last.items] == ["older"]
+    assert (last.has_more, last.next_cursor) == (False, None)
+    assert mailbox.get_current_ids(account) == {"msg", "older"}
+    assert calls == [list_path] * 3
 
-    assert account.email == "abc123@mail.example"
-    assert account.account_id == ""
-    assert messages[0]["messageId"] == "message-1"
-    assert messages[0]["bodyPreview"] == "Verification code 123456"
-    assert messages[0]["attachmentsCount"] == 0
-    assert mailbox.get_current_ids(account) == {"message-1"}
-    assert calls[1][2]["json"]["domain"] == "mail.example"
-    assert calls[2][1].endswith("/v3/email/abc123@mail.example/messages")
+    detail = mailbox.get_message(account, "msg")
+    assert calls[-1] == detail_path
+    assert (detail.id, detail.to, detail.body_text, detail.body_html, detail.metadata) == (
+        "msg", email, "Plain text", "<p>HTML</p>", {},
+    )
+    with pytest.raises(MailboxMessageNotFoundError, match="missing"):
+        mailbox.get_message(account, "missing")
 
 
 def test_instant_mail_provider_is_registered():
     assert get_provider_class("mailbox", "instant_mail_api") is InstantMailMailbox
 
 
-def test_instant_mail_all_service_variants_use_the_documented_protocols(monkeypatch):
-    cases = {
-        "temp-mail": {"mailbox": "legacy@random.com", "token": "legacy-token", "domain": "random.com"},
-        "temp-mail-io": {"email": "io@example.com", "token": "io-token", "domain": "example.com"},
-        "HD": {"email": "hd@example.com", "id": "hd-token", "domain": "gmail10p.com"},
-        "HD_GMAIL": {"email": "gmail@gmail.com", "id": "gmail-token", "domain": "gmail.com"},
-    }
+@pytest.mark.parametrize("email, external_id, metadata, base_url, path, auth_header", [
+    ("user@oletters.com", "hd-id", {}, "https://mail-server.1timetech.com/api", "/email/hd-id/messages", "x-app-key"),
+    ("user@gmail.com", "gmail-id", {}, "https://mail-server-2.1timetech.com/api", "/email/gmail-id/messages", "x-app-key"),
+    ("user@other.example", "", {}, "https://api.internal.temp-mail.io/api", "/v3/email/user@other.example/messages", "application-name"),
+    ("user@mobile.example", "fixture-token", {}, "https://mob2.temp-mail.org", "/messages", "authorization"),
+    ("user@oletters.com", "fixture-token", {"service": "temp-mail", "domain": "oletters.com"},
+     "https://mob2.temp-mail.org", "/messages", "authorization"),
+    ("", "gmail-id", {"domain": "gmail.com"},
+     "https://mail-server-2.1timetech.com/api", "/email/gmail-id/messages", "x-app-key"),
+])
+def test_instant_mail_routes_restored_reads(monkeypatch, email, external_id, metadata, base_url, path, auth_header):
+    def request(method, url, **kwargs):
+        assert method == "GET"
+        assert url.split("?")[0] == base_url + path
+        assert auth_header in kwargs["headers"]
+        return upstream([])
 
-    for service, creation in cases.items():
-        mailbox = InstantMailMailbox(domain=f"{service}::{creation['domain']}", app_key="app-key")
-        calls = []
+    monkeypatch.setattr(requests, "request", request)
+    mailbox = InstantMailMailbox(app_key="fixture-key")
+    assert mailbox.list_messages(MailboxAccount(email, external_id, {"metadata": metadata})).items == []
 
-        def fake_request(method, path, **kwargs):
-            calls.append((method, path, kwargs))
-            if path == "v4/domains":
-                return {"domains": [{"name": "example.com"}]}
-            if method == "POST":
-                return creation
-            return {"messages": [{"id": f"{service}-message", "text": "123456"}]}
 
-        monkeypatch.setattr(mailbox, "_request_json", fake_request)
-        account = mailbox.get_email()
-        messages = mailbox._fetch_messages(account)
+def test_instant_mail_routes_detail_by_saved_service_and_url(monkeypatch):
+    token = "sample-access-handle"
 
-        assert account.email == creation.get("email") or account.email == creation.get("mailbox")
-        expected_token = "" if service == "temp-mail-io" else (creation.get("id") or creation.get("token"))
-        assert account.account_id == expected_token
-        assert messages[0]["messageId"] == f"{service}-message"
-        assert any(call[0] == "POST" for call in calls) or service in ("temp-mail", "HD", "HD_GMAIL")
-        assert calls[-1][0] == "GET"
+    def request(method, url, **kwargs):
+        if method == "POST":
+            assert url == "https://fixture.example/mailbox"
+            return upstream({"mailbox": "user@oletters.com", "token": token})
+        assert method == "GET"
+        assert url == "https://fixture.example/messages/msg"
+        assert kwargs["headers"]["authorization"] == token
+        return upstream({"id": "msg"})
 
-    value = {"email": "demo@example.com", "count": 2}
-    encoded = InstantMailMailbox._encode_str(value)
-    assert InstantMailMailbox._decode_str(encoded) == value
+    monkeypatch.setattr(requests, "request", request)
+    creator = InstantMailMailbox(domain="temp-mail::random.com")
+    creator.api = "https://fixture.example"
+    account = creator.acquire_mailbox()
+    assert account == MailboxAccount("user@oletters.com", token, {
+        "metadata": {"service": "temp-mail", "domain": "oletters.com", "api_url": "https://fixture.example"},
+    })
+    assert InstantMailMailbox().get_message(account, "msg").id == "msg"
+
+
+@pytest.mark.parametrize("payload, status", [
+    ({"messages": []}, 503),
+    ({"code": 101, "messages": []}, 200),
+    ({"success": False, "messages": []}, 200),
+])
+def test_instant_mail_propagates_upstream_read_errors(monkeypatch, payload, status):
+    monkeypatch.setattr(requests, "request", lambda *_args, **_kwargs: upstream(payload, status))
+    mailbox = InstantMailMailbox()
+    account = MailboxAccount("user@other.example")
+    with pytest.raises(RuntimeError):
+        mailbox.list_messages(account)
+    with pytest.raises(RuntimeError):
+        mailbox.get_message(account, "msg")
+
+
+def test_instant_mail_waits_using_keywords_present_only_in_detail(monkeypatch):
+    calls = []
+
+    def request(method, url, **kwargs):
+        calls.append(urlsplit(url).path)
+        if url.endswith("/messages"):
+            return upstream([{"id": "old"}, {"id": "msg", "subject": "Greetings"}])
+        assert url.endswith("/v3/message/msg")
+        return upstream({
+            "id": "msg", "body_text": "Test Product code 123456",
+            "body_html": '<a href="https://example.test/verify">Test Product verification</a>',
+        })
+
+    monkeypatch.setattr(requests, "request", request)
+    mailbox = InstantMailMailbox()
+    account = MailboxAccount("user@other.example")
+    assert mailbox.wait_for_code(account, keyword="TEST PRODUCT", before_ids={"old"}, timeout=1) == "123456"
+    assert mailbox.wait_for_link(account, keyword="TEST PRODUCT", before_ids={"old"}, timeout=1) == "https://example.test/verify"
+    assert calls == ["/api/v3/email/user@other.example/messages", "/api/v3/message/msg"] * 2
 
 
 def test_instant_mail_domains_endpoint_reads_dynamic_domains(client, monkeypatch):
     calls = []
 
     def fake_get(url, **kwargs):
-        calls.append((url, kwargs))
-        return SimpleNamespace(
-            ok=True, status_code=200,
-            json=lambda: {"domains": [{"name": "first.example"}, {"name": "second.example"}]},
-        )
+        calls.append(url)
+        return upstream({"domains": [{"name": "first.example"}, {"name": "second.example"}]})
 
     monkeypatch.setattr(requests, "get", fake_get)
-
     response = client.get("/api/providers/mailbox/instant-mail/domains")
     assert response.status_code == 200
-    dynamic = response.json()
-
-    assert {item["value"] for item in dynamic} >= {"temp-mail-io::first.example", "temp-mail-io::second.example"}
-    assert {item["value"] for item in dynamic} >= {"temp-mail::random.com", "HD_GMAIL::gmail.com"}
-    assert calls[0][0].endswith("/v4/domains")
+    values = {item["value"] for item in response.json()}
+    assert values >= {"temp-mail-io::first.example", "temp-mail-io::second.example"}
+    assert values >= {"temp-mail::random.com", "HD_GMAIL::gmail.com"}
+    assert calls[0].endswith("/v4/domains")
 
 
 def test_instant_mail_list_domain_options_keeps_static_then_dynamic_order(monkeypatch):
     monkeypatch.setattr(
-        requests, "get",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            ok=True, status_code=200,
-            json=lambda: {"domains": [{"name": "dynamic.example"}]},
-        ),
+        requests, "get", lambda *_args, **_kwargs: upstream({"domains": [{"name": "dynamic.example"}]}),
     )
-
     options = InstantMailMailbox.list_domain_options()
-
     assert options[0] == {"value": "temp-mail::random.com", "label": "random.com（temp-mail）"}
     assert options[-1] == {"value": "temp-mail-io::dynamic.example", "label": "dynamic.example（temp-mail.io）"}
-
-
-def test_instant_mail_wait_for_code_keyword_matches_full_detail(monkeypatch):
-    mailbox = InstantMailMailbox()
-    monkeypatch.setattr(mailbox, "_fetch_messages", lambda _account: [{"id": "message-1", "subject": "Verification", "bodyPreview": ""}])
-    monkeypatch.setattr(mailbox, "_fetch_detail", lambda _account, _message_id: {"id": "message-1", "subject": "Verification", "bodyPreview": "OpenAI code 123456"})
-
-    assert mailbox.wait_for_code(MailboxAccount("user@example.test"), keyword="openai", timeout=1) == "123456"
 
 
 def test_instant_mail_domains_endpoint_maps_upstream_errors_to_502(client, monkeypatch):
@@ -194,33 +226,6 @@ def test_instant_mail_domains_endpoint_maps_upstream_errors_to_502(client, monke
         raise RuntimeError("upstream unavailable")
 
     monkeypatch.setattr(InstantMailMailbox, "list_domain_options", classmethod(fail))
-
     response = client.get("/api/providers/mailbox/instant-mail/domains")
     assert response.status_code == 502
     assert "upstream unavailable" in response.json()["detail"]
-
-
-def test_instant_mail_routes_reads_by_account_metadata_or_domain(monkeypatch):
-    mailbox = InstantMailMailbox(domain="temp-mail-io::example.com", app_key="app-key")
-    calls = []
-
-    def fake_request(method, url, **kwargs):
-        calls.append((method, url, kwargs))
-        return SimpleNamespace(ok=True, status_code=200, json=lambda: [], text="")
-
-    monkeypatch.setattr("requests.request", fake_request)
-    mailbox._fetch_messages(MailboxAccount(email="user@oletters.com", account_id="hd-id-1"))
-    assert calls[-1][1].startswith("https://mail-server.1timetech.com/api/email/hd-id-1/messages?")
-    assert calls[-1][2]["headers"]["x-app-key"] == "app-key"
-    mailbox._fetch_messages(MailboxAccount(email="user@gmail.com", account_id="gmail-id-1"))
-    assert calls[-1][1].startswith("https://mail-server-2.1timetech.com/api/email/gmail-id-1/messages?")
-    hd_mailbox = InstantMailMailbox(domain="HD_GMAIL::gmail.com", app_key="app-key")
-    hd_mailbox._fetch_messages(MailboxAccount(email="user@other.example", account_id=""))
-    assert calls[-1][1] == "https://api.internal.temp-mail.io/api/v3/email/user@other.example/messages"
-    hd_mailbox._fetch_messages(MailboxAccount(email="user@mob.example", account_id="jwt-token"))
-    assert calls[-1][1] == "https://mob2.temp-mail.org/messages"
-    assert calls[-1][2]["headers"]["authorization"] == "jwt-token"
-    hd_mailbox._fetch_detail(MailboxAccount(email="user@oletters.com", account_id="saved-token", extra={
-        "provider_resource": {"metadata": {"service": "temp-mail", "api_url": "https://mob2.temp-mail.org"}},
-    }), "msg-9")
-    assert calls[-1][1] == "https://mob2.temp-mail.org/messages/msg-9"

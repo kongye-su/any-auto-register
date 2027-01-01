@@ -1,10 +1,17 @@
 """TempMailWebMailbox email provider."""
-import re
+from datetime import datetime
 from urllib.parse import urlparse
 
-from providers.mailbox.base import BaseMailbox, MailboxAccount
-from providers.mailbox._utils import extract_verification_link, normalize_api_base_url
 from providers import register_provider
+from providers.mailbox._utils import normalize_api_base_url
+from providers.mailbox.base import (
+    BaseMailbox,
+    MailboxAccount,
+    MailboxMessageDetail,
+    MailboxMessageNotFoundError,
+    MailboxMessagePage,
+    MailboxMessageSummary,
+)
 
 DEFAULT_TEMPMAIL_WEB_BASE_URL = "https://web2.temp-mail.org"
 
@@ -27,7 +34,6 @@ class TempMailWebMailbox(BaseMailbox):
             label="Temp-Mail Web URL",
         )
         self.proxy = str(proxy or "").strip()
-        self._accounts: dict[str, str] = {}
         self._executor = None
         self._browser = None
         self._page = None
@@ -87,7 +93,7 @@ class TempMailWebMailbox(BaseMailbox):
 
         target_url = f"{self.base_url.rstrip('/')}/{path.lstrip('/')}"
         action = "创建邮箱" if path.lstrip("/") == "mailbox" else "拉取消息"
-        max_attempts = 4 if path.lstrip("/") == "mailbox" else 2
+        max_attempts = 4 if path.lstrip("/") == "mailbox" else 1
 
         for attempt in range(1, max_attempts + 1):
             def _browser_call():
@@ -137,135 +143,69 @@ class TempMailWebMailbox(BaseMailbox):
 
         return self._decode_json_response(result, action)
 
-    def get_email(self) -> MailboxAccount:
-        import json
-
+    def acquire_mailbox(self) -> MailboxAccount:
         data = self._request_json("POST", "/mailbox")
         address = str(data.get("address") or data.get("mailbox") or data.get("email") or "").strip()
         token = str(data.get("token") or "").strip()
         if not address or not token:
-            raise RuntimeError(f"Temp-Mail Web 创建邮箱失败: {json.dumps(data, ensure_ascii=False)[:300]}")
-        self._accounts[address] = token
+            raise RuntimeError("Temp-Mail Web 创建邮箱失败")
         print(f"[TempMailWeb] 生成邮箱: {address}")
-        return MailboxAccount(
-            email=address,
-            account_id=token,
-            extra={
-                "provider_resource": {
-                    "provider_type": "mailbox",
-                    "provider_name": "tempmail_web",
-                    "resource_type": "mailbox",
-                    "resource_identifier": token,
-                    "handle": address,
-                    "display_name": address,
-                    "metadata": {
-                        "email": address,
-                        "token": token,
-                        "base_url": self.base_url,
-                    },
-                },
-            },
-        )
+        return MailboxAccount(email=address, external_id=token)
 
-    def _fetch_messages(self, account: MailboxAccount) -> list[dict]:
-        token = str(account.account_id or self._accounts.get(account.email) or "").strip()
-        if not token:
-            raise RuntimeError(f"Temp-Mail Web 缺少 token: {account.email}")
-        data = self._request_json("GET", "/messages", auth_header=f"Bearer {token}")
-        if isinstance(data, dict) and isinstance(data.get("messages"), list):
-            return list(data.get("messages") or [])
-        if isinstance(data, list):
-            return data
-        return []
+    def _read_inbox(self, account: MailboxAccount) -> list[dict]:
+        if not account.external_id:
+            raise RuntimeError("Temp-Mail Web 缺少 token")
+        data = self._request_json("GET", "/messages", auth_header=f"Bearer {account.external_id}")
+        if isinstance(data, dict):
+            if data.get("expired") or data.get("error") or data.get("success") is False:
+                raise RuntimeError("Temp-Mail Web 邮箱读取失败")
+            data = data.get("messages")
+        if not isinstance(data, list):
+            raise RuntimeError("Temp-Mail Web 返回无效的邮件列表")
+        return data
 
     @staticmethod
-    def _message_id(message: dict) -> str:
-        return str(
-            message.get("id")
-            or message.get("_id")
-            or f"{message.get('createdAt', '')}:{message.get('subject', '')}"
-        )
-
-    @staticmethod
-    def _extract_code(message: dict, code_pattern: str | None = None) -> str:
-        subject = str(message.get("subject") or "").strip()
-        if subject:
-            last_token = subject.split()[-1]
-            if re.fullmatch(r"\d{6}", last_token):
-                return last_token
-        text = " ".join(
-            str(message.get(key) or "")
-            for key in ("subject", "body", "text", "content", "html")
-        )
-        match = re.search(code_pattern or r"(?<!#)(?<!\d)(\d{6})(?!\d)", text)
-        if not match:
-            return ""
-        return match.group(1) if match.groups() else match.group(0)
-
-    def get_current_ids(self, account: MailboxAccount) -> set:
+    def _summary(message: dict) -> MailboxMessageSummary:
+        date = message.get("createdAt") or message.get("receivedAt")
         try:
-            return {
-                self._message_id(item)
-                for item in self._fetch_messages(account)
-                if self._message_id(item)
-            }
-        except Exception:
-            return set()
+            received_at = datetime.fromisoformat(str(date)).isoformat() if date else None
+        except ValueError:
+            received_at = None
+        sender = message.get("from") or message.get("sender") or ""
+        if isinstance(sender, dict):
+            sender = sender.get("address") or sender.get("email") or ""
+        return MailboxMessageSummary(
+            id=str(message.get("id") or message.get("_id") or
+                   f"{message.get('createdAt', '')}:{message.get('subject', '')}"),
+            subject=str(message.get("subject") or ""),
+            sender=str(sender),
+            received_at=received_at,
+            preview=str(message.get("bodyPreview") or message.get("preview") or
+                        message.get("text") or message.get("body") or message.get("content") or "")[:240],
+        )
 
-    def wait_for_code(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None, code_pattern: str = None) -> str:
-        import time
+    def list_messages(self, account: MailboxAccount, *, limit: int = 20,
+                      cursor: str | None = None) -> MailboxMessagePage:
+        messages = self._read_inbox(account)
+        offset = int(cursor or 0)
+        end = offset + limit
+        has_more = end < len(messages)
+        return MailboxMessagePage(
+            [self._summary(message) for message in messages[offset:end]],
+            has_more, str(end) if has_more else None,
+        )
 
-        seen = set(before_ids or [])
-        start = time.time()
-        while time.time() - start < timeout:
-            try:
-                messages = self._fetch_messages(account)
-                for item in messages:
-                    mid = self._message_id(item)
-                    if not mid or mid in seen:
-                        continue
-                    seen.add(mid)
-                    text = " ".join(
-                        str(item.get(key) or "")
-                        for key in ("subject", "body", "text", "content", "html")
-                    )
-                    if keyword and keyword.lower() not in text.lower():
-                        continue
-                    code = self._extract_code(item, code_pattern=code_pattern)
-                    if code:
-                        print(f"[TempMailWeb] 收到验证码: {code}")
-                        return code
-            except Exception:
-                pass
-            time.sleep(5)
-        raise TimeoutError(f"等待验证码超时 ({timeout}s)")
-
-    def wait_for_link(self, account: MailboxAccount, keyword: str = "",
-                      timeout: int = 120, before_ids: set = None) -> str:
-        import time
-
-        seen = set(before_ids or [])
-        start = time.time()
-        while time.time() - start < timeout:
-            try:
-                messages = self._fetch_messages(account)
-                for item in messages:
-                    mid = self._message_id(item)
-                    if not mid or mid in seen:
-                        continue
-                    seen.add(mid)
-                    text = " ".join(
-                        str(item.get(key) or "")
-                        for key in ("subject", "body", "text", "content", "html")
-                    )
-                    link = extract_verification_link(text, keyword)
-                    if link:
-                        return link
-            except Exception:
-                pass
-            time.sleep(5)
-        raise TimeoutError(f"等待验证链接超时 ({timeout}s)")
+    def get_message(self, account: MailboxAccount, message_id: str) -> MailboxMessageDetail:
+        for message in self._read_inbox(account):
+            summary = self._summary(message)
+            if summary.id == message_id:
+                return MailboxMessageDetail(
+                    **vars(summary),
+                    to=str(message.get("to") or ""),
+                    body_text=str(message.get("text") or message.get("body") or message.get("content") or ""),
+                    body_html=str(message.get("html") or ""),
+                )
+        raise MailboxMessageNotFoundError(message_id)
 
     def __del__(self):
         executor = getattr(self, "_executor", None)
