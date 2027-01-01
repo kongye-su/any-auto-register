@@ -2867,45 +2867,65 @@ paths:
       security:
       - SessionCookieAuth: []
       - SessionBearerAuth: []
-  /api/provider-workbench/mailbox/wait-code:
+  /api/provider-workbench/mailbox/sessions:
     post:
       tags:
       - provider-workbench
-      summary: 在工作台等待邮箱验证码
-      operationId: wait_mailbox_code_api_provider_workbench_mailbox_wait_code_post
+      summary: 绑定已有邮箱并创建可复用的工作台会话
+      description: 按供应商要求提供直连字段，由服务端完成所需认证并保存会话。绑定操作不会拉取邮件。
+      operationId: bind_mailbox_session_api_provider_workbench_mailbox_sessions_post
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/MailboxWait'
+              $ref: '#/components/schemas/MailboxSessionBind'
         required: true
       responses:
-        '200':
+        '201':
           description: 请求成功
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WaitResult'
-        '422':
-          description: 请求参数校验失败
+                $ref: '#/components/schemas/MailboxAccount'
+        '400':
+          description: 请求参数无效或缺少必填的直连字段
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorDetail'
+        '502':
+          description: 邮箱供应商初始化或认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '503':
+          description: 邮箱供应商未启用或不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        4XX:
+          description: 其他客户端错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
       security:
       - SessionCookieAuth: []
       - SessionBearerAuth: []
-  /api/provider-workbench/mailbox/wait-link:
+  /api/provider-workbench/mailbox/messages:
     post:
       tags:
       - provider-workbench
-      summary: 在工作台等待邮箱验证链接
-      operationId: wait_mailbox_link_api_provider_workbench_mailbox_wait_link_post
+      summary: 获取工作台邮箱的邮件摘要列表
+      description: 传入会话 ID、账号资源 ID 或直连参数其中一组，按页读取邮件摘要。
+      operationId: list_mailbox_messages_api_provider_workbench_mailbox_messages_post
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/MailboxWait'
+              $ref: '#/components/schemas/MailboxMessageListRequest'
         required: true
       responses:
         '200':
@@ -2913,13 +2933,114 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WaitResult'
-        '422':
-          description: 请求参数校验失败
+                $ref: '#/components/schemas/MailboxMessageListResponse'
+        '400':
+          description: 请求参数无效或未提供唯一的邮箱目标
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorDetail'
+        '502':
+          description: 邮箱供应商认证失败或上游读取异常
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '503':
+          description: 邮箱供应商未启用或不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        4XX:
+          description: 其他客户端错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: 会话已失效、邮箱上下文不存在或目标邮件不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '501':
+          description: 邮箱供应商不支持此读取操作
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '504':
+          description: 读取邮箱时上游请求超时
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      security:
+      - SessionCookieAuth: []
+      - SessionBearerAuth: []
+  /api/provider-workbench/mailbox/messages/detail:
+    post:
+      tags:
+      - provider-workbench
+      summary: 读取工作台邮箱中的单封邮件详情
+      description: 传入与列表相同的邮箱目标及所选邮件 ID，返回这封邮件的原始正文。
+      operationId: get_mailbox_message_api_provider_workbench_mailbox_messages_detail_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MailboxMessageDetailRequest'
+        required: true
+      responses:
+        '200':
+          description: 请求成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailboxMessageDetailResponse'
+        '400':
+          description: 请求参数无效或未提供唯一的邮箱目标
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '502':
+          description: 邮箱供应商认证失败或上游读取异常
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '503':
+          description: 邮箱供应商未启用或不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        4XX:
+          description: 其他客户端错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: 会话已失效、邮箱上下文不存在或目标邮件不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '501':
+          description: 邮箱供应商不支持此读取操作
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '504':
+          description: 读取邮箱时上游请求超时
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
       security:
       - SessionCookieAuth: []
       - SessionBearerAuth: []
@@ -4761,7 +4882,7 @@ components:
         email:
           type: string
           title: Email
-          description: 分配得到的邮箱地址
+          description: 分配或绑定的邮箱地址
         provider_key:
           type: string
           title: Provider Key
@@ -4797,7 +4918,7 @@ components:
       additionalProperties: false
       type: object
       title: MailboxAllocate
-    MailboxWait:
+    MailboxMessageDetailRequest:
       properties:
         session_id:
           anyOf:
@@ -4827,37 +4948,203 @@ components:
           title: External Id
           description: 外部直连模式下的上游资源 ID
           default: ''
-        extra:
-          additionalProperties: true
-          type: object
-          title: Extra
-          description: 外部直连附加参数对象
-        keyword:
+        message_id:
           type: string
-          title: Keyword
-          description: 邮件筛选关键词
-          default: ''
-        timeout:
-          type: integer
-          maximum: 180.0
-          minimum: 1.0
-          title: Timeout
-          description: 最长等待秒数（1-180）
-          default: 120
-        code_pattern:
+          title: Message Id
+          description: 要读取的邮件 ID
+      additionalProperties: false
+      type: object
+      required:
+      - message_id
+      title: MailboxMessageDetailRequest
+    MailboxMessageDetailResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+          description: 邮件 ID
+        subject:
+          type: string
+          title: Subject
+          description: 邮件主题
+        sender:
+          type: string
+          title: Sender
+          description: 邮件发件人
+        received_at:
           anyOf:
           - type: string
           - type: 'null'
-          title: Code Pattern
-          description: 自定义验证码提取正则表达式
-        ignore_existing:
-          type: boolean
-          title: Ignore Existing
-          description: 是否忽略请求前已存在的历史邮件
-          default: true
+          title: Received At
+          description: 接收时间（ISO 8601，上游未提供时为空）
+        preview:
+          type: string
+          title: Preview
+          description: 邮件正文摘要
+        to:
+          type: string
+          title: To
+          description: 邮件收件人
+        body_text:
+          type: string
+          title: Body Text
+          description: 邮件纯文本正文
+        body_html:
+          type: string
+          title: Body Html
+          description: 邮件原始 HTML 正文
+      type: object
+      required:
+      - id
+      - subject
+      - sender
+      - preview
+      - to
+      - body_text
+      - body_html
+      title: MailboxMessageDetailResponse
+    MailboxMessageListRequest:
+      properties:
+        session_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Session Id
+          description: 已有服务会话 ID（与 account_resource_id、外部直连三选一）
+        account_resource_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Account Resource Id
+          description: 账号关联邮箱资源 ID（服务端自动加载凭据）
+        provider_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Key
+          description: 外部直连模式下的邮箱 Provider 标识
+        email:
+          type: string
+          title: Email
+          description: 外部直连模式下的邮箱地址
+          default: ''
+        external_id:
+          type: string
+          title: External Id
+          description: 外部直连模式下的上游资源 ID
+          default: ''
+        limit:
+          type: integer
+          maximum: 100.0
+          minimum: 1.0
+          title: Limit
+          description: 单页邮件数量（1 至 100）
+          default: 20
+        cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+          description: 上一页返回的分页游标
       additionalProperties: false
       type: object
-      title: MailboxWait
+      title: MailboxMessageListRequest
+    MailboxMessageListResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/MailboxMessageSummary'
+          type: array
+          title: Items
+          description: 本页的邮件摘要列表
+        has_more:
+          type: boolean
+          title: Has More
+          description: 是否还有下一页
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+          description: 请求下一页时使用的游标
+        is_complete:
+          type: boolean
+          title: Is Complete
+          description: 上游分页结果是否能覆盖整个邮箱
+        session_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Session Id
+          description: 读取所用的持久化会话 ID
+        provider_key:
+          type: string
+          title: Provider Key
+          description: 实际使用的邮箱 Provider 标识
+        email:
+          type: string
+          title: Email
+          description: 目标邮箱地址
+      type: object
+      required:
+      - items
+      - has_more
+      - is_complete
+      - provider_key
+      - email
+      title: MailboxMessageListResponse
+    MailboxMessageSummary:
+      properties:
+        id:
+          type: string
+          title: Id
+          description: 邮件 ID
+        subject:
+          type: string
+          title: Subject
+          description: 邮件主题
+        sender:
+          type: string
+          title: Sender
+          description: 邮件发件人
+        received_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Received At
+          description: 接收时间（ISO 8601，上游未提供时为空）
+        preview:
+          type: string
+          title: Preview
+          description: 邮件正文摘要
+      type: object
+      required:
+      - id
+      - subject
+      - sender
+      - preview
+      title: MailboxMessageSummary
+    MailboxSessionBind:
+      properties:
+        provider_key:
+          type: string
+          title: Provider Key
+          description: 要绑定的邮箱 Provider 标识
+        email:
+          type: string
+          title: Email
+          description: 待绑定的邮箱地址（按供应商声明填写）
+          default: ''
+        external_id:
+          type: string
+          title: External Id
+          description: 待绑定的上游邮箱资源 ID（按供应商声明填写）
+          default: ''
+      additionalProperties: false
+      type: object
+      required:
+      - provider_key
+      title: MailboxSessionBind
     OkResponse:
       properties:
         ok:
@@ -5398,6 +5685,10 @@ components:
           type: string
           title: Provider Key
           description: Provider 标识键
+        driver_type:
+          type: string
+          title: Driver Type
+          description: Provider 驱动类型
         label:
           type: string
           title: Label
@@ -5410,13 +5701,27 @@ components:
           type: boolean
           title: Is Default
           description: 是否为默认 Provider
+        direct_fields:
+          items:
+            type: string
+          type: array
+          title: Direct Fields
+          description: 外部直连字段
+        external_id_label:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: External Id Label
+          description: 外部 ID 标签
       type: object
       required:
       - provider_type
       - provider_key
+      - driver_type
       - label
       - description
       - is_default
+      - direct_fields
       title: ProviderOption
     ProviderOptions:
       properties:

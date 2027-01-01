@@ -13,7 +13,7 @@ from app.providers import provider_service
 from core.schemas import Account
 from core.mailbox_context import mailbox_context
 from db.database import AccountModel, AccountProviderResourceModel, ProviderDefinitionModel, ProviderSessionModel, engine
-from providers.mailbox.base import MailboxAccount
+from providers.mailbox.base import MailboxAccount, MailboxMessageDetail, MailboxMessagePage
 from providers.mailbox.tempmail_lol import TempMailLolMailbox
 from providers.mailbox.freemail import FreemailMailbox
 from providers.mailbox.moemail import MoeMailMailbox
@@ -97,17 +97,18 @@ def test_account_resource_context_is_direct_and_cold_restorable(monkeypatch):
         resource_id = row.id
 
     class Mailbox:
-        def get_current_ids(self, target):
-            return set()
-
-        def wait_for_code(self, target, **kwargs):
+        def list_messages(self, target, *, limit=20, cursor=None):
             assert target.extra == {"mailbox_provider_key": provider_key, "metadata": {"route": "inbox"}}
-            return "654321"
+            return MailboxMessagePage()
+
+        def get_message(self, target, message_id):
+            assert target.extra == {"mailbox_provider_key": provider_key, "metadata": {"route": "inbox"}}
+            return MailboxMessageDetail(message_id, subject="Verification", body_text="654321")
 
     monkeypatch.setattr(provider_service.provider_factory, "create_saved_mailbox", lambda key: Mailbox())
     provider_service._cache.clear()
-    assert provider_service.wait_mailbox_target(account_resource_id=resource_id, timeout=1,
-                                                ignore_existing=False)["code"] == "654321"
+    assert provider_service.list_mailbox_messages(account_resource_id=resource_id)["items"] == []
+    assert provider_service.get_mailbox_message(account_resource_id=resource_id, message_id="message-1")["body_text"] == "654321"
     with Session(engine) as session:
         assert session.get(AccountProviderResourceModel, resource_id).get_credentials() == {
             "mailbox_provider_key": provider_key, "metadata": {"route": "inbox"},
@@ -250,6 +251,7 @@ def moemail_http(monkeypatch):
             if status == 401:
                 state["expire_once"] = ""
             return _response({"messages": [{"id": "message-1", "subject": "Welcome",
+                                             "content": "Your code is 123456",
                                              "verification_code": "123456"}]}, status)
 
         def post(self, url, **kwargs):
@@ -318,8 +320,9 @@ def test_moemail_automatic_account_session_and_resource_cold_restore_refresh(mon
     moemail_http["expire_once"] = "token-1"
     resource_driver = MoeMailMailbox("https://mail.example.test")
     monkeypatch.setattr(provider_service.provider_factory, "create_saved_mailbox", lambda provider_key: resource_driver)
-    assert provider_service.wait_mailbox_target(account_resource_id=resource_id, timeout=1,
-                                                ignore_existing=False)["code"] == "123456"
+    messages = provider_service.list_mailbox_messages(account_resource_id=resource_id)
+    assert messages["items"][0]["id"] == "message-1"
+    assert provider_service.get_mailbox_message(account_resource_id=resource_id, message_id="message-1")["body_text"] == "Your code is 123456"
     with Session(engine) as session:
         assert session.get(AccountProviderResourceModel, resource_id).get_credentials()["auth"]["session_token"] == "token-3"
     assert moemail_http["register"] == 1

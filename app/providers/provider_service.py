@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import secrets
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from threading import Lock
 
@@ -10,7 +11,7 @@ from db.database import AccountModel, AccountProviderResourceModel, ProviderSess
 from db.provider_sessions_repository import ProviderSessionsRepository
 from db.provider_settings_repository import ProviderSettingsRepository
 from db.proxies_repository import ProxiesRepository
-from providers.mailbox.base import MailboxAccount, MailboxContextError
+from providers.mailbox.base import MailboxAccount, MailboxContextError, MailboxMessageNotFoundError
 from core.mailbox_context import mailbox_context, normalize_mailbox_extra
 from sqlalchemy import func
 from sqlmodel import Session, select
@@ -25,6 +26,10 @@ class ProviderBadRequestError(ProviderError):
 
 
 class ProviderHandleNotFoundError(ProviderError):
+    pass
+
+
+class ProviderMessageNotFoundError(ProviderHandleNotFoundError):
     pass
 
 
@@ -171,6 +176,31 @@ def _load(handle: str, api_key_id: int | None, kind: str, enforce_owner: bool = 
     return row, value
 
 
+def _save_mailbox_session(mailbox, account: MailboxAccount, key: str, api_key_id: int | None, before_ids: list) -> dict:
+    handle = _new_id("mbx")
+    expires = _now() + timedelta(minutes=30)
+    row = ProviderSessionModel(
+        id=handle,
+        api_key_id=api_key_id,
+        provider_type="mailbox",
+        provider_key=key,
+        external_id=account.external_id or "",
+        resource_value=account.email,
+        expires_at=expires,
+    )
+    row.set_context({"extra": mailbox_context(account.extra), "before_ids": before_ids})
+    _sessions.create(row)
+    with _lock:
+        _cache[handle] = ((mailbox, account, set(before_ids)), expires)
+    return {
+        "mailbox_id": handle,
+        "external_id": row.external_id,
+        "email": row.resource_value,
+        "provider_key": key,
+        "expires_at": expires,
+    }
+
+
 def allocate_mailbox(api_key_id: int | None = None, provider_key: str | None = None) -> dict:
     requested_key = _clean_key(provider_key)
     try:
@@ -196,29 +226,8 @@ def allocate_mailbox(api_key_id: int | None = None, provider_key: str | None = N
         except Exception:
             before_ids = []
 
-        handle = _new_id("mbx")
-        expires = _now() + timedelta(minutes=30)
         account.extra = normalize_mailbox_extra({**(account.extra or {}), "mailbox_provider_key": resolved_key})
-        row = ProviderSessionModel(
-            id=handle,
-            api_key_id=api_key_id,
-            provider_type="mailbox",
-            provider_key=resolved_key,
-            external_id=account.external_id or "",
-            resource_value=account.email,
-            expires_at=expires,
-        )
-        row.set_context({"extra": mailbox_context(account.extra), "before_ids": before_ids})
-        _sessions.create(row)
-        with _lock:
-            _cache[handle] = ((mailbox, account, set(before_ids)), expires)
-        return {
-            "mailbox_id": handle,
-            "external_id": account.external_id or "",
-            "email": account.email,
-            "provider_key": resolved_key,
-            "expires_at": expires,
-        }
+        return _save_mailbox_session(mailbox, account, resolved_key, api_key_id, before_ids)
     except ProviderError:
         raise
     except Exception as exc:
@@ -376,72 +385,124 @@ def _account_resource_mailbox(resource_id: int):
         raise ProviderUnavailableError(f"Mailbox provider {key} is unavailable") from exc
 
 
-def wait_mailbox_target(
-    *, session_id: str | None = None, account_resource_id: int | None = None,
-    provider_key: str | None = None, email: str = "", external_id: str = "",
-    keyword: str = "", timeout: int = 120, code_pattern: str | None = None,
-    ignore_existing: bool = True, link: bool = False,
-) -> dict:
-    direct_requested = any((provider_key, email, external_id))
-    targets = sum((bool(session_id), account_resource_id is not None, direct_requested))
+def _direct_mailbox_account(provider_key: str | None, email: str, external_id: str):
+    key = _clean_key(provider_key)
+    if not key:
+        raise ProviderBadRequestError("Direct mailbox target requires provider_key")
+    definition, _ = _enabled("mailbox", key)
+    if not isinstance(email, str) or not isinstance(external_id, str):
+        raise ProviderBadRequestError("email and external_id must be strings")
+    fields = {"email": email.strip(), "external_id": external_id.strip()}
+    if definition.driver_type == "instant_mail_api":
+        if not any(fields.values()):
+            raise ProviderBadRequestError("Direct mailbox target requires email or external_id")
+    else:
+        missing = [field for field in _mailbox_direct_fields(definition.driver_type) if not fields[field]]
+        if missing:
+            raise ProviderBadRequestError(f"Direct mailbox target requires {', '.join(missing)}")
+    return key, _mailbox_account(**fields, extra={"mailbox_provider_key": key})
+
+
+def bind_mailbox_session(*, provider_key: str, email: str = "", external_id: str = "") -> dict:
+    key, account = _direct_mailbox_account(provider_key, email, external_id)
+    try:
+        mailbox = provider_factory.create_saved_mailbox(key)
+        _ensure_mailbox_read_auth(mailbox, account)
+    except Exception as exc:
+        raise ProviderUpstreamError("Mailbox provider authentication or initialization failed") from exc
+    result = _save_mailbox_session(mailbox, account, key, None, [])
+    return {**result, "session_id": result["mailbox_id"]}
+
+
+def _persist_resource_mailbox(resource_id: int, account: MailboxAccount) -> None:
+    with Session(engine) as session:
+        resource = session.get(AccountProviderResourceModel, resource_id)
+        if resource is not None:
+            resource.set_credentials(mailbox_context(account.extra))
+            session.commit()
+
+
+def _resolve_mailbox_target(session_id, account_resource_id, provider_key, email, external_id):
+    targets = sum((bool(session_id), account_resource_id is not None, bool(provider_key or email or external_id)))
     if targets != 1:
         raise ProviderBadRequestError("Provide exactly one mailbox target")
-    if direct_requested and (not provider_key or not (email or external_id)):
-        raise ProviderBadRequestError("Direct mailbox target requires provider_key and email or external_id")
     if session_id:
-        return (wait_mailbox_link if link else wait_mailbox_code)(
-            session_id,
-            api_key_id=None,
-            keyword=keyword,
-            timeout=timeout,
-            ignore_existing=ignore_existing,
-            enforce_owner=False,
-            use_stored_before_ids=False,
-            **({} if link else {"code_pattern": code_pattern}),
+        row, (mailbox, account, before_ids) = _load(
+            session_id, api_key_id=None, kind="mailbox", enforce_owner=False,
         )
+        return mailbox, account, row.provider_key, lambda: _persist_mailbox_context(session_id, account, before_ids)
     if account_resource_id is not None:
         mailbox, account, key = _account_resource_mailbox(account_resource_id)
-    else:
-        key = _clean_key(provider_key)
-        try:
-            _enabled("mailbox", key)
-            mailbox = provider_factory.create_saved_mailbox(key)
-        except ProviderError:
-            raise
-        except Exception as exc:
-            raise ProviderUnavailableError(f"Mailbox provider {key} is unavailable") from exc
-        account = _mailbox_account(email=email, external_id=external_id)
-    validated_timeout = _validate_timeout(timeout)
-    before_ids = set()
+        return mailbox, account, key, lambda: _persist_resource_mailbox(account_resource_id, account)
+    key, account = _direct_mailbox_account(provider_key, email, external_id)
     try:
-        if account_resource_id is not None:
-            def persist_resource_context():
-                with Session(engine) as session:
-                    resource = session.get(AccountProviderResourceModel, account_resource_id)
-                    if resource is not None:
-                        resource.set_credentials(mailbox_context(account.extra))
-                        session.add(resource)
-                        session.commit()
-            _ensure_mailbox_read_auth(mailbox, account, persist_resource_context)
-        if ignore_existing:
-            before_ids.update(mailbox.get_current_ids(account) or [])
-        value = (mailbox.wait_for_link(account, keyword=keyword, timeout=validated_timeout, before_ids=before_ids)
-                 if link else mailbox.wait_for_code(account, keyword=keyword, timeout=validated_timeout,
-                    before_ids=before_ids, code_pattern=code_pattern))
-        if account_resource_id is not None:
-            persist_resource_context()
+        mailbox = provider_factory.create_saved_mailbox(key)
+    except Exception as exc:
+        raise ProviderUnavailableError(f"Mailbox provider {key} is unavailable") from exc
+    return mailbox, account, key, None
+
+
+@contextmanager
+def _read_mailbox(session_id, account_resource_id, provider_key, email, external_id):
+    mailbox, account, key, persist = _resolve_mailbox_target(session_id, account_resource_id, provider_key, email, external_id)
+    try:
+        _ensure_mailbox_read_auth(mailbox, account)
+        yield mailbox, account, key
     except TimeoutError as exc:
-        raise ProviderTimeoutError("Mailbox wait timed out") from exc
+        raise ProviderTimeoutError("Mailbox read timed out") from exc
     except NotImplementedError as exc:
         raise ProviderUnsupportedError("Mailbox operation is not supported") from exc
-    except ProviderError:
-        raise
+    except MailboxMessageNotFoundError as exc:
+        raise ProviderMessageNotFoundError("Mailbox message not found") from exc
+    except MailboxContextError as exc:
+        raise ProviderHandleNotFoundError("Mailbox context not found") from exc
     except Exception as exc:
         raise ProviderUpstreamError("Mailbox provider failed") from exc
     finally:
-        if account_resource_id is not None:
-            persist_resource_context()
-    return {"link" if link else "code": value, "provider_key": key, "session_id": None, "email": account.email}
+        if persist is not None:
+            try:
+                persist()
+            except Exception as exc:
+                raise ProviderUpstreamError("Mailbox context could not be persisted") from exc
+
+
+def list_mailbox_messages(
+    *, session_id: str | None = None, account_resource_id: int | None = None,
+    provider_key: str | None = None, email: str = "", external_id: str = "",
+    limit: int = 20, cursor: str | None = None,
+) -> dict:
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
+        raise ProviderBadRequestError("limit must be between 1 and 100")
+    with _read_mailbox(session_id, account_resource_id, provider_key, email, external_id) as (mailbox, account, key):
+        page = mailbox.list_messages(account, limit=limit, cursor=cursor)
+        return {
+            "items": [
+                {"id": item.id, "subject": item.subject, "sender": item.sender,
+                 "received_at": item.received_at, "preview": item.preview}
+                for item in page.items
+            ],
+            "has_more": bool(page.has_more),
+            "next_cursor": page.next_cursor,
+            "is_complete": bool(page.is_complete),
+            "session_id": session_id or None,
+            "provider_key": key,
+            "email": account.email,
+        }
+
+
+def get_mailbox_message(
+    *, message_id: str, session_id: str | None = None, account_resource_id: int | None = None,
+    provider_key: str | None = None, email: str = "", external_id: str = "",
+) -> dict:
+    if not isinstance(message_id, str) or not message_id.strip():
+        raise ProviderBadRequestError("message_id is required")
+    with _read_mailbox(session_id, account_resource_id, provider_key, email, external_id) as (mailbox, account, _):
+        detail = mailbox.get_message(account, message_id)
+        return {
+            "id": detail.id, "subject": detail.subject, "sender": detail.sender, "to": detail.to,
+            "received_at": detail.received_at, "preview": detail.preview,
+            "body_text": detail.body_text, "body_html": detail.body_html,
+        }
 
 
 def _captcha(provider_key: str | None):

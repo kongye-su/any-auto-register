@@ -29,9 +29,9 @@
 
 ## 5. Provider 服务层、Workbench API 与 OpenAPI
 
-- [ ] 5.1 在 `app/providers/provider_service.py` 实现 `bind_mailbox_session()`、`list_mailbox_messages()`、`get_mailbox_message()`，复用同一三选一目标解析入口（`session_id` / `account_resource_id` / 直连字段）；外部直连绑定完成认证与 `context_json` 入库后返回可复用 `session_id`（不拉列表、不调 `acquire_mailbox()`）；编写服务层单元测试覆盖三类目标、目标互斥、配置缺失、登录失败、邮件不存在及空列表与错误区分。
-- [ ] 5.2 更新 `api/provider_workbench.py`：移除 `/mailbox/wait-code` 与 `/mailbox/wait-link`，新增 `POST /mailbox/sessions`（`201`）、`POST /mailbox/messages`（`200`）、`POST /mailbox/messages/detail`（`200`）及完整 Pydantic 请求/响应模型；后端按 `_MAILBOX_DIRECT_FIELDS` 强制校验非 `instant_mail_api` 供应商全部声明字段必填，同时保留 `instant_mail_api` 现有校验行为；补充 API 测试覆盖缺字段绕过请求、Instant Mail 回归、错误状态码（`400`/`404`/`501`/`502`/`503`/`504`）与敏感字段脱敏。
-- [ ] 5.3 重新导出并核对管理端与 `/v1` OpenAPI 规范及接口文档，确保 `external_id` 语义、新 Workbench 邮件路由与 Pydantic Schema 完全一致且无残留废弃路由；运行 OpenAPI 漂移检查测试验证通过。
+- [x] 5.1 在 `app/providers/provider_service.py` 实现 `bind_mailbox_session()`、`list_mailbox_messages()`、`get_mailbox_message()`，复用同一三选一目标解析入口（`session_id` / `account_resource_id` / 直连字段）；外部直连绑定完成认证与 `context_json` 入库后返回可复用 `session_id`（不拉列表、不调 `acquire_mailbox()`）；编写服务层单元测试覆盖三类目标、目标互斥、配置缺失、登录失败、邮件不存在及空列表与错误区分。
+- [x] 5.2 更新 `api/provider_workbench.py`：移除 `/mailbox/wait-code` 与 `/mailbox/wait-link`，新增 `POST /mailbox/sessions`（`201`）、`POST /mailbox/messages`（`200`）、`POST /mailbox/messages/detail`（`200`）及完整 Pydantic 请求/响应模型；后端按 `_MAILBOX_DIRECT_FIELDS` 强制校验非 `instant_mail_api` 供应商全部声明字段必填，同时保留 `instant_mail_api` 现有校验行为；补充 API 测试覆盖缺字段绕过请求、Instant Mail 回归、错误状态码（`400`/`404`/`501`/`502`/`503`/`504`）与敏感字段脱敏。
+- [x] 5.3 重新导出并核对管理端与 `/v1` OpenAPI 规范及接口文档，确保 `external_id` 语义、新 Workbench 邮件路由与 Pydantic Schema 完全一致且无残留废弃路由；运行 OpenAPI 漂移检查测试验证通过。
 
 ## 6. Workbench 前端邮件浏览界面
 

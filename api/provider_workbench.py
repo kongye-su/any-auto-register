@@ -5,11 +5,12 @@ from datetime import datetime
 from fastapi import APIRouter, Body, HTTPException, Query, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
-from api.schemas import OkResponse
+from api.schemas import ErrorDetail
 
 from app.providers import provider_service
+
 
 class _AdminRoute(APIRoute):
     def get_route_handler(self):
@@ -28,10 +29,25 @@ router = APIRouter(prefix="/provider-workbench", tags=["provider-workbench"], ro
 _ERROR_STATUS = {
     provider_service.ProviderBadRequestError: 400,
     provider_service.ProviderHandleNotFoundError: 404,
+    provider_service.ProviderMessageNotFoundError: 404,
     provider_service.ProviderUnsupportedError: 501,
     provider_service.ProviderUpstreamError: 502,
     provider_service.ProviderUnavailableError: 503,
     provider_service.ProviderTimeoutError: 504,
+}
+_MAILBOX_BIND_ERRORS = {
+    400: {"model": ErrorDetail, "description": "请求参数无效或缺少必填的直连字段"},
+    502: {"model": ErrorDetail, "description": "邮箱供应商初始化或认证失败"},
+    503: {"model": ErrorDetail, "description": "邮箱供应商未启用或不可用"},
+    "4XX": {"model": ErrorDetail, "description": "其他客户端错误"},
+}
+_MAILBOX_READ_ERRORS = {
+    **_MAILBOX_BIND_ERRORS,
+    400: {"model": ErrorDetail, "description": "请求参数无效或未提供唯一的邮箱目标"},
+    404: {"model": ErrorDetail, "description": "会话已失效、邮箱上下文不存在或目标邮件不存在"},
+    501: {"model": ErrorDetail, "description": "邮箱供应商不支持此读取操作"},
+    502: {"model": ErrorDetail, "description": "邮箱供应商认证失败或上游读取异常"},
+    504: {"model": ErrorDetail, "description": "读取邮箱时上游请求超时"},
 }
 
 
@@ -43,16 +59,27 @@ class MailboxAllocate(RequestBody):
     provider_key: str | None = Field(default=None, description="指定邮箱 Provider 标识（留空则使用默认配置）")
 
 
-class MailboxWait(RequestBody):
+class MailboxSessionBind(RequestBody):
+    provider_key: str = Field(description="要绑定的邮箱 Provider 标识")
+    email: str = Field(default="", description="待绑定的邮箱地址（按供应商声明填写）")
+    external_id: str = Field(default="", description="待绑定的上游邮箱资源 ID（按供应商声明填写）")
+
+
+class _MailboxTarget(RequestBody):
     session_id: str | None = Field(default=None, description="已有服务会话 ID（与 account_resource_id、外部直连三选一）")
     account_resource_id: StrictInt | None = Field(default=None, description="账号关联邮箱资源 ID（服务端自动加载凭据）")
     provider_key: str | None = Field(default=None, description="外部直连模式下的邮箱 Provider 标识")
     email: str = Field(default="", description="外部直连模式下的邮箱地址")
     external_id: str = Field(default="", description="外部直连模式下的上游资源 ID")
-    keyword: str = Field(default="", description="邮件筛选关键词")
-    timeout: int = Field(default=120, ge=1, le=180, description="最长等待秒数（1-180）")
-    code_pattern: str | None = Field(default=None, description="自定义验证码提取正则表达式")
-    ignore_existing: StrictBool = Field(default=True, description="是否忽略请求前已存在的历史邮件")
+
+
+class MailboxMessageListRequest(_MailboxTarget):
+    limit: StrictInt = Field(default=20, ge=1, le=100, description="单页邮件数量（1 至 100）")
+    cursor: str | None = Field(default=None, description="上一页返回的分页游标")
+
+
+class MailboxMessageDetailRequest(_MailboxTarget):
+    message_id: str = Field(description="要读取的邮件 ID")
 
 
 class SmsRent(RequestBody):
@@ -103,10 +130,34 @@ class AccountResourceList(BaseModel):
 class MailboxAccount(BaseModel):
     mailbox_id: str = Field(description="邮箱会话句柄 ID")
     session_id: str = Field(description="持久化会话 ID")
-    email: str = Field(description="分配得到的邮箱地址")
+    email: str = Field(description="分配或绑定的邮箱地址")
     provider_key: str = Field(description="实际使用的邮箱 Provider 标识")
     external_id: str = Field(description="上游邮箱外部 ID")
     expires_at: datetime | None = Field(description="会话过期时间")
+
+
+class MailboxMessageSummary(BaseModel):
+    id: str = Field(description="邮件 ID")
+    subject: str = Field(description="邮件主题")
+    sender: str = Field(description="邮件发件人")
+    received_at: str | None = Field(default=None, description="接收时间（ISO 8601，上游未提供时为空）")
+    preview: str = Field(description="邮件正文摘要")
+
+
+class MailboxMessageListResponse(BaseModel):
+    items: list[MailboxMessageSummary] = Field(description="本页的邮件摘要列表")
+    has_more: bool = Field(description="是否还有下一页")
+    next_cursor: str | None = Field(default=None, description="请求下一页时使用的游标")
+    is_complete: bool = Field(description="上游分页结果是否能覆盖整个邮箱")
+    session_id: str | None = Field(default=None, description="读取所用的持久化会话 ID")
+    provider_key: str = Field(description="实际使用的邮箱 Provider 标识")
+    email: str = Field(description="目标邮箱地址")
+
+
+class MailboxMessageDetailResponse(MailboxMessageSummary):
+    to: str = Field(description="邮件收件人")
+    body_text: str = Field(description="邮件纯文本正文")
+    body_html: str = Field(description="邮件原始 HTML 正文")
 
 
 class WaitResult(BaseModel):
@@ -160,25 +211,31 @@ def allocate_mailbox(body: MailboxAllocate = Body(default_factory=MailboxAllocat
     }
 
 
-def _mailbox_wait(body: MailboxWait, link: bool):
-    result = _call(lambda: provider_service.wait_mailbox_target(
-        session_id=body.session_id, account_resource_id=body.account_resource_id,
-        provider_key=body.provider_key, email=body.email, external_id=body.external_id,
-        keyword=body.keyword, timeout=body.timeout, code_pattern=body.code_pattern,
-        ignore_existing=body.ignore_existing, link=link,
-    ))
-    return {"link" if link else "code": result["link" if link else "code"],
-            "provider_key": result["provider_key"], "session_id": result["session_id"], "email": result["email"]}
+@router.post(
+    "/mailbox/sessions", status_code=status.HTTP_201_CREATED, response_model=MailboxAccount,
+    responses=_MAILBOX_BIND_ERRORS, summary="绑定已有邮箱并创建可复用的工作台会话",
+    description="按供应商要求提供直连字段，由服务端完成所需认证并保存会话。绑定操作不会拉取邮件。",
+)
+def bind_mailbox_session(body: MailboxSessionBind):
+    return _call(lambda: provider_service.bind_mailbox_session(**body.model_dump()))
 
 
-@router.post("/mailbox/wait-code", response_model=WaitResult, summary="在工作台等待邮箱验证码")
-def wait_mailbox_code(body: MailboxWait):
-    return _mailbox_wait(body, False)
+@router.post(
+    "/mailbox/messages", status_code=status.HTTP_200_OK, response_model=MailboxMessageListResponse,
+    responses=_MAILBOX_READ_ERRORS, summary="获取工作台邮箱的邮件摘要列表",
+    description="传入会话 ID、账号资源 ID 或直连参数其中一组，按页读取邮件摘要。",
+)
+def list_mailbox_messages(body: MailboxMessageListRequest):
+    return _call(lambda: provider_service.list_mailbox_messages(**body.model_dump()))
 
 
-@router.post("/mailbox/wait-link", response_model=WaitResult, summary="在工作台等待邮箱验证链接")
-def wait_mailbox_link(body: MailboxWait):
-    return _mailbox_wait(body, True)
+@router.post(
+    "/mailbox/messages/detail", status_code=status.HTTP_200_OK, response_model=MailboxMessageDetailResponse,
+    responses=_MAILBOX_READ_ERRORS, summary="读取工作台邮箱中的单封邮件详情",
+    description="传入与列表相同的邮箱目标及所选邮件 ID，返回这封邮件的原始正文。",
+)
+def get_mailbox_message(body: MailboxMessageDetailRequest):
+    return _call(lambda: provider_service.get_mailbox_message(**body.model_dump()))
 
 
 @router.post("/sms/activations", response_model=SmsActivation, status_code=status.HTTP_201_CREATED, summary="在工作台租用新接码号码")
