@@ -198,3 +198,29 @@ def test_instant_mail_domains_endpoint_maps_upstream_errors_to_502(client, monke
     response = client.get("/api/providers/mailbox/instant-mail/domains")
     assert response.status_code == 502
     assert "upstream unavailable" in response.json()["detail"]
+
+
+def test_instant_mail_routes_reads_by_account_metadata_or_domain(monkeypatch):
+    mailbox = InstantMailMailbox(domain="temp-mail-io::example.com", app_key="app-key")
+    calls = []
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs))
+        return SimpleNamespace(ok=True, status_code=200, json=lambda: [], text="")
+
+    monkeypatch.setattr("requests.request", fake_request)
+    mailbox._fetch_messages(MailboxAccount(email="user@oletters.com", account_id="hd-id-1"))
+    assert calls[-1][1].startswith("https://mail-server.1timetech.com/api/email/hd-id-1/messages?")
+    assert calls[-1][2]["headers"]["x-app-key"] == "app-key"
+    mailbox._fetch_messages(MailboxAccount(email="user@gmail.com", account_id="gmail-id-1"))
+    assert calls[-1][1].startswith("https://mail-server-2.1timetech.com/api/email/gmail-id-1/messages?")
+    hd_mailbox = InstantMailMailbox(domain="HD_GMAIL::gmail.com", app_key="app-key")
+    hd_mailbox._fetch_messages(MailboxAccount(email="user@other.example", account_id=""))
+    assert calls[-1][1] == "https://api.internal.temp-mail.io/api/v3/email/user@other.example/messages"
+    hd_mailbox._fetch_messages(MailboxAccount(email="user@mob.example", account_id="jwt-token"))
+    assert calls[-1][1] == "https://mob2.temp-mail.org/messages"
+    assert calls[-1][2]["headers"]["authorization"] == "jwt-token"
+    hd_mailbox._fetch_detail(MailboxAccount(email="user@oletters.com", account_id="saved-token", extra={
+        "provider_resource": {"metadata": {"service": "temp-mail", "api_url": "https://mob2.temp-mail.org"}},
+    }), "msg-9")
+    assert calls[-1][1] == "https://mob2.temp-mail.org/messages/msg-9"

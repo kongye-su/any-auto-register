@@ -190,3 +190,26 @@ def test_sms_session_and_external_lifecycle(http, monkeypatch):
     assert http.post("/api/provider-workbench/sms/complete", json={**direct, "session_id": "x"}).status_code == 400
     monkeypatch.setattr(sms, "get_code", lambda *args, **kwargs: (_ for _ in ()).throw(TimeoutError()))
     assert http.post("/api/provider-workbench/sms/wait-code", json=direct).status_code == 504
+
+
+def test_workbench_providers_report_direct_fields_by_driver(http):
+    def add_mailbox(key, driver_type):
+        definition = ProviderDefinitionModel(provider_type="mailbox", provider_key=key, label=key, description=key, driver_type=driver_type)
+        with Session(engine, expire_on_commit=False) as session:
+            session.add(definition)
+            session.commit()
+            session.refresh(definition)
+        ProviderSettingsRepository().save(definition_id=definition.id, display_name=key, enabled=True, is_default=False, config={}, auth={})
+
+    add_mailbox("cf-box", "cfworker_admin_api")
+    add_mailbox("moe-box", "moemail_api")
+    add_mailbox("im-io", "instant_mail_api")
+    add_mailbox("generic-box", "generic_http_mailbox")
+    items = {item["provider_key"]: item for item in http.get("/api/provider-workbench/providers").json()["mailbox"]}
+    assert items["cf-box"]["direct_fields"] == ["email"]
+    assert "external_id_label" not in items["cf-box"]
+    assert items["moe-box"]["direct_fields"] == ["external_id"]
+    assert items["moe-box"]["external_id_label"] == "邮箱 ID"
+    assert items["im-io"]["direct_fields"] == ["email", "external_id"]
+    assert items["im-io"]["external_id_label"]
+    assert items["generic-box"]["direct_fields"] == ["email", "external_id"]

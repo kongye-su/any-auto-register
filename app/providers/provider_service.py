@@ -48,6 +48,37 @@ _settings = ProviderSettingsRepository()
 _cache: dict[str, tuple[object, datetime]] = {}
 _lock = Lock()
 
+_MAILBOX_DIRECT_FIELDS: dict[str, tuple[str, ...]] = {
+    "cfworker_admin_api": ("email",), "freemail_api": ("email",), "aitre_api": ("email",),
+    "outlook_email_api": ("email",), "ddg_email": ("email",), "moemail_api": ("external_id",),
+    "laoudo_api": ("external_id",), "duckmail_api": ("external_id",),
+    "tempmail_lol_api": ("external_id",), "tempmail_web_api": ("external_id",),
+    "testmail_api": ("external_id",), "instant_mail_api": ("email", "external_id"),
+    "generic_http_mailbox": ("email", "external_id"),
+}
+_MAILBOX_EXTERNAL_ID_LABELS = {
+    "moemail_api": "邮箱 ID", "laoudo_api": "accountId", "duckmail_api": "Bearer Token",
+    "tempmail_lol_api": "Inbox Token", "tempmail_web_api": "JWT Token", "testmail_api": "Tag",
+    "instant_mail_api": "HD 邮箱 ID / temp-mail Token（temp-mail.io 可留空）",
+}
+
+def _mailbox_direct_fields(driver_type: str) -> tuple[str, ...]:
+    return _MAILBOX_DIRECT_FIELDS.get(driver_type, ("email", "external_id"))
+
+def list_workbench_providers() -> dict[str, list[dict]]:
+    result: dict[str, list[dict]] = {"mailbox": [], "sms": []}
+    for kind in ("mailbox", "sms"):
+        for item, definition in _settings.list_enabled(kind):
+            entry = {"provider_type": definition.provider_type, "provider_key": definition.provider_key,
+                     "driver_type": definition.driver_type, "label": item.display_name or definition.label or definition.provider_key,
+                     "description": definition.description, "is_default": item.is_default}
+            fields = _mailbox_direct_fields(definition.driver_type) if kind == "mailbox" else ("external_id",)
+            entry["direct_fields"] = list(fields)
+            if kind == "mailbox" and "external_id" in fields and definition.driver_type in _MAILBOX_EXTERNAL_ID_LABELS:
+                entry["external_id_label"] = _MAILBOX_EXTERNAL_ID_LABELS[definition.driver_type]
+            result[kind].append(entry)
+    return result
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -324,11 +355,11 @@ def _account_resource_mailbox(resource_id: int):
 
 def wait_mailbox_target(
     *, session_id: str | None = None, account_resource_id: int | None = None,
-    provider_key: str | None = None, email: str = "", external_id: str = "", extra: dict | None = None,
+    provider_key: str | None = None, email: str = "", external_id: str = "",
     keyword: str = "", timeout: int = 120, code_pattern: str | None = None,
     ignore_existing: bool = True, link: bool = False,
 ) -> dict:
-    direct_requested = any((provider_key, email, external_id, extra))
+    direct_requested = any((provider_key, email, external_id))
     targets = sum((bool(session_id), account_resource_id is not None, direct_requested))
     if targets != 1:
         raise ProviderBadRequestError("Provide exactly one mailbox target")
@@ -356,7 +387,7 @@ def wait_mailbox_target(
             raise
         except Exception as exc:
             raise ProviderUnavailableError(f"Mailbox provider {key} is unavailable") from exc
-        account = MailboxAccount(email=email, account_id=external_id, extra=extra or {})
+        account = MailboxAccount(email=email, account_id=external_id, extra={})
     validated_timeout = _validate_timeout(timeout)
     before_ids = set()
     try:

@@ -4,7 +4,7 @@
 
 - [x] 1.1 将重构分支快进到本地 `main@592d51a` 并核对远程 `origin/main@c6a4e71` 分叉差异（本地独有 10 提交、远程独有 14 提交），确认不覆盖本地 REST/OpenAPI 实现。
 - [x] 1.2 定位远程 `direct_fields` 动态字段、移除直连 `extra` 及 Instant Mail 按资源路由提交（`9a52024`、`ddbfb1b`、`1f8cb2c`），并确认 Freemail、MoeMail 读取前未初始化 `_session` 的源码缺陷。
-- [ ] 1.3 将远程提交 `9a52024`（Instant Mail 按元数据/域名路由）、`ddbfb1b`（`list_workbench_providers` / `_MAILBOX_DIRECT_FIELDS` / 移除直连 `extra`）与 `1f8cb2c`（前端动态直连字段）整合到当前 `refactor/provider-base` 分支，保留本地 RESTful 路由与 Pydantic/OpenAPI 类型定义；运行 `pytest tests/test_instant_mail_mailbox.py tests/test_provider_workbench_api.py` 与 `cd frontend && npm run test` 验证整合无回归。
+- [x] 1.3 将远程提交 `9a52024`（Instant Mail 按元数据/域名路由）、`ddbfb1b`（`list_workbench_providers` / `_MAILBOX_DIRECT_FIELDS` / 移除直连 `extra`）与 `1f8cb2c`（前端动态直连字段）整合到当前 `refactor/provider-base` 分支，保留本地 RESTful 路由与 Pydantic/OpenAPI 类型定义；运行 `pytest tests/test_instant_mail_mailbox.py tests/test_provider_workbench_api.py` 与 `cd frontend && npm run test` 验证整合无回归。
 
 ## 2. Mailbox 公共契约与等待能力
 

@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from api.schemas import OkResponse
 
-from app.providers import api_keys, provider_service
+from app.providers import provider_service
 
 class _AdminRoute(APIRoute):
     def get_route_handler(self):
@@ -49,7 +49,6 @@ class MailboxWait(RequestBody):
     provider_key: str | None = Field(default=None, description="外部直连模式下的邮箱 Provider 标识")
     email: str = Field(default="", description="外部直连模式下的邮箱地址")
     external_id: str = Field(default="", description="外部直连模式下的上游资源 ID")
-    extra: dict = Field(default_factory=dict, description="外部直连附加参数对象")
     keyword: str = Field(default="", description="邮件筛选关键词")
     timeout: int = Field(default=120, ge=1, le=180, description="最长等待秒数（1-180）")
     code_pattern: str | None = Field(default=None, description="自定义验证码提取正则表达式")
@@ -72,9 +71,12 @@ class SmsAction(RequestBody):
 class ProviderOption(BaseModel):
     provider_type: str = Field(description="服务域类型")
     provider_key: str = Field(description="Provider 标识键")
+    driver_type: str = Field(description="Provider 驱动类型")
     label: str = Field(description="展示名称")
     description: str = Field(description="说明")
     is_default: bool = Field(description="是否为默认 Provider")
+    direct_fields: list[str] = Field(description="外部直连字段")
+    external_id_label: str | None = Field(default=None, description="外部 ID 标签", exclude_if=lambda value: value is None)
 
 
 class ProviderOptions(BaseModel):
@@ -137,8 +139,7 @@ def _call(operation):
 
 @router.get("/providers", response_model=ProviderOptions, summary="获取工作台可用的邮箱与接码 Provider")
 def list_providers():
-    items = api_keys.discover_providers(("mailbox", "sms"))
-    return {kind: [item for item in items if item["provider_type"] == kind] for kind in ("mailbox", "sms")}
+    return provider_service.list_workbench_providers()
 
 
 @router.get("/account-resources", response_model=AccountResourceList, summary="搜索已保存的账号邮箱资源")
@@ -162,7 +163,7 @@ def allocate_mailbox(body: MailboxAllocate = Body(default_factory=MailboxAllocat
 def _mailbox_wait(body: MailboxWait, link: bool):
     result = _call(lambda: provider_service.wait_mailbox_target(
         session_id=body.session_id, account_resource_id=body.account_resource_id,
-        provider_key=body.provider_key, email=body.email, external_id=body.external_id, extra=body.extra,
+        provider_key=body.provider_key, email=body.email, external_id=body.external_id,
         keyword=body.keyword, timeout=body.timeout, code_pattern=body.code_pattern,
         ignore_existing=body.ignore_existing, link=link,
     ))

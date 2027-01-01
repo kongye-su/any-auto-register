@@ -96,12 +96,29 @@ class InstantMailMailbox(BaseMailbox):
             return "HD"
         return "temp-mail-io"
 
-    def _headers(self) -> dict:
-        if self.service == "temp-mail":
+    def _resolve_account_service(self, account: MailboxAccount) -> tuple[str, str]:
+        metadata = ((account.extra or {}).get("provider_resource") or {}).get("metadata") or {}
+        saved_service = str(metadata.get("service") or "").strip()
+        if saved_service in self.SERVICES:
+            saved_api = str(metadata.get("api_url") or "").strip()
+            default_api = self.api if saved_service == self.service else self.DEFAULTS[saved_service]["api"]
+            return saved_service, saved_api or default_api
+        email = str(account.email or "").strip()
+        account_id = str(account.account_id or "").strip()
+        if "@" in email:
+            inferred = self._infer_service(email.rsplit("@", 1)[1].strip().lower())
+            resolved = "temp-mail" if inferred == "temp-mail-io" and account_id else inferred
+        else:
+            resolved = self.service
+        return resolved, self.api if resolved == self.service else self.DEFAULTS[resolved]["api"]
+
+    def _headers(self, service: str | None = None) -> dict:
+        target = service or self.service
+        if target == "temp-mail":
             return {"accept": "application/json", "accept-encoding": "gzip", "user-agent": "3.49"}
-        if self.service in ("HD", "HD_GMAIL"):
+        if target in ("HD", "HD_GMAIL"):
             if not self.app_key:
-                raise RuntimeError(f"Instant Mail {self.service} 未配置 App Key")
+                raise RuntimeError(f"Instant Mail {target} 未配置 App Key")
             return {"accept": "application/json", "x-app-key": self.app_key, "connection": "close"}
         return {
             "authority": "api.internal.temp-mail.io",
@@ -115,17 +132,20 @@ class InstantMailMailbox(BaseMailbox):
         }
 
     def _request_json(self, method: str, path: str, *, payload: dict | None = None,
-                      token: str = "", query: dict | None = None, detail: bool = False):
+                      token: str = "", query: dict | None = None, detail: bool = False,
+                      service: str | None = None, api: str | None = None):
         import requests
         from urllib.parse import quote
 
-        url = f"{self.api}/{path.lstrip('/')}"
-        headers = self._headers()
+        target_service = service or self.service
+        target_api = api or self.api
+        url = f"{target_api}/{path.lstrip('/')}"
+        headers = self._headers(target_service)
         body = None
         params = None
-        if self.service == "temp-mail":
+        if target_service == "temp-mail":
             headers["authorization"] = token or ""
-        elif self.service in ("HD", "HD_GMAIL"):
+        elif target_service in ("HD", "HD_GMAIL"):
             plain = query or payload or {}
             encoded = self._encode_str(plain)
             if method.upper() == "GET":
@@ -136,7 +156,7 @@ class InstantMailMailbox(BaseMailbox):
                 headers["content-type"] = "application/x-www-form-urlencoded"
         elif query:
             params = query
-        if method.upper() == "POST" and self.service not in ("HD", "HD_GMAIL"):
+        if method.upper() == "POST" and target_service not in ("HD", "HD_GMAIL"):
             body = payload
         response = requests.request(
             method, url, json=body if isinstance(body, dict) else None,
@@ -153,7 +173,7 @@ class InstantMailMailbox(BaseMailbox):
             raise RuntimeError(
                 f"Instant Mail 请求失败: HTTP {response.status_code} {str(data)[:300]}"
             )
-        if self.service in ("HD", "HD_GMAIL") and isinstance(data, dict) and {"data", "type"}.issubset(data):
+        if target_service in ("HD", "HD_GMAIL") and isinstance(data, dict) and {"data", "type"}.issubset(data):
             data = self._decode_str(data.get("data"), data.get("type"))
         return data
 
@@ -251,12 +271,13 @@ class InstantMailMailbox(BaseMailbox):
     def _fetch_messages(self, account: MailboxAccount) -> list[dict]:
         from urllib.parse import quote
 
-        if self.service == "temp-mail":
-            data = self._request_json("GET", "messages", token=account.account_id)
-        elif self.service == "temp-mail-io":
-            data = self._request_json("GET", f"v3/email/{quote(account.email, safe='@')}/messages")
+        service, api = self._resolve_account_service(account)
+        if service == "temp-mail":
+            data = self._request_json("GET", "messages", token=account.account_id, service=service, api=api)
+        elif service == "temp-mail-io":
+            data = self._request_json("GET", f"v3/email/{quote(account.email, safe='@')}/messages", service=service, api=api)
         else:
-            data = self._request_json("GET", f"email/{quote(account.account_id, safe='')}/messages", query={"email": account.email})
+            data = self._request_json("GET", f"email/{quote(account.account_id, safe='')}/messages", query={"email": account.email}, service=service, api=api)
         items = data if isinstance(data, list) else (data.get("messages", []) if isinstance(data, dict) else [])
         return [self._map_message(item) for item in items if isinstance(item, dict)]
 
@@ -280,14 +301,15 @@ class InstantMailMailbox(BaseMailbox):
     def _fetch_detail(self, account: MailboxAccount, message_id: str) -> dict:
         from urllib.parse import quote
 
-        if self.service == "temp-mail":
-            data = self._request_json("GET", f"messages/{quote(message_id, safe='')}", token=account.account_id)
-        elif self.service == "temp-mail-io":
-            data = self._request_json("GET", f"v3/message/{quote(message_id, safe='')}")
+        service, api = self._resolve_account_service(account)
+        if service == "temp-mail":
+            data = self._request_json("GET", f"messages/{quote(message_id, safe='')}", token=account.account_id, service=service, api=api)
+        elif service == "temp-mail-io":
+            data = self._request_json("GET", f"v3/message/{quote(message_id, safe='')}", service=service, api=api)
         else:
             data = self._request_json(
                 "GET", f"email/{quote(account.account_id, safe='')}/messages/{quote(message_id, safe='')}",
-                query={"email": account.email},
+                query={"email": account.email}, service=service, api=api,
             )
         return self._map_message(data) if isinstance(data, dict) else {}
 
