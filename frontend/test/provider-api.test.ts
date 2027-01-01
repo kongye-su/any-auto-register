@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  KEY_SCOPES, buildKeyPayload, buildQuery, buildWorkbenchPayload, keyStatus, logQueries, logsPath, mailboxDirectFields, pageBounds,
-  parseIpWhitelist, providerError, toggleScope, workbenchDomain, workbenchPath, workbenchRequest, type KeyForm,
+  KEY_SCOPES, buildKeyPayload, buildQuery, buildSafeEmailPreview, buildWorkbenchPayload, keyStatus, logQueries, logsPath, pageBounds,
+  parseIpWhitelist, providerError, toggleScope, workbenchDomain, workbenchPath, workbenchRequest, type KeyForm, type ProviderOption,
 } from '../src/lib/provider-api.ts'
 
 const form: KeyForm = {
@@ -108,9 +108,13 @@ test('workbench opens the domain of a linked session and defaults to mailbox', (
   for (const id of ['mbx_123', 'unknown', '', null]) assert.equal(workbenchDomain(id), 'mailbox')
 })
 
-test('workbench uses resource methods for create and cancel actions', () => {
-  assert.deepEqual(workbenchRequest('mailbox/accounts'), { method: 'POST', path: '/provider-workbench/mailbox/accounts' })
-  assert.deepEqual(workbenchRequest('sms/activations'), { method: 'POST', path: '/provider-workbench/sms/activations' })
+test('workbench routes mailbox browsing and every SMS operation to the management API', () => {
+  for (const action of [
+    'mailbox/accounts', 'mailbox/sessions', 'mailbox/messages', 'mailbox/messages/detail',
+    'sms/activations', 'sms/wait-code', 'sms/complete',
+  ] as const) {
+    assert.deepEqual(workbenchRequest(action), { method: 'POST', path: '/provider-workbench/' + action })
+  }
   assert.deepEqual(workbenchRequest('sms/cancel'), { method: 'DELETE', path: '/provider-workbench/sms/activations' })
 })
 
@@ -123,37 +127,77 @@ test('allocation and rental omit blank options and rental requires a service', (
     { service: 'app', country: 'gb', provider_key: 'text' })
 })
 
-test('mailbox waits distinguish session, saved resource and direct targets', () => {
-  const options = { timeout: '60', keyword: ' confirm ', code_pattern: ' [0-9]+ ', ignore_existing: 'on' }
-  assert.deepEqual(buildWorkbenchPayload('mailbox/wait-code', inputs({ ...options, session_id: ' mbx_a ' })), {
-    session_id: 'mbx_a', timeout: 60, keyword: 'confirm', code_pattern: '[0-9]+', ignore_existing: true,
-  })
-  assert.deepEqual(buildWorkbenchPayload('mailbox/wait-link', inputs({ ...options, account_resource_id: '42' })), {
-    account_resource_id: 42, timeout: 60, keyword: 'confirm', ignore_existing: true,
-  })
-  const direct = { provider_key: 'mail', email: 'a@example.org', external_id: 'ref' }
-  assert.deepEqual(buildWorkbenchPayload('mailbox/wait-code', inputs({ ...direct, timeout: '120' })), {
-    ...direct, timeout: 120, ignore_existing: false,
-  })
-  for (const name of ['email', 'external_id'] as const) {
-    const target = { provider_key: 'mail', [name]: direct[name] }
-    assert.deepEqual(buildWorkbenchPayload('mailbox/wait-link', inputs({ ...target, timeout: '1', keyword: '' })),
-      { ...target, timeout: 1, ignore_existing: false })
+const genericMailbox: ProviderOption = {
+  provider_type: 'mailbox', provider_key: 'generic', driver_type: 'generic_http_mailbox',
+  label: 'Generic Mailbox', description: '', is_default: false, direct_fields: ['email', 'external_id'],
+}
+const directMailbox = { provider_key: 'generic', email: 'a@example.org', external_id: 'ref' }
+
+test('mailbox list and detail use the same session, saved resource or direct target', () => {
+  const targets = [
+    { form: inputs({ session_id: ' mbx_a ' }), payload: { session_id: 'mbx_a' } },
+    { form: inputs({ account_resource_id: '42' }), payload: { account_resource_id: 42 } },
+    { form: inputs(directMailbox), payload: directMailbox },
+  ]
+  for (const { form, payload } of targets) {
+    assert.deepEqual(buildWorkbenchPayload('mailbox/messages', form, genericMailbox), payload)
+    const cursor = ' opaque+/cursor= '
+    form.set('limit', '20')
+    form.set('cursor', cursor)
+    assert.deepEqual(buildWorkbenchPayload('mailbox/messages', form, genericMailbox), { ...payload, limit: 20, cursor })
+    const message_id = ' opaque+message '
+    form.set('message_id', message_id)
+    assert.deepEqual(buildWorkbenchPayload('mailbox/messages/detail', form, genericMailbox), { ...payload, message_id })
   }
 })
 
-test('mailbox rejects missing, ambiguous and incomplete targets', () => {
+test('mailbox rejects missing or ambiguous targets, invalid limits and missing message IDs', () => {
   const session = { session_id: 'mbx_a' }
   const account = { account_resource_id: '1' }
-  const direct = { provider_key: 'mail', external_id: 'x' }
-  for (const target of [{}, { ...session, ...account }, { ...session, ...direct }, { ...account, ...direct }]) {
-    assert.throws(() => buildWorkbenchPayload('mailbox/wait-code', inputs({ ...target, timeout: '60' })))
+  for (const target of [{}, { ...session, ...account }, { ...session, ...directMailbox }, { ...account, ...directMailbox }]) {
+    assert.throws(() => buildWorkbenchPayload('mailbox/messages', inputs(target), genericMailbox), /目标/)
+    assert.throws(() => buildWorkbenchPayload('mailbox/messages/detail', inputs(target), genericMailbox), /目标/)
   }
-  assert.throws(() => buildWorkbenchPayload('mailbox/wait-link', inputs({ provider_key: 'p', email: ' ' }), ['email']), /\u90ae\u7bb1/)
-  assert.throws(() => buildWorkbenchPayload('mailbox/wait-link', inputs({ provider_key: 'p', external_id: ' ' }), ['external_id']), /\u5916\u90e8 ID/)
-  assert.deepEqual(mailboxDirectFields(null), ['email', 'external_id'])
-  assert.deepEqual(mailboxDirectFields({ direct_fields: ['email'] }), ['email'])
-  assert.deepEqual(mailboxDirectFields({ direct_fields: ['external_id'] }), ['external_id'])
+  assert.throws(() => buildWorkbenchPayload('mailbox/sessions', inputs({ ...session, ...directMailbox }), genericMailbox), /外部直连/)
+  assert.throws(() => buildWorkbenchPayload('mailbox/messages', inputs({ account_resource_id: '0' })), /账号邮箱资源/)
+  assert.throws(() => buildWorkbenchPayload('mailbox/messages', inputs({ ...session, limit: '1.5' })), /正整数/)
+  assert.throws(() => buildWorkbenchPayload('mailbox/messages/detail', inputs({ ...session, message_id: ' ' })), /请选择邮件/)
+})
+
+test('mailbox binding requires every declared field and omits undeclared fields', () => {
+  const mailboxForm = inputs({ provider_key: ' generic ', email: ' a@example.org ', external_id: ' ref ' })
+  assert.deepEqual(buildWorkbenchPayload('mailbox/sessions', mailboxForm, genericMailbox), directMailbox)
+  assert.throws(() => buildWorkbenchPayload('mailbox/sessions', mailboxForm), /请选择邮箱服务商/)
+  for (const [name, error] of [['email', /请输入邮箱/], ['external_id', /请输入外部 ID/]] as const) {
+    const onlyField = { ...genericMailbox, direct_fields: [name] }
+    assert.deepEqual(buildWorkbenchPayload('mailbox/sessions', mailboxForm, onlyField),
+      { provider_key: 'generic', [name]: directMailbox[name] })
+    const incomplete = inputs({ ...directMailbox, [name]: ' ' })
+    for (const action of ['mailbox/sessions', 'mailbox/messages', 'mailbox/messages/detail'] as const) {
+      assert.throws(() => buildWorkbenchPayload(action, incomplete, genericMailbox), error)
+      assert.throws(() => buildWorkbenchPayload(action, incomplete, onlyField), error)
+    }
+  }
+  const labeled = { ...genericMailbox, direct_fields: ['external_id' as const], external_id_label: 'Inbox Token' }
+  assert.throws(() => buildWorkbenchPayload('mailbox/sessions', inputs({ provider_key: 'generic' }), labeled), /请输入Inbox Token/)
+})
+
+test('Instant Mail accepts a temp-mail.io address alone or an external ID alone', () => {
+  const instant = { ...genericMailbox, provider_key: 'instant', driver_type: 'instant_mail_api' }
+  const emailTarget = { provider_key: 'instant', email: 'user@temp-mail.io' }
+  assert.deepEqual(buildWorkbenchPayload('mailbox/sessions', inputs({ ...emailTarget, external_id: '' }), instant), emailTarget)
+  assert.deepEqual(buildWorkbenchPayload('mailbox/messages', inputs(emailTarget), instant), emailTarget)
+  const idTarget = { provider_key: 'instant', external_id: 'inbox-123' }
+  assert.deepEqual(buildWorkbenchPayload('mailbox/sessions', inputs(idTarget), instant), idTarget)
+  assert.throws(() => buildWorkbenchPayload('mailbox/sessions', inputs({ provider_key: 'instant' }), instant), /邮箱或外部 ID/)
+})
+
+test('HTML preview isolates script tags, event handlers and javascript URLs from execution', () => {
+  const html = '<p>邮件正文</p><script>window.test = 1</script><img src=x onerror="window.test=2"><a href="javascript:window.test=3">链接</a>'
+  const { sandbox, srcDoc } = buildSafeEmailPreview(html)
+  assert.equal(sandbox, '')
+  assert.match(srcDoc, /^<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'">/)
+  assert.match(srcDoc, /<p>邮件正文<\/p>/)
 })
 
 test('SMS waits use one target and terminal actions ignore timeout and mailbox options', () => {
@@ -174,14 +218,12 @@ test('SMS waits use one target and terminal actions ignore timeout and mailbox o
   assert.throws(() => buildWorkbenchPayload('sms/wait-code', inputs({ external_id: 'x' })), /服务商/)
 })
 
-test('all waits accept only integer seconds from 1 through 180', () => {
-  for (const action of ['mailbox/wait-code', 'mailbox/wait-link', 'sms/wait-code'] as const) {
-    for (const timeout of ['', '0', '-1', '1.5', '181', 'Infinity', 'abc']) {
-      assert.throws(() => buildWorkbenchPayload(action, inputs({ session_id: 'id', timeout })), /1–180/)
-    }
-    for (const timeout of ['1', '180']) {
-      const result = buildWorkbenchPayload(action, inputs({ session_id: 'id', timeout }))
-      assert.ok('timeout' in result && result.timeout === Number(timeout))
-    }
+test('SMS waits accept only integer seconds from 1 through 180', () => {
+  for (const timeout of ['', '0', '-1', '1.5', '181', 'Infinity', 'abc']) {
+    assert.throws(() => buildWorkbenchPayload('sms/wait-code', inputs({ session_id: 'sms_1', timeout })), /1–180/)
+  }
+  for (const timeout of ['1', '180']) {
+    const result = buildWorkbenchPayload('sms/wait-code', inputs({ session_id: 'sms_1', timeout }))
+    assert.deepEqual(result, { session_id: 'sms_1', timeout: Number(timeout) })
   }
 })

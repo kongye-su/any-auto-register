@@ -35,9 +35,9 @@
 
 ## 6. Workbench 前端邮件浏览界面
 
-- [ ] 6.1 更新 `frontend/src/lib/provider-api.ts` 与 `frontend/test/provider-api.test.ts`：新增 `MailboxMessageSummary`、`MailboxMessageDetail`、`MailboxMessageListResponse` 类型及 `mailbox/sessions`、`mailbox/messages`、`mailbox/messages/detail` 请求构造，移除前端旧的 `mailbox/wait-code` / `mailbox/wait-link` 与手写 `extra` 逻辑；对非 `instant_mail_api` 供应商实施全部声明 `direct_fields` 必填校验，保留 `instant_mail_api` 原有校验并运行 `cd frontend && npm run test` 验证通过。
-- [ ] 6.2 重构 `frontend/src/pages/ProviderWorkbench.tsx` 邮箱区交互：改为“获取邮箱 / 选择已有会话 / 选择账号资源 / 外部直连绑定 → 点击获取或刷新邮件 → 点击单封邮件查看详情”，空闲不轮询、列表不预取正文，支持 `has_more` 显式加载更多及 `is_complete === false` 窗口提示；切换供应商或目标来源时清理旧状态并取消/忽略在途旧请求，保持 SMS 区域功能不变。
-- [ ] 6.3 实现空收件箱、加载态、读取/认证失败提示及纯文本/HTML 安全渲染（沙箱隔离或严格清洗，禁止执行邮件内主动脚本），使用模拟邮件验证内容可读、HTML 主动脚本不执行以及 Instant Mail 原有直连与 SMS 流程无回归。
+- [x] 6.1 更新 `frontend/src/lib/provider-api.ts` 与 `frontend/test/provider-api.test.ts`：新增 `MailboxMessageSummary`、`MailboxMessageDetail`、`MailboxMessageListResponse` 类型及 `mailbox/sessions`、`mailbox/messages`、`mailbox/messages/detail` 请求构造，移除前端旧的 `mailbox/wait-code` / `mailbox/wait-link` 与手写 `extra` 逻辑；对非 `instant_mail_api` 供应商实施全部声明 `direct_fields` 必填校验，保留 `instant_mail_api` 原有校验并运行 `cd frontend && npm run test` 验证通过。
+- [x] 6.2 重构 `frontend/src/pages/ProviderWorkbench.tsx` 邮箱区交互：改为“获取邮箱 / 选择已有会话 / 选择账号资源 / 外部直连绑定 → 点击获取或刷新邮件 → 点击单封邮件查看详情”，空闲不轮询、列表不预取正文，支持 `has_more` 显式加载更多及 `is_complete === false` 窗口提示；切换供应商或目标来源时清理旧状态并取消/忽略在途旧请求，保持 SMS 区域功能不变。
+- [x] 6.3 实现空收件箱、加载态、读取/认证失败提示及纯文本/HTML 安全渲染（沙箱隔离或严格清洗，禁止执行邮件内主动脚本），使用模拟邮件验证内容可读、HTML 主动脚本不执行以及 Instant Mail 原有直连与 SMS 流程无回归。
 
 ## 7. 完整集成验证
 

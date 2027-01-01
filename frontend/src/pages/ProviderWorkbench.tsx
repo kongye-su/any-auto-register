@@ -1,23 +1,27 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Copy, History, LoaderCircle, Mail, MessageSquare, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
-  SESSION_TYPES, buildQuery, buildWorkbenchPayload, mailboxDirectFields, providerError, workbenchDomain, workbenchRequest,
-  type AccountResourceItem, type ProviderOption, type ProviderPage, type SessionItem, type WorkbenchAction, type WorkbenchDomain,
+  SESSION_TYPES, buildQuery, buildSafeEmailPreview, buildWorkbenchPayload, providerError, workbenchDomain, workbenchRequest,
+  type AccountResourceItem, type MailboxMessageDetail, type MailboxMessageListResponse, type ProviderOption,
+  type ProviderPage, type SessionItem, type WorkbenchDomain,
 } from '@/lib/provider-api'
 import { apiFetch, cn } from '@/lib/utils'
 
 const domains = { mailbox: '邮箱服务', sms: '接码服务' }
 const sources = { session: '已有会话', account: '账号邮箱资源', direct: '外部 ID 直连', create: '新建分配' }
-const actions: Record<WorkbenchAction, string> = {
-  'mailbox/accounts': '分配新邮箱', 'mailbox/wait-code': '获取验证码', 'mailbox/wait-link': '获取验证链接',
+const actions = {
+  'mailbox/accounts': '获取邮箱', 'mailbox/sessions': '绑定直连会话',
   'sms/activations': '租用新号码', 'sms/wait-code': '获取短信验证码', 'sms/complete': '标记成功', 'sms/cancel': '取消释放',
 }
 type Source = keyof typeof sources
+type SubmitAction = keyof typeof actions
+type MailboxReadAction = 'mailbox/messages' | 'mailbox/messages/detail'
 type Session = Pick<SessionItem, 'id' | 'provider_key' | 'resource_value' | 'external_id' | 'status'>
-type Entry = { time: Date; domain: WorkbenchDomain; target: string; action: WorkbenchAction; value: string; failed: boolean }
+type Entry = { time: Date; domain: WorkbenchDomain; target: string; action: SubmitAction; value: string; failed: boolean }
+const targetFormId = 'workbench-target'
 
 function CopyValue({ label, value }: { label: string; value: string }) {
   const [feedback, setFeedback] = useState('')
@@ -113,7 +117,8 @@ function SessionPicker({ domain, id, onSelect, created, revision }: {
   return (
     <div className="space-y-3">
       <label className="block">{label}会话
-        <select name="session_id" className="control-surface mt-2" value={selected?.id || ''} onChange={e => onSelect(e.target.value)}>
+        <select name={domain === 'sms' ? 'session_id' : undefined} className="control-surface mt-2"
+          value={selected?.id || ''} onChange={e => onSelect(e.target.value)}>
           <option value="">{!items && !error ? '加载中…' : options.length ? '请选择已有会话' : '暂无会话'}</option>
           {options.map(item => (
             <option key={item.id} value={item.id}>
@@ -122,14 +127,21 @@ function SessionPicker({ domain, id, onSelect, created, revision }: {
           ))}
         </select>
       </label>
+      {domain === 'mailbox' && (
+        <label className="block">会话 ID
+          <input name="session_id" className="control-surface mt-2" placeholder="mbx_…" value={id} onChange={e => onSelect(e.target.value)} />
+        </label>
+      )}
       {error && <p role="alert" className="break-all text-red-500">{error}</p>}
-      {id && items && !selected && <p role="alert" className="break-all text-red-500">未找到会话 {id}</p>}
+      {domain === 'sms' && id && items && !selected && <p role="alert" className="break-all text-red-500">未找到会话 {id}</p>}
       {selected && (
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-3 text-xs">
           <dt className="text-[var(--text-muted)]">{label}</dt>
           <dd><CopyValue label={label} value={selected.resource_value} /></dd>
-          <dt className="text-[var(--text-muted)]">外部 ID</dt>
-          <dd>{selected.external_id ? <CopyValue label="外部 ID" value={selected.external_id} /> : '—'}</dd>
+          {domain === 'sms' && <>
+            <dt className="text-[var(--text-muted)]">外部 ID</dt>
+            <dd>{selected.external_id ? <CopyValue label="外部 ID" value={selected.external_id} /> : '—'}</dd>
+          </>}
         </dl>
       )}
     </div>
@@ -162,13 +174,135 @@ function ResultHistory({ entries, clear }: { entries: Entry[]; clear: () => void
   )
 }
 
+function useMailboxRequest<T>(action: MailboxReadAction) {
+  const request = useRef<{ controller?: AbortController; sequence: number }>({ sequence: 0 })
+  const [result, setResult] = useState<{ data?: T; loading?: boolean; error?: string }>({})
+
+  useEffect(() => {
+    const current = request.current
+    return () => current.controller?.abort()
+  }, [])
+
+  function reset() {
+    request.current.controller?.abort()
+    request.current.sequence++
+    setResult({})
+  }
+
+  async function run(form: FormData, append?: (previous: T, next: T) => T) {
+    request.current.controller?.abort()
+    const controller = new AbortController()
+    const sequence = ++request.current.sequence
+    const { signal } = controller
+    request.current.controller = controller
+    const isCurrent = () => !signal.aborted && request.current.sequence === sequence
+    setResult(previous => ({ data: append ? previous.data : undefined, loading: true }))
+    try {
+      const { path, method } = workbenchRequest(action)
+      const body = JSON.stringify(buildWorkbenchPayload(action, form))
+      const data: T = await apiFetch(path, { method, body, signal })
+      if (isCurrent()) setResult(previous => ({ data: append && previous.data ? append(previous.data, data) : data }))
+    } catch (err) {
+      if (isCurrent()) setResult(previous => ({ data: previous.data, error: providerError(err) }))
+    }
+  }
+
+  return { ...result, reset, run }
+}
+
+const staticEmailTags = new Set(
+  'a abbr b blockquote br caption center code dd del div dl dt em font h1 h2 h3 h4 h5 h6 hr i li ol p pre s small span strong sub sup table tbody td tfoot th thead tr u ul'.split(' '),
+)
+
+function sanitizeEmailHtml(html: string) {
+  // A template stays inert while the browser parses and filters the email.
+  const template = document.createElement('template')
+  template.innerHTML = html
+  for (const element of template.content.querySelectorAll('*')) {
+    if (element.namespaceURI !== 'http://www.w3.org/1999/xhtml' || !staticEmailTags.has(element.localName)) {
+      element.remove()
+    } else {
+      for (const attribute of Array.from(element.attributes)) element.removeAttributeNode(attribute)
+    }
+  }
+  return template.innerHTML
+}
+
+function MessageDetail({ message }: { message: MailboxMessageDetail }) {
+  const [showText, setShowText] = useState(false)
+  return (
+    <section className="space-y-3 border-t border-[var(--border)] px-4 py-3" aria-label="邮件详情">
+      <h3 className="break-words font-semibold">{message.subject || '（无主题）'}</h3>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 break-words text-xs">
+        <dt>发件人</dt><dd>{message.sender || '—'}</dd>
+        <dt>收件人</dt><dd>{message.to || '—'}</dd>
+        <dt>时间</dt><dd>{message.received_at ? new Date(message.received_at).toLocaleString('zh-CN') : '—'}</dd>
+      </dl>
+      {!!(message.body_html && message.body_text) && (
+        <Button type="button" variant="outline" size="sm" onClick={() => setShowText(value => !value)}>
+          {showText ? '查看 HTML' : '查看纯文本'}
+        </Button>
+      )}
+      {message.body_html && !showText ? (
+        <iframe title="邮件 HTML 正文" className="h-80 w-full rounded-lg border border-[var(--border)] bg-white"
+          {...buildSafeEmailPreview(sanitizeEmailHtml(message.body_html))} />
+      ) : <pre className="whitespace-pre-wrap break-words font-sans">{message.body_text || '暂无正文'}</pre>}
+    </section>
+  )
+}
+
+function MailboxInbox({ list, detail, loadMore, readMessage }: {
+  list: ReturnType<typeof useMailboxRequest<MailboxMessageListResponse>>
+  detail: ReturnType<typeof useMailboxRequest<MailboxMessageDetail>>
+  loadMore: (form: FormData, cursor: string) => void
+  readMessage: (form: FormData, id: string) => void
+}) {
+  const page = list.data
+  const cursor = page?.has_more ? page.next_cursor : null
+  return (
+    <Card className="min-w-0 p-0">
+      <h2 className="flex items-center gap-2 border-b border-[var(--border)] px-4 py-3 font-semibold"><Mail size={16} />收件箱</h2>
+      {list.loading && <p role="status" className="px-4 py-3">{page ? '正在加载更多…' : '正在读取邮件…'}</p>}
+      {list.error && <p role="alert" className="break-words px-4 py-3 text-red-500">读取邮件失败：{list.error}</p>}
+      {!page && !list.loading && !list.error && <p className="p-8 text-center text-[var(--text-muted)]">选择邮箱后，点击“获取邮件”。</p>}
+      {page?.is_complete === false && <p className="px-4 py-3 text-[var(--text-secondary)]">仅显示上游最近窗口内的邮件。</p>}
+      {page && !page.items.length && !list.loading && !list.error && <p className="p-8 text-center text-[var(--text-muted)]">暂无邮件</p>}
+      <ul className="max-h-[50vh] divide-y divide-[var(--border)] overflow-y-auto">
+        {page?.items.map(item => (
+          <li key={item.id}>
+            <button type="button" form={targetFormId} aria-pressed={detail.data?.id === item.id}
+              className="w-full space-y-1 break-words px-4 py-3 text-left hover:bg-[var(--bg-surface)] aria-pressed:bg-[var(--accent-soft)]"
+              onClick={e => readMessage(new FormData(e.currentTarget.form!), item.id)}>
+              <div className="font-medium">{item.subject || '（无主题）'}</div>
+              <div className="toolbar-strip justify-between text-xs text-[var(--text-secondary)]">
+                <span>{item.sender || '—'}</span>
+                {item.received_at && <time dateTime={item.received_at}>{new Date(item.received_at).toLocaleString('zh-CN')}</time>}
+              </div>
+              {item.preview && <p className="line-clamp-2 text-xs text-[var(--text-muted)]">{item.preview}</p>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {cursor && (
+        <div className="px-4 py-3">
+          <Button type="button" form={targetFormId} variant="outline" size="sm" disabled={list.loading}
+            onClick={e => loadMore(new FormData(e.currentTarget.form!), cursor)}>加载更多</Button>
+        </div>
+      )}
+      {detail.loading && <p role="status" className="border-t border-[var(--border)] px-4 py-3">正在读取邮件详情…</p>}
+      {detail.error && <p role="alert" className="break-words px-4 py-3 text-red-500">读取邮件详情失败：{detail.error}</p>}
+      {detail.data && <MessageDetail key={detail.data.id} message={detail.data} />}
+    </Card>
+  )
+}
+
 function Workbench({ initialId }: { initialId: string }) {
   const [domain, setDomain] = useState(workbenchDomain(initialId))
   const [source, setSource] = useState<Source>('session')
   const [sessionIds, setSessionIds] = useState({ mailbox: domain === 'mailbox' ? initialId : '', sms: domain === 'sms' ? initialId : '' })
   const [created, setCreated] = useState<Partial<Record<WorkbenchDomain, Session>>>({})
   const [revision, setRevision] = useState(0)
-  const [busy, setBusy] = useState<WorkbenchAction>()
+  const [busy, setBusy] = useState<SubmitAction>()
   const [error, setError] = useState('')
   const [entries, setEntries] = useState<Entry[]>([])
   const providers = useWorkbenchData<Record<WorkbenchDomain, ProviderOption[]>>('/provider-workbench/providers', revision)
@@ -178,24 +312,50 @@ function Workbench({ initialId }: { initialId: string }) {
   const [directProviderKeys, setDirectProviderKeys] = useState<Record<WorkbenchDomain, string>>({ mailbox: '', sms: '' })
   const directProviderKey = directProviderKeys[domain]
   const selectedDirectProvider = source === 'direct' ? providers.data?.[domain].find(item => item.provider_key === directProviderKey) : undefined
-  const directFields = !sms && selectedDirectProvider ? mailboxDirectFields(selectedDirectProvider) : undefined
+  const directFields = selectedDirectProvider?.direct_fields
+  const list = useMailboxRequest<MailboxMessageListResponse>('mailbox/messages')
+  const detail = useMailboxRequest<MailboxMessageDetail>('mailbox/messages/detail')
   const selectDirectProvider = (key: string) => setDirectProviderKeys(previous => ({ ...previous, [domain]: key }))
   const selectSession = (id: string) => setSessionIds(previous => ({ ...previous, [domain]: id }))
   const refresh = () => setRevision(value => value + 1)
 
-  async function run(action: WorkbenchAction, form: FormData) {
-    if (busy) return
+  function clearTargetResult() {
     setError('')
+    if (!sms) {
+      list.reset()
+      detail.reset()
+    }
+  }
+
+  function loadMessages(form: FormData, cursor?: string) {
+    if (!cursor) {
+      detail.reset()
+      void list.run(form)
+      return
+    }
+    form.set('cursor', cursor)
+    void list.run(form, (previous, next) => ({
+      ...next, items: [...previous.items, ...next.items], is_complete: previous.is_complete && next.is_complete,
+    }))
+  }
+
+  function readMessage(form: FormData, id: string) {
+    form.set('message_id', id)
+    void detail.run(form)
+  }
+
+  async function run(action: SubmitAction, form: FormData) {
+    if (busy) return
+    clearTargetResult()
     let body: string
     try {
-      body = JSON.stringify(buildWorkbenchPayload(action, form, directFields))
+      body = JSON.stringify(buildWorkbenchPayload(action, form, selectedDirectProvider))
     } catch (err) {
       setError(providerError(err))
       return
     }
     setBusy(action)
-    let target = String(form.get('session_id') || form.get('email') || form.get('external_id') || form.get('provider_key') || '默认策略')
-    if (source === 'account') target = '账号邮箱资源 #' + form.get('account_resource_id')
+    let target = String(form.get('session_id') || form.get('external_id') || form.get('provider_key') || '默认策略')
     function record(value: string, failed = false) {
       const entry = { time: new Date(), domain, action, target, value, failed }
       setEntries(previous => [entry, ...previous])
@@ -203,33 +363,34 @@ function Workbench({ initialId }: { initialId: string }) {
     try {
       const request = workbenchRequest(action)
       const result = await apiFetch(request.path, { method: request.method, body })
-      if (creating) {
+      if (creating || action === 'mailbox/sessions') {
         const resource = sms ? result.phone_number : result.email
         const session = {
-          id: result.session_id, provider_key: result.provider_key, external_id: result.external_id, resource_value: resource, status: 'active',
+          id: result.session_id, provider_key: result.provider_key, external_id: sms ? result.external_id : '',
+          resource_value: resource, status: 'active',
         }
         setCreated(previous => ({ ...previous, [domain]: session }))
         selectSession(session.id)
         setSource('session')
         target = result.provider_key + ' · ' + result.session_id
-        record(resource)
+        if (sms) record(resource)
       } else if (action === 'sms/complete' || action === 'sms/cancel') {
         record(result.ok ? '成功' : '失败', !result.ok)
         refresh()
       } else {
         target = result.email || result.external_id || target
-        record(action === 'mailbox/wait-link' ? result.link : result.code)
+        record(result.code)
       }
     } catch (err) {
       const message = providerError(err)
       setError(message)
-      record(message, true)
+      if (sms) record(message, true)
     } finally {
       setBusy(undefined)
     }
   }
 
-  function actionButton(action: WorkbenchAction, secondary = false) {
+  function actionButton(action: SubmitAction, secondary = false) {
     return (
       <Button type="button" variant={secondary ? 'outline' : 'default'} disabled={!!busy}
         className={action === 'sms/cancel' ? 'text-red-500' : undefined}
@@ -246,7 +407,7 @@ function Workbench({ initialId }: { initialId: string }) {
           <h1 className="text-lg font-semibold tracking-tight">服务工作台</h1>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">通过管理端直接使用邮箱和接码服务，无需 API Key。</p>
         </div>
-        <Button size="sm" variant="outline" onClick={refresh} disabled={loading || !!busy}>
+        <Button size="sm" variant="outline" onClick={() => { if (!sms) clearTargetResult(); refresh() }} disabled={loading || !!busy}>
           <RefreshCw size={14} className={cn('mr-1.5', loading && 'animate-spin')} />刷新
         </Button>
       </div>
@@ -258,9 +419,9 @@ function Workbench({ initialId }: { initialId: string }) {
               return (
                 <button key={type} aria-pressed={domain === type} disabled={!!busy} onClick={() => {
                   if (domain === type) return
+                  clearTargetResult()
                   setDomain(type)
                   setSource('session')
-                  setError('')
                 }} className={cn('flex items-center gap-2 border-b-2 py-3 font-medium', domain === type
                   ? 'border-[var(--accent)] text-[var(--text-accent)]' : 'border-transparent text-[var(--text-secondary)]')}>
                   <Icon size={16} />{domains[type]}
@@ -268,13 +429,13 @@ function Workbench({ initialId }: { initialId: string }) {
               )
             })}
           </div>
-          <form key={domain} onSubmit={e => e.preventDefault()} onChange={() => setError('')}>
+          <form id={targetFormId} key={domain} onSubmit={e => e.preventDefault()} onChange={clearTargetResult}>
             <fieldset className="min-w-0 space-y-4 p-5" disabled={!!busy}>
               <div className="toolbar-strip" role="group" aria-label="目标来源">
                 {(Object.keys(sources) as Source[]).map(mode => sms && mode === 'account' ? null : (
                   <Button key={mode} type="button" size="sm" variant="ghost" aria-pressed={source === mode}
                     className={source === mode ? 'bg-[var(--accent-soft)] text-[var(--text-accent)]' : undefined}
-                    onClick={() => { setSource(mode); setError('') }}>
+                    onClick={() => { if (mode !== source) { clearTargetResult(); setSource(mode) } }}>
                     {mode === 'create' && sms ? '新建租号' : sources[mode]}
                   </Button>
                 ))}
@@ -309,29 +470,31 @@ function Workbench({ initialId }: { initialId: string }) {
                   {!creating && sms && <label className="block">外部 ID（activation_id）<input name="external_id" className="control-surface mt-2" /></label>}
                   {!creating && !sms && (selectedDirectProvider && directFields ? <div key={selectedDirectProvider.provider_key} className="space-y-4">
                     {directFields.includes('email') && <label className="block">邮箱<input name="email" className="control-surface mt-2" /></label>}
-                    {directFields.includes('external_id') && <label className="block">外部 ID<input name="external_id" className="control-surface mt-2" /></label>}
+                    {directFields.includes('external_id') && <label className="block">
+                      {selectedDirectProvider.external_id_label || '外部 ID'}<input name="external_id" className="control-surface mt-2" />
+                    </label>}
                   </div> : <p className="text-xs text-[var(--text-muted)]">请先选择服务商，将根据服务商自动显示所需字段。</p>)}
                 </div>
               )}
-              {creating ? actionButton(sms ? 'sms/activations' : 'mailbox/accounts') : (
+              {creating && actionButton(sms ? 'sms/activations' : 'mailbox/accounts')}
+              {!sms && source === 'direct' && actionButton('mailbox/sessions')}
+              {!sms && (source === 'session' || source === 'account') && (
+                <Button type="button" disabled={list.loading} onClick={e => loadMessages(new FormData(e.currentTarget.form!))}>
+                  {list.loading && <LoaderCircle className="mr-2 animate-spin" size={15} />}
+                  {list.data ? '刷新邮件' : '获取邮件'}
+                </Button>
+              )}
+              {sms && !creating && (
                 <div className="space-y-4 border-t border-[var(--border)] pt-4">
                   <div className="grid gap-4 sm:grid-cols-2">
-                    {!sms && <label>关键词（可选）<input name="keyword" className="control-surface mt-2" /></label>}
                     <label>超时时间（秒）
-                      <input type="number" name="timeout" min={1} max={180} defaultValue={sms ? 120 : 60} className="control-surface mt-2" />
+                      <input type="number" name="timeout" min={1} max={180} defaultValue={120} className="control-surface mt-2" />
                     </label>
                   </div>
-                  {!sms && (
-                    <>
-                      <label className="block">验证码正则（可选）<input name="code_pattern" className="control-surface mt-2" /></label>
-                      <label className="flex items-center gap-2">
-                        <input type="checkbox" name="ignore_existing" className="checkbox-accent" defaultChecked />仅等待新邮件
-                      </label>
-                    </>
-                  )}
                   <div className="toolbar-strip">
-                    {actionButton(sms ? 'sms/wait-code' : 'mailbox/wait-code')}
-                    {sms ? <>{actionButton('sms/complete', true)}{actionButton('sms/cancel', true)}</> : actionButton('mailbox/wait-link', true)}
+                    {actionButton('sms/wait-code')}
+                    {actionButton('sms/complete', true)}
+                    {actionButton('sms/cancel', true)}
                   </div>
                 </div>
               )}
@@ -339,7 +502,8 @@ function Workbench({ initialId }: { initialId: string }) {
             </fieldset>
           </form>
         </Card>
-        <ResultHistory entries={entries} clear={() => setEntries([])} />
+        {sms ? <ResultHistory entries={entries} clear={() => setEntries([])} />
+          : <MailboxInbox list={list} detail={detail} loadMore={loadMessages} readMessage={readMessage} />}
       </div>
     </div>
   )

@@ -65,7 +65,7 @@ export type SessionItem = ProviderRecord & {
 export type ProviderPage<T> = { items: T[]; total: number; page: number; page_size: number }
 
 export type WorkbenchDomain = typeof SESSION_TYPES[number]
-export type WorkbenchAction = 'mailbox/accounts' | 'mailbox/wait-code' | 'mailbox/wait-link'
+export type WorkbenchAction = 'mailbox/accounts' | 'mailbox/sessions' | 'mailbox/messages' | 'mailbox/messages/detail'
   | 'sms/activations' | 'sms/wait-code' | 'sms/complete' | 'sms/cancel'
 
 export type DirectField = 'email' | 'external_id'
@@ -78,16 +78,36 @@ export function workbenchRequest(action: WorkbenchAction) {
 export type ProviderOption = {
   provider_type: string
   provider_key: string
-  driver_type?: string
+  driver_type: string
   label: string
   description: string
   is_default: boolean
-  direct_fields?: DirectField[]
+  direct_fields: DirectField[]
   external_id_label?: string
 }
 
-export function mailboxDirectFields(provider?: Pick<ProviderOption, 'direct_fields'> | null): DirectField[] {
-  return provider?.direct_fields?.length ? provider.direct_fields : ['email', 'external_id']
+export type MailboxMessageSummary = {
+  id: string
+  subject: string
+  sender: string
+  received_at: string | null
+  preview: string
+}
+
+export type MailboxMessageDetail = MailboxMessageSummary & {
+  to: string
+  body_text: string
+  body_html: string
+}
+
+export type MailboxMessageListResponse = {
+  items: MailboxMessageSummary[]
+  has_more: boolean
+  next_cursor: string | null
+  is_complete: boolean
+  session_id: string | null
+  provider_key: string
+  email: string
 }
 
 export type AccountResourceItem = {
@@ -109,7 +129,28 @@ function field(form: FormData, name: string) {
   return form.get(name)?.toString().trim() || ''
 }
 
-function workbenchTarget(form: FormData, sms: boolean, directFields?: DirectField[]) {
+type DirectProvider = Pick<ProviderOption, 'provider_key' | 'driver_type' | 'direct_fields' | 'external_id_label'>
+
+function mailboxDirectTarget(form: FormData, provider?: DirectProvider) {
+  const provider_key = field(form, 'provider_key')
+  if (!provider_key || provider?.provider_key !== provider_key) throw new Error('请选择邮箱服务商')
+  const email = field(form, 'email')
+  const external_id = field(form, 'external_id')
+  if (provider.driver_type === 'instant_mail_api') {
+    if (!email && !external_id) throw new Error('请输入邮箱或外部 ID')
+    return { provider_key, ...(email && { email }), ...(external_id && { external_id }) }
+  }
+  const values = { email, external_id }
+  const labels = { email: '邮箱', external_id: provider.external_id_label || '外部 ID' }
+  const payload: { provider_key: string; email?: string; external_id?: string } = { provider_key }
+  for (const name of provider.direct_fields) {
+    if (!values[name]) throw new Error('请输入' + labels[name])
+    payload[name] = values[name]
+  }
+  return payload
+}
+
+function workbenchTarget(form: FormData, sms: boolean, provider?: DirectProvider) {
   const session = form.has('session_id')
   const account = form.has('account_resource_id')
   const direct = ['provider_key', 'external_id', 'email'].some(name => form.has(name))
@@ -126,22 +167,15 @@ function workbenchTarget(form: FormData, sms: boolean, directFields?: DirectFiel
     if (!Number.isSafeInteger(account_resource_id) || account_resource_id < 1) throw new Error('请选择账号邮箱资源')
     return { account_resource_id }
   }
+  if (!sms) return mailboxDirectTarget(form, provider)
   const provider_key = field(form, 'provider_key')
   const external_id = field(form, 'external_id')
   if (!provider_key) throw new Error('请选择服务商')
-  if (sms) {
-    if (!external_id) throw new Error('请输入外部 ID')
-    return { provider_key, external_id }
-  }
-  const email = field(form, 'email')
-  if (directFields?.length === 1) {
-    if (directFields[0] === 'email' && !email) throw new Error('请输入邮箱')
-    if (directFields[0] === 'external_id' && !external_id) throw new Error('请输入外部 ID')
-  } else if (!email && !external_id) throw new Error('请输入邮箱或外部 ID')
-  return { provider_key, ...(email && { email }), ...(external_id && { external_id }) }
+  if (!external_id) throw new Error('请输入外部 ID')
+  return { provider_key, external_id }
 }
 
-export function buildWorkbenchPayload(action: WorkbenchAction, form: FormData, directFields?: DirectField[]) {
+export function buildWorkbenchPayload(action: WorkbenchAction, form: FormData, provider?: DirectProvider) {
   if (action === 'mailbox/accounts' || action === 'sms/activations') {
     const provider_key = field(form, 'provider_key')
     const provider = provider_key ? { provider_key } : {}
@@ -151,16 +185,34 @@ export function buildWorkbenchPayload(action: WorkbenchAction, form: FormData, d
     const country = field(form, 'country')
     return { ...provider, service, ...(country && { country }) }
   }
-  const target = workbenchTarget(form, action.startsWith('sms/'), directFields)
+  if (action === 'mailbox/sessions') {
+    if (form.has('session_id') || form.has('account_resource_id')) throw new Error('请选择外部直连目标')
+    return mailboxDirectTarget(form, provider)
+  }
+  const target = workbenchTarget(form, action.startsWith('sms/'), provider)
+  if (action === 'mailbox/messages') {
+    const rawLimit = field(form, 'limit')
+    const limit = Number(rawLimit)
+    if (rawLimit && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error('邮件数量必须为正整数')
+    const cursor = form.get('cursor')?.toString()
+    return { ...target, ...(rawLimit && { limit }), ...(cursor && { cursor }) }
+  }
+  if (action === 'mailbox/messages/detail') {
+    const message_id = form.get('message_id')?.toString()
+    if (!message_id?.trim()) throw new Error('请选择邮件')
+    return { ...target, message_id }
+  }
   if (action === 'sms/complete' || action === 'sms/cancel') return target
   const timeout = Number(field(form, 'timeout'))
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 180) throw new Error('超时时间必须是 1–180 秒的整数')
-  if (action === 'sms/wait-code') return { ...target, timeout }
-  const keyword = field(form, 'keyword')
-  const code_pattern = action === 'mailbox/wait-code' && field(form, 'code_pattern')
+  return { ...target, timeout }
+}
+
+export function buildSafeEmailPreview(html: string) {
   return {
-    ...target, timeout, ignore_existing: form.has('ignore_existing'),
-    ...(keyword && { keyword }), ...(code_pattern && { code_pattern }),
+    sandbox: '',
+    srcDoc: '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" '
+      + 'content="default-src \'none\'; base-uri \'none\'; form-action \'none\'">' + html,
   }
 }
 
