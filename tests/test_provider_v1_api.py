@@ -68,7 +68,8 @@ def test_removed_routes_return_not_found(http):
 def test_mailbox_allocate_persist_wait_rebuild_and_ownership(http, monkeypatch):
     setup_provider("mailbox", "mail-one", monkeypatch)
     class Mailbox:
-        def get_email(self): return type("Account", (), {"email": "m@example.test", "account_id": "external", "extra": {"secret": "private"}})()
+        provider_key = "mail-one"
+        def acquire_mailbox(self): return type("Account", (), {"email": "m@example.test", "external_id": "external", "extra": {"mailbox_provider_key": "mail-one"}})()
         def get_current_ids(self, account): return {"old"}
         def wait_for_code(self, account, **kwargs): return "123456"
     mailbox = Mailbox()
@@ -85,7 +86,7 @@ def test_mailbox_allocate_persist_wait_rebuild_and_ownership(http, monkeypatch):
     )["items"]
     assert len(alloc_logs) == 1 and alloc_logs[0]["session_id"] == result["mailbox_id"]
     saved = ProviderSessionsRepository().get(result["mailbox_id"])
-    assert saved.get_context() == {"extra": {"secret": "private"}, "before_ids": ["old"]}
+    assert saved.get_context() == {"extra": {"mailbox_provider_key": "mail-one"}, "before_ids": ["old"]}
     wrong = http.post(f"/v1/mailbox/accounts/{result['mailbox_id']}/wait-code", headers=headers(two), json={"action": "wait_code"})
     assert (wrong.status_code, wrong.json()["code"]) == (404, "HANDLE_NOT_FOUND")
     with provider_service._lock: provider_service._cache.clear()
@@ -97,7 +98,7 @@ def test_mailbox_allocate_persist_wait_rebuild_and_ownership(http, monkeypatch):
 def test_mailbox_explicit_provider_timeout_and_link_unsupported(http, monkeypatch):
     setup_provider("mailbox", "mail-two", monkeypatch)
     class Mailbox:
-        def get_email(self): return type("Account", (), {"email": "a@b.test", "account_id": "id", "extra": {}})()
+        def acquire_mailbox(self): return type("Account", (), {"email": "a@b.test", "external_id": "id", "extra": {}})()
         def get_current_ids(self, account): return set()
         def wait_for_code(self, *args, **kwargs): raise TimeoutError()
         def wait_for_link(self, *args, **kwargs): raise NotImplementedError()

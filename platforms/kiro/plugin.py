@@ -96,7 +96,7 @@ class KiroPlatform(BasePlatform):
                 email=ctx.identity.email,
                 password=ctx.password,
                 name=ctx.extra.get("name", "Kiro User"),
-                mail_token=getattr(ctx.identity.mailbox_account, "account_id", "") or None,
+                mail_token=getattr(ctx.identity.mailbox_account, "external_id", "") or None,
                 otp_timeout=resolve_timeout(ctx.extra, ("otp_timeout",), 120),
                 otp_callback=artifacts.otp_callback,
             )

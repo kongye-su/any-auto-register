@@ -23,9 +23,9 @@
 
 ## 4. Platform 调用链与持久化恢复打通
 
-- [ ] 4.1 更新全仓库旧调用方：`platforms/base.py`、`core/identity.py`、`app/providers/provider_factory.py`、`app/providers/provider_service.py`、`app/providers/provider_settings.py`、`api/provider_v1.py` 及测试替身，全面改用 `acquire_mailbox()` 与 `external_id` 并清除残留的 `get_email` / `account_id` 引用；运行 Platform 注册与 `/v1` 相关 `pytest` 用例验证原有注册流程与公开等待接口无回归。
-- [ ] 4.2 修复注册账号关联邮箱持久化（`platforms/base.py`、相关仓储与 `app/providers/provider_service.py`）：统一生成标准上下文 JSON（含真实注册 `provider_key` 如 `moemail_api`、必要的 `auth` 与 `metadata`，不复制静态配置），将主句柄写入 `account_provider_resources.resource_id`、邮箱写入 `resource_value`、标准上下文写入 `credentials_json`，保持外键 `account_id` 不变；编写数据库往返测试验证纯 Token、MoeMail 自动账号（ID+Token）与纯 Email 三类资源落库无凭据丢失。
-- [ ] 4.3 统一 `provider_sessions` 与 `account_provider_resources` 恢复逻辑并实现直连认证持久化（`app/providers/provider_service.py`）：收口两张表的 `MailboxAccount` 构造与上下文保存函数（移除三层猜测回退），使外部直连登录取得的 `session_token` 持久化写入 `provider_sessions.context_json` 且过期重登后同步更新入库；编写“清空 `_cache` + 释放原驱动实例”冷恢复测试，验证纯 Token、Freemail、MoeMail、Generic HTTP 均可继续读取同一邮箱且不触发上游重新分配。
+- [x] 4.1 更新全仓库旧调用方：`platforms/base.py`、`core/identity.py`、`app/providers/provider_factory.py`、`app/providers/provider_service.py`、`app/providers/provider_settings.py`、`api/provider_v1.py` 及测试替身，全面改用 `acquire_mailbox()` 与 `external_id` 并清除残留的 `get_email` / `account_id` 引用；运行 Platform 注册与 `/v1` 相关 `pytest` 用例验证原有注册流程与公开等待接口无回归。
+- [x] 4.2 修复注册账号关联邮箱持久化（`platforms/base.py`、相关仓储与 `app/providers/provider_service.py`）：统一生成标准上下文 JSON（含真实注册 `provider_key` 如 `moemail_api`、必要的 `auth` 与 `metadata`，不复制静态配置），将主句柄写入 `account_provider_resources.resource_id`、邮箱写入 `resource_value`、标准上下文写入 `credentials_json`，保持外键 `account_id` 不变；编写数据库往返测试验证纯 Token、MoeMail 自动账号（ID+Token）与纯 Email 三类资源落库无凭据丢失。
+- [x] 4.3 统一 `provider_sessions` 与 `account_provider_resources` 恢复逻辑并实现直连认证持久化（`app/providers/provider_service.py`）：收口两张表的 `MailboxAccount` 构造与上下文保存函数（移除三层猜测回退），使外部直连登录取得的 `session_token` 持久化写入 `provider_sessions.context_json` 且过期重登后同步更新入库；编写“清空 `_cache` + 释放原驱动实例”冷恢复测试，验证纯 Token、Freemail、MoeMail、Generic HTTP 均可继续读取同一邮箱且不触发上游重新分配。
 
 ## 5. Provider 服务层、Workbench API 与 OpenAPI
 

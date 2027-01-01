@@ -126,7 +126,10 @@ def create_mailbox(provider: str = "", extra: dict | None = None, proxy: str | N
             if key == provider_key:
                 raise RuntimeError(f"邮箱 provider {key} 初始化失败: {exc}") from exc
             logger.warning("邮箱 provider %s 初始化失败，已跳过: %s", key, exc)
-    return providers[0][1] if len(providers) == 1 else FallbackMailbox(providers)
+    mailbox = providers[0][1] if len(providers) == 1 else FallbackMailbox(providers)
+    if len(providers) == 1:
+        mailbox.provider_key = providers[0][0]
+    return mailbox
 
 
 def create_saved_mailbox(provider_key: str) -> BaseMailbox:
@@ -142,22 +145,20 @@ def _outlook_mailbox_account_from_platform_account(account) -> MailboxAccount | 
     extra = dict(getattr(account, "extra", {}) or {})
     resources = list(extra.get("provider_resources") or [])
     identity = dict(extra.get("identity") or {})
-    if isinstance(identity.get("provider_resource"), dict):
-        resources.append(identity["provider_resource"])
     for item in resources:
         if not isinstance(item, dict):
             continue
-        provider_name = str(item.get("provider_name") or item.get("provider") or "").strip().lower()
-        if provider_name not in {"outlook_email", "outlook_email_api"}:
+        provider_key = str(item.get("provider_key") or "").strip().lower()
+        if provider_key != "outlook_email_api":
             continue
-        handle = str(item.get("handle") or item.get("email") or getattr(account, "email", "") or "").strip()
-        resource_id = str(item.get("resource_identifier") or item.get("account_id") or "").strip()
+        handle = str(item.get("resource_value") or getattr(account, "email", "") or "").strip()
+        resource_id = str(item.get("resource_id") or "").strip()
         if not handle:
             continue
         return MailboxAccount(
             email=handle,
-            account_id=resource_id,
-            extra={"provider_resource": item},
+            external_id=resource_id,
+            extra=dict(item.get("credentials") or {}),
         )
     return None
 

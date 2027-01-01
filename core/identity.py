@@ -81,7 +81,10 @@ class MailboxIdentityProvider(BaseIdentityProvider):
         if not self.mailbox:
             return IdentityMaterial(identity_provider=self.identity_provider, email=requested_email)
 
-        mail_acct = self.mailbox.get_email()
+        mail_acct = self.mailbox.acquire_mailbox()
+        provider_key = getattr(self.mailbox, "provider_key", "")
+        if provider_key:
+            mail_acct.extra = {**mail_acct.extra, "mailbox_provider_key": provider_key}
         email = getattr(mail_acct, "email", "") or ""
         if not requested_email and not email:
             provider_name = getattr(self.mailbox, "__class__", type(self.mailbox)).__name__

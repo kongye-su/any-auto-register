@@ -13,10 +13,11 @@ from platforms.registration import (
     RegistrationResult,
 )
 from core.schemas import Account, AccountStatus, RefreshedTokens
+from core.mailbox_context import mailbox_context
 
 
 class MailboxProtocol(Protocol):
-    def get_email(self) -> Any: ...
+    def acquire_mailbox(self) -> Any: ...
 
     def wait_for_code(
         self,
@@ -536,12 +537,9 @@ class BasePlatform(ABC):
             snapshot["mailbox"] = {
                 "provider": mailbox_extra.get("mailbox_provider_key") or (self.config.extra or {}).get("mail_provider", ""),
                 "email": getattr(mailbox_account, "email", "") or "",
-                "account_id": str(getattr(mailbox_account, "account_id", "") or ""),
+                "external_id": str(getattr(mailbox_account, "external_id", "") or ""),
+                "extra": mailbox_context(mailbox_extra),
             }
-            if isinstance(mailbox_extra.get("provider_account"), dict):
-                snapshot["provider_account"] = mailbox_extra["provider_account"]
-            if isinstance(mailbox_extra.get("provider_resource"), dict):
-                snapshot["provider_resource"] = mailbox_extra["provider_resource"]
         return snapshot
 
     def _attach_identity_metadata(self, account: Account, identity=None) -> Account:
@@ -554,15 +552,18 @@ class BasePlatform(ABC):
         if identity_snapshot.get("mailbox"):
             extra["verification_mailbox"] = identity_snapshot["mailbox"]
         provider_resources = list(extra.get("provider_resources", []) or [])
-        if isinstance(identity_snapshot.get("provider_resource"), dict):
-            resource = identity_snapshot["provider_resource"]
-            provider_resources.append({
-                "provider_type": resource.get("provider_type") or resource.get("resource_type") or "mailbox",
-                "provider_key": resource.get("provider_key") or resource.get("provider_name") or "",
-                "resource_id": resource.get("resource_id") or resource.get("resource_identifier") or "",
-                "resource_value": resource.get("resource_value") or resource.get("handle") or "",
-                "credentials": dict(resource.get("credentials") or {}),
-            })
+        if isinstance(identity_snapshot.get("mailbox"), dict):
+            resource = identity_snapshot["mailbox"]
+            mailbox_extra = resource.get("extra") or {}
+            provider_key = mailbox_extra.get("mailbox_provider_key") or resource.get("provider") or ""
+            if provider_key:
+                provider_resources.append({
+                    "provider_type": "mailbox",
+                    "provider_key": provider_key,
+                    "resource_id": resource.get("external_id") or "",
+                    "resource_value": resource.get("email") or "",
+                    "credentials": mailbox_context(mailbox_extra),
+                })
         if provider_resources:
             extra["provider_resources"] = provider_resources
         account.extra = extra

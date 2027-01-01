@@ -44,8 +44,8 @@ class Mailbox:
         self.before = []
         self.accounts = []
 
-    def get_email(self):
-        return type("Account", (), {"email": "box@example.test", "account_id": "external-box", "extra": {"x": 1}})()
+    def acquire_mailbox(self):
+        return type("Account", (), {"email": "box@example.test", "external_id": "external-box", "extra": {"mailbox_provider_key": "mailbox-one"}})()
 
     def get_current_ids(self, account):
         return set(self.ids)
@@ -144,14 +144,14 @@ def test_mailbox_allocate_session_saved_resource_external_and_ignore_existing(ht
         session.refresh(account)
         resource = AccountProviderResourceModel(account_id=account.id, provider_type="mailbox", provider_key="wb-mail-ops",
             resource_id="saved-id", resource_value="")
-        resource.set_credentials({"extra": {"credential": "credential-value"}})
+        resource.set_credentials({"mailbox_provider_key": "wb-mail-ops", "auth": {"session_token": "credential-value"}})
         session.add(resource)
         session.commit()
         session.refresh(resource)
         resource_id = resource.id
     saved = http.post("/api/provider-workbench/mailbox/wait-code", json={"account_resource_id": resource_id})
     assert saved.status_code == 200 and saved.json()["email"] == "fallback@example.test"
-    assert mailbox.accounts[-1].extra == {"credential": "credential-value"}
+    assert mailbox.accounts[-1].extra == {"mailbox_provider_key": "wb-mail-ops", "auth": {"session_token": "credential-value"}}
     direct = http.post("/api/provider-workbench/mailbox/wait-code", json={"provider_key": "wb-mail-ops", "email": "direct@example.test", "external_id": "direct-id"})
     assert direct.status_code == 200 and direct.json()["session_id"] is None
     unsupported = http.post("/api/provider-workbench/mailbox/wait-link", json={"session_id": row.id})

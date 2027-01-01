@@ -55,7 +55,7 @@ def _test_mailbox(definition: ProviderDefinitionModel, extra: dict) -> dict:
                 "email": email,
             }
 
-        account = mailbox.get_email()
+        account = mailbox.acquire_mailbox()
         return {
             "ok": True,
             "message": f"测试成功！生成邮箱: {account.email}",

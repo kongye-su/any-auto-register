@@ -17,8 +17,8 @@ class _MailboxEmailService:
         self._acct = self._mailbox_account
         return {
             "email": self._mailbox_account.email,
-            "service_id": getattr(self._mailbox_account, "account_id", ""),
-            "token": getattr(self._mailbox_account, "account_id", ""),
+            "service_id": getattr(self._mailbox_account, "external_id", ""),
+            "token": getattr(self._mailbox_account, "external_id", ""),
         }
 
     def get_verification_code(self, email=None, email_id=None, timeout=120, pattern=None, otp_sent_at=None):
