@@ -52,20 +52,6 @@ class CaptchaProtocol(Protocol):
     def solve_image(self, image_b64: str) -> str: ...
 
 
-class VisionProtocol(Protocol):
-    provider_key: str
-    priority: int
-    model: str
-
-    def answer_images(
-        self,
-        *,
-        prompt: str,
-        images: list[str],
-        timeout: float | None = None,
-    ) -> dict[str, Any]: ...
-
-
 class ProxyPoolProtocol(Protocol):
     def get_next(self) -> Optional[str]: ...
 
@@ -90,8 +76,6 @@ class RegisterConfig:
     captcha_factory: Callable[[str, dict], CaptchaProtocol] | None = None
     captcha_configured: Callable[[str, dict], bool] | None = None
     captcha_keys: Callable[[], list[str]] = field(default=list)
-    phone_callbacks: Callable[..., tuple] | None = None
-    vision_providers: Callable[[dict], list[VisionProtocol]] | None = None
     proxy_pool: ProxyPoolProtocol | None = None
     config_getter: Callable[[str, str], str] | None = None
     config_setter: Callable[[str, str], None] | None = None
@@ -119,7 +103,7 @@ class BasePlatform(ABC):
     def __init__(self, config: RegisterConfig = None):
         self.config = config or RegisterConfig()
         self._log_fn = print
-        self.config.executor_type = self._resolve_executor_type(self.config.executor_type)
+        self.config.executor_type = self.resolve_executor_type(self.config.executor_type, log=self.log)
 
     def set_logger(self, logger):
         self._log_fn = logger or print
@@ -139,17 +123,18 @@ class BasePlatform(ABC):
             return dict(loader() or {})
         return {}
 
-    def _resolve_executor_type(self, requested: str) -> str:
+    @classmethod
+    def resolve_executor_type(cls, requested: str, *, log: Callable[[str], None] = print) -> str:
         if requested == "default":
             for candidate in ("protocol", "headless", "headed"):
-                if candidate in self.supported_executors:
-                    self.log(f"[debug] executor_type default → {candidate}")
+                if candidate in cls.supported_executors:
+                    log(f"[debug] executor_type default → {candidate}")
                     return candidate
-            raise NotImplementedError(f"{self.display_name} 未声明任何 supported_executors")
-        if requested not in self.supported_executors:
+            raise NotImplementedError(f"{cls.display_name} 未声明任何 supported_executors")
+        if requested not in cls.supported_executors:
             raise NotImplementedError(
-                f"{self.display_name} 暂不支持 '{requested}' 执行器，"
-                f"当前支持: {self.supported_executors}"
+                f"{cls.display_name} 暂不支持 '{requested}' 执行器，"
+                f"当前支持: {cls.supported_executors}"
             )
         return requested
 

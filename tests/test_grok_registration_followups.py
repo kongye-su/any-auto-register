@@ -138,7 +138,6 @@ def test_register_task_enqueues_one_oauth_followup_for_saved_protocol_account(mo
             "sso_rw": "write-cookie",
         },
     )
-    platform = SimpleNamespace(register=lambda **_kwargs: account, set_logger=lambda _log: None)
     followup_calls = []
     registration_events = []
 
@@ -150,22 +149,26 @@ def test_register_task_enqueues_one_oauth_followup_for_saved_protocol_account(mo
         assert provider == "default-mailbox"
         return shared_mailbox
 
-    def create_platform(_self, platform_name, config, *, mailbox):
+    def run_registration(_self, platform_name, *, executor_type, captcha_solver, proxy, extra,
+                         email, password, mailbox, log_fn):
         assert platform_name == "grok"
-        assert config.extra["mail_provider"] == "default-mailbox"
+        assert executor_type == "protocol"
+        assert captcha_solver == "auto"
+        assert proxy is email is password is None
+        assert extra == {"identity_provider": "mailbox", "mail_provider": "default-mailbox"}
         assert mailbox is shared_mailbox
-        return platform
+        assert log_fn == logger.log
+        return account
 
     def save_registered_account(_self, saved_account):
         registration_events.append(("saved", saved_account))
         return 7
 
     monkeypatch.setattr(register, "create_mailbox", create_mailbox)
-    monkeypatch.setattr(register.PlatformRuntime, "create_registration_platform", create_platform)
+    monkeypatch.setattr(register.RegistrationRunner, "run", run_registration)
     monkeypatch.setattr(register.AccountsRepository, "save_registered_account", save_registered_account)
     monkeypatch.setattr(register.proxy_pool, "get_next", lambda: None)
     monkeypatch.setattr(register, "mark_outlook_mailbox_event", lambda *_args: None)
-    monkeypatch.setattr(register, "_auto_followup_windsurf_payment", lambda **_kwargs: None)
     monkeypatch.setattr(register.TaskLogsRepository, "append", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
         register.PlatformRuntime, "on_registered",
@@ -204,6 +207,7 @@ def test_register_task_enqueues_one_oauth_followup_for_saved_protocol_account(mo
         def finish(self, *_args, **_kwargs):
             return None
 
+    logger = FakeLogger()
     register.execute_register_task(
         "grok",
         {
@@ -212,7 +216,7 @@ def test_register_task_enqueues_one_oauth_followup_for_saved_protocol_account(mo
             "concurrency": 1,
             "extra": {"identity_provider": "mailbox"},
         },
-        FakeLogger(),
+        logger,
     )
 
     assert registration_events == [("saved", account), ("hook", account)]

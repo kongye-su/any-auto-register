@@ -17,7 +17,7 @@ from core.schemas import (
     PlatformDescriptor,
     RefreshedTokens,
 )
-from platforms.base import BasePlatform, MailboxProtocol, OAuthWorker, RegisterConfig
+from platforms.base import OAuthWorker, RegisterConfig
 from platforms import get, list_platforms
 
 from app.providers import provider_factory
@@ -194,8 +194,6 @@ class PlatformRuntime:
             captcha_factory=provider_factory.create_captcha_solver,
             captcha_configured=provider_factory.has_captcha_configured,
             captcha_keys=provider_factory.enabled_captcha_keys,
-            phone_callbacks=provider_factory.build_phone_callbacks,
-            vision_providers=provider_factory.list_enabled_vision_providers,
             proxy_pool=provider_factory.proxy_pool,
             config_getter=config_store.get,
             config_setter=config_store.set,
@@ -205,10 +203,16 @@ class PlatformRuntime:
     def ensure_platform(self, platform: str) -> None:
         get(platform)
 
-    def create_registration_platform(
-        self, platform: str, config: RegisterConfig, *, mailbox: MailboxProtocol | None,
-    ) -> BasePlatform:
-        return get(platform)(config=config, mailbox=mailbox)
+    def resolve_registration_executor(self, platform: str, executor_type: str) -> str:
+        return get(platform).resolve_executor_type(executor_type)
+
+    def execute_registration_followup(
+        self, platform: str, action_id: str, account: Account, params: dict[str, Any], *,
+        log: Callable[[str], None], **config: Any,
+    ) -> dict[str, Any]:
+        instance = get(platform)(config=self.registration_config(**config))
+        instance.set_logger(log)
+        return instance.execute_action(action_id, account, params)
 
     def on_registered(self, account: Account, log: Callable[[str], None]) -> None:
         get(account.platform).on_registered(account, log, config=config_store.get_all())

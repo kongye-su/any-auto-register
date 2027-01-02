@@ -21,15 +21,25 @@ def test_local_ms_pool_is_not_registered_or_seeded(client):
     assert "local_ms_pool" not in {item["value"] for item in mailbox_providers}
 
 
-def test_github_browser_preflight_prefers_outlook_email_api():
+def test_github_browser_preflight_prefers_outlook_email_api(monkeypatch):
     logs = []
     platform = GithubPlatform()
+    env = SimpleNamespace(
+        executor_type="headless", headless=True, extra={"mail_provider": "other_mailbox"},
+        proxy=None, email="user@example.test", password="password", log=logs.append,
+        otp_callback=lambda **_kwargs: None, get_config_all=dict,
+    )
+    monkeypatch.setattr(
+        "platforms.github.browser_register.GithubBrowserRegister",
+        lambda **_kwargs: SimpleNamespace(run=lambda **kwargs: kwargs),
+    )
 
-    platform._browser_preflight(SimpleNamespace(executor_type="headless", extra={"mail_provider": "other_mailbox"}, log=logs.append))
+    platform.register_browser(env)
     assert len(logs) == 1
     assert "outlook_email_api" in logs[0]
     assert "local_ms_pool" not in logs[0]
 
     logs.clear()
-    platform._browser_preflight(SimpleNamespace(executor_type="headless", extra={"mail_provider": "outlook_email_api"}, log=logs.append))
+    env.extra["mail_provider"] = "outlook_email_api"
+    platform.register_browser(env)
     assert logs == []

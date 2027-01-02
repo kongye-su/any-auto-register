@@ -7,6 +7,7 @@ from app.tasks.task_logger import TaskLogger
 from core.identity import normalize_identity_provider
 from core.schemas import TASK_STATUS_CANCELLED, TASK_STATUS_FAILED, TASK_STATUS_SUCCEEDED
 from app.platforms.platform_runtime import PlatformRuntime
+from app.platforms.registration_runner import RegistrationRunner
 from app.providers.provider_factory import (
     create_mailbox,
     default_mailbox_key,
@@ -47,7 +48,7 @@ def _auto_followup_windsurf_payment(
     *,
     platform_name: str,
     payload: dict[str, Any],
-    platform,
+    registration_options: dict[str, Any],
     account,
     logger: "TaskLogger",
 ) -> None:
@@ -80,7 +81,9 @@ def _auto_followup_windsurf_payment(
             params["turnstile_token"] = turnstile_token
     logger.log("注册成功，开始自动生成 Windsurf Pro Trial Stripe 链接")
     try:
-        result = platform.execute_action(action_id, account, params)
+        result = PlatformRuntime().execute_registration_followup(
+            platform_name, action_id, account, params, log=logger.log, **registration_options,
+        )
     except Exception as exc:
         message = f"Windsurf 注册后自动升级失败: {exc}"
         logger.record_error(message)
@@ -202,18 +205,21 @@ def execute_register_task(platform_name: str, payload: dict[str, Any], logger: T
             return "__cancel_requested__"
         resolved_proxy = proxy or proxy_pool.get_next()
         try:
-            config = platforms.registration_config(
-                executor_type=str(payload.get("executor_type") or "default"),
-                captcha_solver=str(payload.get("captcha_solver") or "auto"),
-                proxy=resolved_proxy,
-                extra=dict(extra),
-            )
-            platform = platforms.create_registration_platform(platform_name, config, mailbox=shared_mailbox)
-            platform.set_logger(logger.log)
+            # Keep executor errors ahead of the attempt and proxy logs.
+            requested_executor = str(payload.get("executor_type") or "default")
+            registration_options = {
+                "executor_type": platforms.resolve_registration_executor(platform_name, requested_executor),
+                "captcha_solver": str(payload.get("captcha_solver") or "auto"),
+                "proxy": resolved_proxy,
+                "extra": dict(extra),
+            }
             logger.log(f"开始注册第 {index + 1}/{count} 个账号")
             if resolved_proxy:
                 logger.log(f"使用代理: {resolved_proxy}")
-            account = platform.register(email=email, password=password)
+            account = RegistrationRunner().run(
+                platform_name, email=email, password=password, mailbox=shared_mailbox,
+                log_fn=logger.log, **registration_options,
+            )
             account_id = accounts.save_registered_account(account)
             protocol_followups.record(
                 platform_name=platform_name,
@@ -226,7 +232,7 @@ def execute_register_task(platform_name: str, payload: dict[str, Any], logger: T
             _auto_followup_windsurf_payment(
                 platform_name=platform_name,
                 payload=payload,
-                platform=platform,
+                registration_options=registration_options,
                 account=account,
                 logger=logger,
             )

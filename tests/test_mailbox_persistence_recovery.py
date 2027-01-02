@@ -2,15 +2,15 @@ from __future__ import annotations
 
 import json
 from unittest.mock import Mock
-from types import SimpleNamespace
 
 import pytest
 from requests import Response
 from requests.cookies import RequestsCookieJar
 from sqlmodel import Session
 
+from app.platforms.registration_runner import _account_from_result
 from app.providers import provider_service
-from core.schemas import Account
+from core.identity import IdentityMaterial
 from core.mailbox_context import mailbox_context
 from db.database import AccountModel, AccountProviderResourceModel, ProviderDefinitionModel, ProviderSessionModel, engine
 from providers.mailbox.base import MailboxAccount, MailboxMessageDetail, MailboxMessagePage
@@ -18,7 +18,7 @@ from providers.mailbox.tempmail_lol import TempMailLolMailbox
 from providers.mailbox.freemail import FreemailMailbox
 from providers.mailbox.moemail import MoeMailMailbox
 from providers.mailbox.generic_http import GenericHttpMailbox
-from platforms.base import BasePlatform, RegisterConfig
+from platforms.registration import RegistrationResult
 
 
 def _response(data: dict | list, status: int = 200):
@@ -116,14 +116,6 @@ def test_account_resource_context_is_direct_and_cold_restorable(monkeypatch):
 
 
 def test_platform_registration_persists_mailbox_resource_contract():
-    class Platform(BasePlatform):
-        name = "fixture"
-        display_name = "Fixture"
-        supported_executors = ["protocol"]
-
-        def check_valid(self, account):
-            return True
-
     cases = [
         ("tempmail_lol_api", "token-1", "token@example.test", {}),
         ("moemail_api", "account-1", "moe@example.test", {
@@ -131,14 +123,13 @@ def test_platform_registration_persists_mailbox_resource_contract():
         }),
         ("freemail_api", "", "free@example.test", {}),
     ]
-    for index, (provider_key, external_id, email, extra) in enumerate(cases):
-        identity = SimpleNamespace(
+    for provider_key, external_id, email, extra in cases:
+        identity = IdentityMaterial(
             identity_provider="mailbox", email=email,
             mailbox_account=MailboxAccount(email, external_id, {"mailbox_provider_key": provider_key, **extra}),
-            oauth_provider="", chrome_user_data_dir="", chrome_cdp_url="", metadata={},
         )
-        result = Platform(RegisterConfig(executor_type="protocol"))._attach_identity_metadata(
-            Account(platform="fixture", email=email, password="pw"), identity,
+        result = _account_from_result(
+            "fixture", RegistrationResult(email=email, password="pw"), identity, mail_provider="",
         )
         with Session(engine) as session:
             from db.database import save_account
