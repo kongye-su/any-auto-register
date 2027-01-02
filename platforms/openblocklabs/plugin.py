@@ -4,6 +4,7 @@ import string
 
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform
+from platforms.operations import CheckResult, PlatformEnvProtocol
 from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from platforms import register
 
@@ -18,7 +19,6 @@ class OpenBlockLabsPlatform(BasePlatform):
     supported_identity_modes = ["mailbox", "oauth_browser"]
     supported_oauth_providers = ["google", "microsoft"]
     oauth_executors = ("protocol", "headed")
-    capabilities = []
 
     def default_password(self) -> str:
         return ""
@@ -102,5 +102,5 @@ class OpenBlockLabsPlatform(BasePlatform):
         )
         return self._map_openblocklabs_result(result)
 
-    def check_valid(self, account: Account) -> bool:
-        return bool(account.extra.get("wos_session"))
+    def check_valid(self, account: Account, env: PlatformEnvProtocol) -> CheckResult:
+        return CheckResult(valid=bool(account.extra.get("wos_session")))

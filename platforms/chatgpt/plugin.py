@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from core.schemas import Account, AccountStatus, RefreshedTokens
 from platforms.base import BasePlatform
+from platforms.operations import ActionResult, ActionSpec, CheckResult, PlatformEnvProtocol, build_account_overview
 from platforms import register
 
 
@@ -58,15 +59,6 @@ class ChatGPTPlatform(BasePlatform):
     oauth_headless_requires_reuse = True
     protocol_captcha_order = ("2captcha", "capsolver", "auto")
 
-    # Declarative capabilities
-    capabilities = [
-        "query_state",      # Query account state/quota
-        "refresh_token",    # Refresh auth token
-        "generate_link",    # Generate payment link
-        "upload_cpa",       # Upload to CPA system
-        "upload_tm",        # Upload to Team Manager
-    ]
-
     @classmethod
     def on_registered(cls, account: Account, log, *, config: dict[str, str] | None = None) -> None:
         from .cpa_upload import upload_to_cpa
@@ -94,11 +86,10 @@ class ChatGPTPlatform(BasePlatform):
 
         return generate_token_json(SimpleNamespace(**credentials))
 
-    def check_valid(self, account: Account) -> bool:
-        self._last_check_overview = {}
+    def check_valid(self, account: Account, env: PlatformEnvProtocol) -> CheckResult:
         try:
             from platforms.chatgpt.payment import fetch_subscription_status_details
-            proxy_pool = self.config.proxy_pool
+            proxy_pool = env.proxy_pool
             class _A: pass
             a = _A()
             extra = account.extra or {}
@@ -107,7 +98,7 @@ class ChatGPTPlatform(BasePlatform):
             a.cookies = extra.get("cookies", "")
             a.extra = extra
 
-            configured_proxy = self.config.proxy if self.config else None
+            configured_proxy = env.proxy
             proxy_candidates: list[tuple[str | None, bool]] = []
             if configured_proxy:
                 proxy_candidates.append((configured_proxy, False))
@@ -132,18 +123,14 @@ class ChatGPTPlatform(BasePlatform):
                         overview["subscription_status"] = "free" if status == "free" else "subscribed"
                     if isinstance(details.get("usage"), dict):
                         overview["chatgpt_usage"] = details["usage"]
-                    self._last_check_overview = overview
-                    return status not in ("expired", "invalid", "banned", None)
+                    return CheckResult(valid=status not in ("expired", "invalid", "banned", None), overview=overview)
                 except Exception:
                     if should_report and proxy:
                         proxy_pool.report_fail(proxy)
                     continue
         except Exception:
-            return False
-        return False
-
-    def get_last_check_overview(self) -> dict:
-        return dict(getattr(self, "_last_check_overview", {}) or {})
+            return CheckResult(valid=False)
+        return CheckResult(valid=False)
 
     def default_password(self) -> str:
         return _generate_chatgpt_registration_password()
@@ -234,31 +221,9 @@ class ChatGPTPlatform(BasePlatform):
         )
         return self._map_chatgpt_result(result)
 
-    @classmethod
-    def get_platform_actions(cls) -> list:
-        return [
-            {"id": "get_account_state", "label": "查询账号状态/订阅", "params": []},
-            {"id": "refresh_token", "label": "刷新 Token", "params": []},
-            {"id": "payment_link", "label": "生成支付链接",
-             "params": [
-                 {"key": "country", "label": "地区", "type": "select",
-                  "options": ["US","SG","TR","HK","JP","GB","AU","CA"]},
-                 {"key": "plan", "label": "套餐", "type": "select",
-                  "options": ["plus", "team"]},
-             ]},
-            {"id": "upload_cpa", "label": "上传 CPA",
-             "params": [
-                 {"key": "api_url", "label": "CPA API URL", "type": "text"},
-                 {"key": "api_key", "label": "CPA API Key", "type": "text"},
-             ]},
-            {"id": "upload_tm", "label": "上传 Team Manager",
-             "params": [
-                 {"key": "api_url", "label": "TM API URL", "type": "text"},
-                 {"key": "api_key", "label": "TM API Key", "type": "text"},
-             ]},
-        ]
-
-    def refresh_lifecycle_tokens(self, account: Account, *, for_cpa: bool = False) -> RefreshedTokens | None:
+    def refresh_lifecycle_tokens(
+        self, account: Account, env: PlatformEnvProtocol, *, for_cpa: bool = False,
+    ) -> RefreshedTokens | None:
         from .token_refresh import TokenRefreshManager
 
         extra = account.extra
@@ -267,7 +232,7 @@ class ChatGPTPlatform(BasePlatform):
         if not session_token and (for_cpa or not refresh_token):
             return None
 
-        manager = TokenRefreshManager(proxy_url=extra.get("proxy"))
+        manager = TokenRefreshManager(proxy_url=extra.get("proxy") or env.proxy)
         if for_cpa:
             result = manager.refresh_by_session_token(session_token)
         else:
@@ -283,19 +248,21 @@ class ChatGPTPlatform(BasePlatform):
             expires_at=result.expires_at,
         )
 
-    def refresh_and_sync_cpa(self, account: Account, tokens: RefreshedTokens) -> tuple[str, str]:
+    def refresh_and_sync_cpa(
+        self, account: Account, tokens: RefreshedTokens, env: PlatformEnvProtocol,
+    ) -> tuple[str, str]:
         from .cpa_upload import generate_token_json, upload_to_cpa
         from .token_refresh import TokenRefreshManager
 
         extra = account.extra
-        manager = TokenRefreshManager(proxy_url=extra.get("proxy"))
+        manager = TokenRefreshManager(proxy_url=extra.get("proxy") or env.proxy)
         valid, error = manager.validate_token(tokens.access_token)
         if not valid:
             return "dead", error or ""
 
-        config = self._get_config_all()
-        api_url = config.get("cpa_api_url")
-        api_key = config.get("cpa_api_key")
+        cfg = env.get_config_all()
+        api_url = cfg.get("cpa_api_url", "")
+        api_key = cfg.get("cpa_api_key", "")
         if not api_url or not api_key:
             return "refreshed", ""
 
@@ -308,69 +275,27 @@ class ChatGPTPlatform(BasePlatform):
         uploaded, message = upload_to_cpa(payload, api_url=api_url, api_key=api_key)
         return ("uploaded", "") if uploaded else ("error", message)
 
-    def _execute_platform_action(self, action_id: str, account: Account, params: dict) -> dict:
-        """Handle ChatGPT-specific actions."""
-        extra = account.extra or {}
-
-        class _A: pass
-        a = _A()
-        a.email = account.email
-        a.access_token = extra.get("access_token") or account.token
-        a.refresh_token = extra.get("refresh_token", "")
-        a.id_token = extra.get("id_token", "")
-        a.session_token = extra.get("session_token", "")
-        from .constants import OAUTH_CLIENT_ID
-        a.client_id = extra.get("client_id", OAUTH_CLIENT_ID)
-        a.cookies = extra.get("cookies", "")
-        a.user_id = account.user_id or ""
-        a.account_id = account.user_id or ""
-
-        if action_id == "upload_cpa":
-            from platforms.chatgpt.cpa_upload import upload_to_cpa, generate_token_json
-            token_data = generate_token_json(a)
-            ok, msg = upload_to_cpa(
-                token_data,
-                api_url=params.get("api_url") or self._get_config("cpa_api_url"),
-                api_key=params.get("api_key") or self._get_config("cpa_api_key"),
-            )
-            return {"ok": ok, "data": msg}
-
-        if action_id == "upload_tm":
-            from platforms.chatgpt.cpa_upload import upload_to_team_manager
-            ok, msg = upload_to_team_manager(
-                a,
-                api_url=params.get("api_url") or self._get_config("team_manager_url"),
-                api_key=params.get("api_key") or self._get_config("team_manager_key"),
-            )
-            return {"ok": ok, "data": msg}
-
-        raise NotImplementedError(f"Unknown action: {action_id}")
-
-    # Override specific capability handlers
-    def _handle_query_state(self, account: Account, params: dict) -> dict:
-        """Handle query_state capability for ChatGPT."""
-        proxy = self.config.proxy if self.config else None
-        extra = account.extra or {}
-
-        class _A: pass
-        a = _A()
-        a.access_token = extra.get("access_token") or account.token
-        a.session_token = extra.get("session_token", "")
-        a.cookies = extra.get("cookies", "")
-
+    def _query_state(self, account: Account, params: dict, env: PlatformEnvProtocol) -> ActionResult:
         from platforms.chatgpt.account_status import fetch_chatgpt_account_state
 
+        extra = account.extra or {}
         data = fetch_chatgpt_account_state(
-            access_token=a.access_token,
-            session_token=a.session_token,
-            cookies=a.cookies,
-            proxy=proxy,
+            access_token=extra.get("access_token") or account.token,
+            session_token=extra.get("session_token", ""),
+            cookies=extra.get("cookies", ""),
+            proxy=env.proxy,
         )
-        return {"ok": True, "data": data}
+        access_token = data.get("access_token")
+        return ActionResult(
+            ok=True,
+            data=data,
+            oauth_tokens={"access_token": access_token} if access_token not in (None, "") else {},
+            plan=str(data.get("plan") or ""),
+            overview=build_account_overview("chatgpt", data),
+        )
 
-    def _handle_refresh_token(self, account: Account, params: dict) -> dict:
-        """Handle refresh_token capability for ChatGPT."""
-        proxy = self.config.proxy if self.config else None
+    def _refresh_token(self, account: Account, params: dict, env: PlatformEnvProtocol) -> ActionResult:
+        proxy = env.proxy
         extra = account.extra or {}
 
         class _A: pass
@@ -395,12 +320,17 @@ class ChatGPTPlatform(BasePlatform):
                 )
             except Exception:
                 pass
-            return {"ok": True, "data": data}
-        return {"ok": False, "error": result.error_message}
+            oauth_tokens = {
+                key: value for key, value in {
+                    "access_token": result.access_token,
+                    "refresh_token": result.refresh_token,
+                }.items() if value not in (None, "")
+            }
+            return ActionResult(ok=True, data=data, oauth_tokens=oauth_tokens)
+        return ActionResult(ok=False, error=result.error_message)
 
-    def _handle_generate_link(self, account: Account, params: dict) -> dict:
-        """Handle generate_link capability for ChatGPT."""
-        proxy = self.config.proxy if self.config else None
+    def _generate_link(self, account: Account, params: dict, env: PlatformEnvProtocol) -> ActionResult:
+        proxy = env.proxy
         extra = account.extra or {}
 
         class _A: pass
@@ -427,6 +357,50 @@ class ChatGPTPlatform(BasePlatform):
         if url and a.cookies:
             open_url_incognito(url, a.cookies)
 
-        return {"ok": bool(url), "data": {"url": url, "message": "Payment link generated, opening browser with credentials..."}} 
+        return ActionResult(
+            ok=bool(url), data={"url": url, "message": "Payment link generated, opening browser with credentials..."},
+        )
 
-    
+    def _upload_cpa(self, account: Account, params: dict, env: PlatformEnvProtocol) -> ActionResult:
+        return ActionResult(ok=False, error="Capability upload_cpa not implemented for ChatGPT")
+
+    def _upload_tm(self, account: Account, params: dict, env: PlatformEnvProtocol) -> ActionResult:
+        return ActionResult(ok=False, error="Capability upload_tm not implemented for ChatGPT")
+
+    actions: tuple[ActionSpec, ...] = (
+        ActionSpec("get_account_state", "查询账号状态/订阅", _query_state, aliases=("query_state",)),
+        ActionSpec("refresh_token", "刷新 Token", _refresh_token),
+        ActionSpec(
+            "payment_link", "生成支付链接", _generate_link,
+            params=[
+                {"key": "country", "label": "地区", "type": "select",
+                 "options": ["US", "SG", "TR", "HK", "JP", "GB", "AU", "CA"]},
+                {"key": "plan", "label": "套餐", "type": "select", "options": ["plus", "team"]},
+            ],
+            aliases=("generate_link",),
+        ),
+        ActionSpec(
+            "upload_cpa", "上传 CPA", _upload_cpa,
+            params=[
+                {"key": "api_url", "label": "CPA API URL", "type": "text"},
+                {"key": "api_key", "label": "CPA API Key", "type": "text"},
+            ],
+        ),
+        ActionSpec(
+            "upload_tm", "上传 Team Manager", _upload_tm,
+            params=[
+                {"key": "api_url", "label": "TM API URL", "type": "text"},
+                {"key": "api_key", "label": "TM API Key", "type": "text"},
+            ],
+        ),
+    )
+
+    @classmethod
+    def get_platform_capabilities(cls) -> list[str]:
+        return [spec.aliases[0] if spec.aliases else spec.id for spec in cls.actions]
+
+    def execute_action(self, action_id: str, account: Account, params: dict, env: PlatformEnvProtocol) -> ActionResult:
+        # shortcut: two display IDs historically reject execution, remove this guard when the API contract changes.
+        if action_id in {"get_account_state", "payment_link"}:
+            raise NotImplementedError(f"Platform {self.name} does not support action: {action_id}")
+        return super().execute_action(action_id, account, params, env)

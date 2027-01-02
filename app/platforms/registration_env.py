@@ -5,7 +5,6 @@ from typing import Any, Callable
 from app.platforms.platform_env import PlatformEnv
 from app.providers import provider_factory
 from core.identity import IdentityMaterial
-from db.config_store import config_store as config_store  # shortcut: GitHub fixtures patch this path, remove after Wave 7.
 from platforms.base import BasePlatform, MailboxProtocol
 from platforms.registration import RegistrationEnvProtocol
 

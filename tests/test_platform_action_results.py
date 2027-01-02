@@ -376,10 +376,8 @@ ACTION_CASES = [
         url=CHECKOUT, cashier_url=CHECKOUT, lookup="baseline-lookup", organization_id="organization",
         account_state=ANYTHING_STATE, message="Anything 支付链接已生成",
     )), params=dict(lookup="baseline-lookup")),
-    *actions("blink", "get_account_state", ActionExecutionResult(True, BLINK_STATE),
+    *actions("blink", "get_account_state get_user_info", ActionExecutionResult(True, BLINK_STATE),
              stored=StoredAccount("with_credentials", dict(workspace_id="workspace"), plan="")),
-    *actions("blink", "get_user_info", ActionExecutionResult(True, BLINK_STATE),
-             stored=StoredAccount("with_credentials", dict(workspace_id="workspace"))),
     *actions("blink", "generate_checkout_link payment_link get_cashier_url", ActionExecutionResult(True, dict(
         url=CHECKOUT, cashier_url=CHECKOUT, session_id="blink-checkout", workspace_id="workspace", workspace_slug="baseline",
         plan_id="pro", price_id="baseline-price", account_state=BLINK_STATE, message="Blink Pro 支付链接已生成",
@@ -399,9 +397,8 @@ ACTION_CASES = [
              params=dict(plan="team", country="JP"), variant="-team"),
     *actions("chatgpt", "upload_cpa", ActionExecutionResult(False, error="Capability upload_cpa not implemented for ChatGPT")),
     *actions("chatgpt", "upload_tm", ActionExecutionResult(False, error="Capability upload_tm not implemented for ChatGPT")),
-    *actions("cursor", "get_account_state query_state", ActionExecutionResult(True, CURSOR_STATE),
+    *actions("cursor", "get_account_state get_user_info query_state", ActionExecutionResult(True, CURSOR_STATE),
              stored=replace(INITIAL["cursor"], plan=""), overview=CURSOR_OVERVIEW),
-    *actions("cursor", "get_user_info", ActionExecutionResult(True, CURSOR_STATE)),
     *actions("cursor", "generate_trial_link generate_link", ActionExecutionResult(True, dict(
         url=CHECKOUT, message="7 天 Cursor Pro 试用链接已生成", billing_info=CURSOR_BILLING, trial_eligible=True, trial_length_days=7,
     ))),
@@ -428,7 +425,7 @@ def run_action(platform, account_id, action_id, params, overview):
     if overview is None:
         return runtime.execute_action(platform, account_id, action_id, deepcopy(params))
 
-    # shortcut: observe the runtime-consumed overview via profiler until API/DB surfaces the full dict, remove once overview is directly queryable.
+    # shortcut: observe ActionResult.overview via profiler until API/DB surfaces the full dict, remove once overview is directly queryable.
     before = datetime.now().astimezone()
     observed = []
     previous = sys.getprofile()
@@ -439,9 +436,7 @@ def run_action(platform, account_id, action_id, params, overview):
         if event == "return":
             mod_name = frame.f_globals.get("__name__", "")
             fn_name = frame.f_code.co_name
-            if mod_name == "app.platforms.platform_runtime" and fn_name == "_build_account_overview" and isinstance(value, dict):
-                observed.append(deepcopy(value))
-            elif mod_name.startswith("platforms.") and fn_name == "execute_action" and isinstance(getattr(value, "overview", None), dict):
+            if mod_name.startswith("platforms.") and fn_name == "execute_action" and isinstance(getattr(value, "overview", None), dict):
                 observed.append(deepcopy(value.overview))
 
     sys.setprofile(collect)

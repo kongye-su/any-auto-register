@@ -4,6 +4,9 @@ import json
 from dataclasses import asdict, fields
 import pytest
 
+from app.platforms.platform_env import PlatformEnv
+from platforms.operations import CheckResult
+
 
 class FakeResponse:
     """Complete response double for every attribute the status client consumes."""
@@ -570,7 +573,6 @@ def test_grok_plugin_check_valid_maps_web_check(
     plan,
 ):
     from core.schemas import Account
-    from platforms.base import RegisterConfig
     from platforms.grok import plugin
 
     subject = _account_status_module()
@@ -583,10 +585,13 @@ def test_grok_plugin_check_valid_maps_web_check(
         extra={"sso": "account-extra-sso", "remainingQueries": 999_999},
     )
 
-    platform = plugin.GrokPlatform(RegisterConfig(executor_type="headless"))
-    valid = platform.check_valid(account)
-    overview = platform.get_last_check_overview()
+    platform = plugin.GrokPlatform()
+    with PlatformEnv() as env:
+        result = platform.check_valid(account, env)
+    valid, overview = result.valid, result.overview
 
+    assert isinstance(result, CheckResult)
+    assert vars(platform) == {}
     assert valid is expected_valid
     assert checked_sso == ["account-extra-sso"]
     assert overview["check_source"] == "grok_web"
@@ -603,14 +608,17 @@ def test_grok_plugin_check_valid_maps_web_check(
         assert "subscription_status" not in overview
 
 
-def test_grok_plugin_check_valid_reads_sso_from_account_extra(monkeypatch):
+@pytest.mark.parametrize("proxy", [None, "http://127.0.0.1:8080"])
+def test_grok_plugin_check_valid_reads_sso_from_account_extra(monkeypatch, proxy):
     from core.schemas import Account
-    from platforms.base import RegisterConfig
     from platforms.grok import plugin
+    from unittest.mock import Mock
 
     subject = _account_status_module()
     web_check = subject.WebCheck("valid", "basic", "")
-    checked_sso = _install_plugin_status_client(monkeypatch, web_check)
+    client = Mock()
+    client.return_value.check.return_value = web_check
+    monkeypatch.setattr(plugin, "GrokWebStatusClient", client)
     account = Account(
         platform="grok",
         email="person@example.com",
@@ -619,23 +627,23 @@ def test_grok_plugin_check_valid_reads_sso_from_account_extra(monkeypatch):
         extra={"sso": "sso-from-extra"},
     )
 
-    platform = plugin.GrokPlatform(RegisterConfig(executor_type="headless"))
-    valid = platform.check_valid(account)
-    overview = platform.get_last_check_overview()
+    platform = plugin.GrokPlatform()
+    with PlatformEnv(proxy=proxy) as env:
+        result = platform.check_valid(account, env)
 
-    assert valid is True
-    assert overview == {
+    assert result == CheckResult(valid=True, overview={
         "plan": "basic",
         "subscription_status": "trial",
         "check_source": "grok_web",
         "check_error_code": "",
-    }
-    assert checked_sso == ["sso-from-extra"]
+    })
+    client.assert_called_once_with(**({"proxy": proxy} if proxy else {}))
+    client.return_value.check.assert_called_once_with("sso-from-extra")
+    assert vars(platform) == {}
 
 
 def test_grok_plugin_check_valid_raises_on_unknown(monkeypatch):
     from core.schemas import Account
-    from platforms.base import RegisterConfig
     from platforms.grok import plugin
     from platforms.grok.errors import TemporaryUpstreamError
 
@@ -648,11 +656,12 @@ def test_grok_plugin_check_valid_raises_on_unknown(monkeypatch):
         password="password",
         extra={"sso": "sso-from-extra"},
     )
-    platform = plugin.GrokPlatform(RegisterConfig(executor_type="headless"))
+    platform = plugin.GrokPlatform()
 
-    with pytest.raises(TemporaryUpstreamError) as exc:
-        platform.check_valid(account)
+    with PlatformEnv() as env, pytest.raises(TemporaryUpstreamError) as exc:
+        platform.check_valid(account, env)
     assert str(exc.value) == "http_429"
+    assert vars(platform) == {}
 
 
 def test_grok_plugin_allows_every_structured_web_plan():
@@ -662,11 +671,29 @@ def test_grok_plugin_allows_every_structured_web_plan():
 
 
 def test_grok_plugin_supports_protocol_for_account_checks():
-    from platforms.base import RegisterConfig
     from platforms.grok.plugin import GrokPlatform
 
-    platform = GrokPlatform(RegisterConfig())
+    platform = GrokPlatform()
 
-    assert platform.config.executor_type == "protocol"
+    assert platform.resolve_executor_type("default") == "protocol"
     assert "protocol" in platform.supported_executors
+    assert vars(platform) == {}
+
+
+def test_grok_oauth_worker_uses_platform_env(monkeypatch):
+    from unittest.mock import Mock
+
+    from platforms.grok.plugin import GrokPlatform
+
+    worker = Mock()
+    monkeypatch.setattr("platforms.grok.protocol_mailbox.GrokProtocolOauthWorker", worker)
+
+    with PlatformEnv(proxy="http://127.0.0.1:8080", log_fn=Mock()) as env:
+        assert GrokPlatform.create_oauth_worker(env) is worker.return_value
+        worker.assert_called_once_with(
+            log_fn=env.log_fn,
+            proxy=env.proxy,
+            config_getter=env.get_config,
+            config_setter=env.set_config,
+        )
 

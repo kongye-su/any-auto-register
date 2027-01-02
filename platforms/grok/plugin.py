@@ -3,7 +3,8 @@ from datetime import datetime, timezone
 from core.datetime_utils import ensure_utc_datetime
 from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig
+from platforms.base import BasePlatform
+from platforms.operations import CheckResult, PlatformEnvProtocol
 from platforms.grok.account_status import GrokWebStatusClient
 from platforms.grok.errors import TemporaryUpstreamError
 from platforms import register
@@ -25,23 +26,20 @@ class GrokPlatform(BasePlatform):
     supported_executors = ["protocol", "headless", "headed"]
     supported_identity_modes = ["mailbox", "oauth_browser"]
     supported_oauth_providers = ["google", "x"]
+    unsupported_action_error = "未知操作: {action_id}"
     oauth_executors = ("protocol", "headed")
     oauth_headless_requires_reuse = False
     protocol_captcha_order = ("yescaptcha_api", "twocaptcha_api")
 
-    def __init__(self, config: RegisterConfig = None):
-        super().__init__(config)
-        self._last_check_overview: dict = {}
-
     @classmethod
-    def create_oauth_worker(cls, log, proxy, *, config_getter=None, config_setter=None):
+    def create_oauth_worker(cls, env: PlatformEnvProtocol):
         from .protocol_mailbox import GrokProtocolOauthWorker
 
         return GrokProtocolOauthWorker(
-            log_fn=log,
-            proxy=proxy,
-            config_getter=config_getter,
-            config_setter=config_setter,
+            log_fn=env.log_fn,
+            proxy=env.proxy,
+            config_getter=env.get_config,
+            config_setter=env.set_config,
         )
 
     @classmethod
@@ -156,52 +154,36 @@ class GrokPlatform(BasePlatform):
         result = worker.run(email=env.email, password=env.password, otp_callback=otp_callback)
         return self._map_grok_result(result)
 
-    def check_valid(self, account: Account) -> bool:
-        self._last_check_overview = {}
-
+    def check_valid(self, account: Account, env: PlatformEnvProtocol) -> CheckResult:
         client_kwargs = {}
-        if self.config.proxy:
-            client_kwargs["proxy"] = self.config.proxy
+        if env.proxy:
+            client_kwargs["proxy"] = env.proxy
         web = GrokWebStatusClient(**client_kwargs).check((account.extra or {}).get("sso"))
 
         if web.status == "unknown":
             raise TemporaryUpstreamError(web.error_code or "network_error")
 
         if web.status == "invalid":
-            self._last_check_overview = {
+            return CheckResult(valid=False, overview={
                 "check_source": "grok_web",
                 "check_error_code": web.error_code,
                 "check_error": web.error_code,
-            }
-            return False
+            })
 
         if web.plan == "basic":
-            lifecycle_status = "trial"
             plan = "basic"
         elif web.plan in {"super", "heavy"}:
-            lifecycle_status = "subscribed"
             plan = web.plan
         else:
-            lifecycle_status = "registered"
             plan = "unknown"
 
-        self._last_check_overview = {
+        overview = {
             "plan": plan,
             "check_source": "grok_web",
             "check_error_code": web.error_code,
         }
         if plan == "basic":
-            self._last_check_overview["subscription_status"] = "trial"
+            overview["subscription_status"] = "trial"
         elif plan in {"super", "heavy"}:
-            self._last_check_overview["subscription_status"] = "subscribed"
-        return True
-
-    def get_last_check_overview(self) -> dict:
-        return dict(getattr(self, "_last_check_overview", {}) or {})
-
-    @classmethod
-    def get_platform_actions(cls) -> list:
-        return []
-
-    def execute_action(self, action_id: str, account: Account, params: dict) -> dict:
-        raise NotImplementedError(f"未知操作: {action_id}")
+            overview["subscription_status"] = "subscribed"
+        return CheckResult(valid=True, overview=overview)

@@ -16,7 +16,7 @@ from core.schemas import (
     PlatformDescriptor,
     RefreshedTokens,
 )
-from platforms.base import OAuthWorker, operation_platform
+from platforms.base import OAuthWorker
 from platforms import get, list_platforms
 
 from app.platforms.platform_env import PlatformEnv
@@ -36,28 +36,24 @@ class PlatformRuntime:
         return get(platform).export_cpa(credentials)
 
     def create_oauth_worker(self, platform: str, log: Callable[[str], None], proxy: str | None) -> OAuthWorker:
-        plugin = operation_platform(get(platform))
         with PlatformEnv(log_fn=log, proxy=proxy) as env:
-            return plugin.create_oauth_worker(env)
+            return get(platform).create_oauth_worker(env)
 
     def check_validity(self, account: Account) -> tuple[bool, dict]:
         platform_cls = get(account.platform)
-        plugin = operation_platform(platform_cls)
         with PlatformEnv(protocol_captcha_order=getattr(platform_cls, "protocol_captcha_order", ())) as env:
-            result = plugin.check_valid(account, env)
+            result = platform_cls().check_valid(account, env)
         return result.valid, dict(result.overview or {})
 
     def refresh_tokens(self, account: Account, *, for_cpa: bool = False) -> RefreshedTokens | None:
         platform_cls = get(account.platform)
-        plugin = operation_platform(platform_cls)
         with PlatformEnv(protocol_captcha_order=platform_cls.protocol_captcha_order) as env:
-            return plugin.refresh_lifecycle_tokens(account, env, for_cpa=for_cpa)
+            return platform_cls().refresh_lifecycle_tokens(account, env, for_cpa=for_cpa)
 
     def refresh_and_sync_cpa(self, account: Account, tokens: RefreshedTokens) -> tuple[str, str]:
         platform_cls = get(account.platform)
-        plugin = operation_platform(platform_cls)
         with PlatformEnv(protocol_captcha_order=platform_cls.protocol_captcha_order) as env:
-            return plugin.refresh_and_sync_cpa(account, tokens, env)
+            return platform_cls().refresh_and_sync_cpa(account, tokens, env)
 
     def list_platforms(self) -> list[PlatformDescriptor]:
         descriptors: list[PlatformDescriptor] = []
@@ -101,9 +97,7 @@ class PlatformRuntime:
         return actions
 
     def list_capabilities(self, platform: str) -> list[str]:
-        platform_cls = get(platform)
-        legacy = getattr(platform_cls, "get_platform_capabilities", None)
-        return legacy() if legacy is not None else [spec.id for spec in platform_cls.actions]
+        return get(platform).get_platform_capabilities()
 
     def execute_action(
         self, platform: str, account_id: int, action_id: str, params: dict[str, Any], *,
@@ -121,12 +115,11 @@ class PlatformRuntime:
             platform_cls = get(platform)
             account = build_platform_account(session, model)
             try:
-                plugin = operation_platform(platform_cls)
                 with PlatformEnv(
                     proxy=proxy, extra=extra, executor_type=executor_type, captcha_solver=captcha_solver,
                     log_fn=log_fn, protocol_captcha_order=platform_cls.protocol_captcha_order,
                 ) as env:
-                    result = plugin.execute_action(action_id, account, params, env)
+                    result = platform_cls().execute_action(action_id, account, params, env)
             except NotImplementedError as exc:
                 return ActionExecutionResult(ok=False, data={"error_type": "not_supported"}, error=str(exc))
             except Exception as exc:

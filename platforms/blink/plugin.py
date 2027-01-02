@@ -1,8 +1,10 @@
 """blink.new 平台插件"""
 import re
+from typing import Any
 
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform
+from platforms.operations import ActionResult, ActionSpec, CheckResult, PlatformEnvProtocol, build_account_overview
 from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from platforms import register
 from platforms.blink.core import (
@@ -34,7 +36,7 @@ class BlinkPlatform(BasePlatform):
     supported_executors = ["protocol"]
     supported_identity_modes = ["mailbox"]
     supported_oauth_providers = []
-    capabilities = ["get_account_state", "generate_checkout_link", "create_api_key"]
+    unsupported_action_error = "未知操作: {action_id}"
 
     def default_password(self) -> str:
         return ""
@@ -195,123 +197,127 @@ class BlinkPlatform(BasePlatform):
             return raw
         raise RuntimeError(f"无法从邮件内容中提取 magic_token: {raw[:200]}")
 
-    def _load_state(self, account: Account, *, force_refresh: bool = False) -> dict:
+    @staticmethod
+    def _load_state(account: Account, env: PlatformEnvProtocol, *, force_refresh: bool = False) -> dict:
         return load_blink_account_state(
             account,
-            proxy=self.config.proxy if self.config else None,
-            log_fn=self.log,
+            proxy=env.proxy,
+            log_fn=env.log,
             force_refresh=force_refresh,
         )
 
-    def check_valid(self, account: Account) -> bool:
+    def check_valid(self, account: Account, env: PlatformEnvProtocol) -> CheckResult:
         try:
-            state = self._load_state(account)
+            state = self._load_state(account, env)
         except Exception:
-            return False
-        return bool((state.get("summary") or {}).get("valid"))
+            return CheckResult(valid=False)
+        return CheckResult(valid=bool((state.get("summary") or {}).get("valid")))
 
-    @classmethod
-    def get_platform_actions(cls) -> list:
-        return [
-            {"id": "get_account_state", "label": "查询账号状态/额度", "params": []},
-            {"id": "generate_checkout_link", "label": "生成 Pro 支付链接", "params": []},
-            {
-                "id": "create_api_key",
-                "label": "创建 API Key",
-                "params": [
-                    {"key": "name", "label": "Key 名称", "type": "text"},
-                ],
+    def _get_account_state(self, account: Account, params: dict[str, Any], env: PlatformEnvProtocol) -> ActionResult:
+        data = self._load_state(account, env).get("summary", {})
+        workspace_id = data.get("workspace_id")
+        return ActionResult(
+            ok=True,
+            data=data,
+            credentials={"workspace_id": workspace_id} if workspace_id not in (None, "") else {},
+            overview=build_account_overview("blink", data),
+        )
+
+    def _generate_checkout_link(self, account: Account, params: dict[str, Any], env: PlatformEnvProtocol) -> ActionResult:
+        state = self._load_state(account, env, force_refresh=True)
+        summary = dict(state.get("summary") or {})
+        workspace_id = str(state.get("workspace_id") or summary.get("workspace_id") or "")
+        if not workspace_id:
+            return ActionResult(ok=False, error="未获取到 workspace_id，无法生成 Blink 支付链接")
+
+        plan_id = str(params.get("plan_id") or "pro").strip().lower() or "pro"
+        price_id = str(params.get("price_id") or BLINK_PRICE_IDS.get(plan_id) or "").strip()
+        if not price_id:
+            return ActionResult(ok=False, error=f"未配置 plan_id={plan_id} 对应的 price_id")
+
+        workspace_slug = str(state.get("workspace_slug") or summary.get("workspace_slug") or "").strip()
+        cancel_url = str(
+            params.get("cancel_url")
+            or (f"{BLINK_BASE}/{workspace_slug}?showPricing=true" if workspace_slug else f"{BLINK_BASE}/?showPricing=true")
+        ).strip()
+
+        client = BlinkRegister(proxy=env.proxy)
+        client._log = env.log
+        checkout = client.create_checkout(
+            state.get("id_token", ""),
+            price_id=price_id,
+            plan_id=plan_id,
+            workspace_id=workspace_id,
+            cancel_url=cancel_url,
+            session_token=str(state.get("session_token") or ""),
+            workspace_slug=workspace_slug,
+            tolt_referral_id=params.get("tolt_referral_id"),
+        )
+        url = str(checkout.get("url") or "").strip()
+        if not url:
+            return ActionResult(ok=False, error="Blink 未返回支付链接")
+        return ActionResult(
+            ok=True,
+            data={
+                "url": url,
+                "cashier_url": url,
+                "session_id": str(checkout.get("sessionId") or ""),
+                "workspace_id": workspace_id,
+                "workspace_slug": workspace_slug,
+                "plan_id": plan_id,
+                "price_id": price_id,
+                "account_state": summary,
+                "message": "Blink Pro 支付链接已生成",
             },
-        ]
+            credentials={"workspace_id": workspace_id},
+        )
 
-    def execute_action(self, action_id: str, account: Account, params: dict) -> dict:
-        if action_id in {"get_user_info", "get_account_state"}:
-            state = self._load_state(account)
-            return {"ok": True, "data": state.get("summary", {})}
+    def _create_api_key(self, account: Account, params: dict[str, Any], env: PlatformEnvProtocol) -> ActionResult:
+        state = self._load_state(account, env, force_refresh=True)
+        summary = dict(state.get("summary") or {})
+        workspace_id = str(state.get("workspace_id") or summary.get("workspace_id") or "").strip()
+        if not workspace_id:
+            return ActionResult(ok=False, error="未获取到 workspace_id，无法创建 Blink API Key")
 
-        if action_id in {"generate_checkout_link", "payment_link", "get_cashier_url"}:
-            state = self._load_state(account, force_refresh=True)
-            summary = dict(state.get("summary") or {})
-            workspace_id = str(state.get("workspace_id") or summary.get("workspace_id") or "")
-            if not workspace_id:
-                return {"ok": False, "error": "未获取到 workspace_id，无法生成 Blink 支付链接"}
+        workspace_slug = str(state.get("workspace_slug") or summary.get("workspace_slug") or "").strip()
+        raw_name = str(params.get("name") or "").strip()
+        key_name = raw_name or "开发 Key"
 
-            plan_id = str(params.get("plan_id") or "pro").strip().lower() or "pro"
-            price_id = str(params.get("price_id") or BLINK_PRICE_IDS.get(plan_id) or "").strip()
-            if not price_id:
-                return {"ok": False, "error": f"未配置 plan_id={plan_id} 对应的 price_id"}
+        client = BlinkRegister(proxy=env.proxy)
+        client._log = env.log
+        payload = client.create_api_key(
+            state.get("id_token", ""),
+            workspace_id=workspace_id,
+            name=key_name,
+            session_token=str(state.get("session_token") or ""),
+            workspace_slug=workspace_slug,
+        )
+        api_key = str(payload.get("key_value") or "").strip()
+        if not api_key:
+            return ActionResult(ok=False, error="Blink 未返回 API Key 明文")
+        return ActionResult(
+            ok=True,
+            data={
+                "id": str(payload.get("id") or ""),
+                "name": str(payload.get("name") or key_name),
+                "key_prefix": str(payload.get("key_prefix") or ""),
+                "key_value": api_key,
+                "api_key": api_key,
+                "workspace_id": workspace_id,
+                "workspace_slug": workspace_slug,
+                "message": "Blink API Key 已创建",
+            },
+            credentials={"api_key": api_key, "workspace_id": workspace_id},
+        )
 
-            workspace_slug = str(state.get("workspace_slug") or summary.get("workspace_slug") or "").strip()
-            cancel_url = str(
-                params.get("cancel_url")
-                or (f"{BLINK_BASE}/{workspace_slug}?showPricing=true" if workspace_slug else f"{BLINK_BASE}/?showPricing=true")
-            ).strip()
-
-            client = BlinkRegister(proxy=self.config.proxy if self.config else None)
-            client._log = self.log
-            checkout = client.create_checkout(
-                state.get("id_token", ""),
-                price_id=price_id,
-                plan_id=plan_id,
-                workspace_id=workspace_id,
-                cancel_url=cancel_url,
-                session_token=str(state.get("session_token") or ""),
-                workspace_slug=workspace_slug,
-                tolt_referral_id=params.get("tolt_referral_id"),
-            )
-            url = str(checkout.get("url") or "").strip()
-            if not url:
-                return {"ok": False, "error": "Blink 未返回支付链接"}
-            return {
-                "ok": True,
-                "data": {
-                    "url": url,
-                    "cashier_url": url,
-                    "session_id": str(checkout.get("sessionId") or ""),
-                    "workspace_id": workspace_id,
-                    "workspace_slug": workspace_slug,
-                    "plan_id": plan_id,
-                    "price_id": price_id,
-                    "account_state": summary,
-                    "message": "Blink Pro 支付链接已生成",
-                },
-            }
-
-        if action_id == "create_api_key":
-            state = self._load_state(account, force_refresh=True)
-            summary = dict(state.get("summary") or {})
-            workspace_id = str(state.get("workspace_id") or summary.get("workspace_id") or "").strip()
-            if not workspace_id:
-                return {"ok": False, "error": "未获取到 workspace_id，无法创建 Blink API Key"}
-
-            workspace_slug = str(state.get("workspace_slug") or summary.get("workspace_slug") or "").strip()
-            raw_name = str(params.get("name") or "").strip()
-            key_name = raw_name or "开发 Key"
-
-            client = BlinkRegister(proxy=self.config.proxy if self.config else None)
-            client._log = self.log
-            payload = client.create_api_key(
-                state.get("id_token", ""),
-                workspace_id=workspace_id,
-                name=key_name,
-                session_token=str(state.get("session_token") or ""),
-                workspace_slug=workspace_slug,
-            )
-            api_key = str(payload.get("key_value") or "").strip()
-            if not api_key:
-                return {"ok": False, "error": "Blink 未返回 API Key 明文"}
-            return {
-                "ok": True,
-                "data": {
-                    "id": str(payload.get("id") or ""),
-                    "name": str(payload.get("name") or key_name),
-                    "key_prefix": str(payload.get("key_prefix") or ""),
-                    "key_value": api_key,
-                    "api_key": api_key,
-                    "workspace_id": workspace_id,
-                    "workspace_slug": workspace_slug,
-                    "message": "Blink API Key 已创建",
-                },
-            }
-
-        raise NotImplementedError(f"未知操作: {action_id}")
+    actions: tuple[ActionSpec, ...] = (
+        ActionSpec("get_account_state", "查询账号状态/额度", _get_account_state, aliases=("get_user_info",)),
+        ActionSpec(
+            "generate_checkout_link", "生成 Pro 支付链接", _generate_checkout_link,
+            aliases=("payment_link", "get_cashier_url"),
+        ),
+        ActionSpec(
+            "create_api_key", "创建 API Key", _create_api_key,
+            params=[{"key": "name", "label": "Key 名称", "type": "text"}],
+        ),
+    )

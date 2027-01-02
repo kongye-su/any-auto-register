@@ -9,7 +9,9 @@ from sqlmodel import Session
 from app.system.lifecycle import LifecycleService
 from app.tasks.task_handlers.account_check import _run_single_account_check
 from core.datetime_utils import ensure_utc_datetime
-from platforms.base import RegisterConfig
+from app.platforms.platform_env import PlatformEnv
+from core.schemas import Account
+from platforms.operations import ActionResult, CheckResult
 from db.database import AccountCredentialModel, AccountModel, AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, engine
 from db.config_store import config_store
 from app.providers.provider_factory import proxy_pool
@@ -18,19 +20,13 @@ from platforms.chatgpt.token_refresh import TokenRefreshManager, TokenRefreshRes
 
 
 class _AlwaysValidPlatform:
-    def __init__(self, config: RegisterConfig | None = None):
-        self.config = config
-
-    def check_valid(self, account) -> bool:
-        return True
+    def check_valid(self, account, env) -> CheckResult:
+        return CheckResult(valid=True)
 
 
 class _AlwaysInvalidPlatform:
-    def __init__(self, config: RegisterConfig | None = None):
-        self.config = config
-
-    def check_valid(self, account) -> bool:
-        return False
+    def check_valid(self, account, env) -> CheckResult:
+        return CheckResult(valid=False)
 
 
 def _create_account(*, platform: str = "chatgpt", lifecycle_status: str = "registered") -> int:
@@ -259,9 +255,7 @@ def test_chatgpt_check_valid_uses_proxy_pool_before_direct(monkeypatch):
     monkeypatch.setattr(proxy_pool, "report_success", lambda url: proxy_events.append(("success", url)))
     monkeypatch.setattr(proxy_pool, "report_fail", lambda url: proxy_events.append(("fail", url)))
 
-    plugin = ChatGPTPlatform.__new__(ChatGPTPlatform)
-    plugin.config = RegisterConfig(proxy_pool=proxy_pool)
-    plugin.mailbox = None
+    plugin = ChatGPTPlatform()
     account = type(
         "AccountStub",
         (),
@@ -276,8 +270,31 @@ def test_chatgpt_check_valid_uses_proxy_pool_before_direct(monkeypatch):
         },
     )()
 
-    assert plugin.check_valid(account) is True
+    with PlatformEnv(proxy_pool=proxy_pool) as env:
+        result = plugin.check_valid(account, env)
+
+    assert isinstance(result, CheckResult)
+    assert result.valid is True
     assert calls == ["http://127.0.0.1:7890"]
     assert proxy_events == [("success", "http://127.0.0.1:7890")]
-    assert plugin.get_last_check_overview()["chatgpt_usage"] == {"plan_type": "free"}
-    assert plugin.get_last_check_overview()["subscription_status"] == "free"
+    assert result.overview["chatgpt_usage"] == {"plan_type": "free"}
+    assert result.overview["subscription_status"] == "free"
+
+
+def test_chatgpt_refresh_action_preserves_existing_id_token_and_response_data(monkeypatch):
+    from platforms.chatgpt import account_status
+
+    state = {"valid": True}
+    monkeypatch.setattr(account_status, "fetch_chatgpt_account_state", lambda **kwargs: state)
+    monkeypatch.setattr(TokenRefreshManager, "refresh_account", lambda self, account: TokenRefreshResult(
+        success=True, access_token="new-access", refresh_token="new-refresh", id_token="new-id",
+    ))
+
+    with PlatformEnv() as env:
+        result = ChatGPTPlatform().execute_action("refresh_token", Account("chatgpt", "user@example.test", ""), {}, env)
+
+    assert result == ActionResult(
+        ok=True,
+        data={"access_token": "new-access", "refresh_token": "new-refresh", "account_state": state},
+        oauth_tokens={"access_token": "new-access", "refresh_token": "new-refresh"},
+    )

@@ -4,6 +4,7 @@ import string
 
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform
+from platforms.operations import CheckResult, PlatformEnvProtocol
 from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from platforms import register
 
@@ -18,7 +19,6 @@ class TavilyPlatform(BasePlatform):
     supported_identity_modes = ["mailbox", "oauth_browser"]
     supported_oauth_providers = ["google", "microsoft"]
     oauth_executors = ("headed",)
-    capabilities = []
 
     def default_password(self) -> str:
         return "".join(random.choices(string.ascii_letters + string.digits + "!@#", k=14))
@@ -86,15 +86,15 @@ class TavilyPlatform(BasePlatform):
         )
         return self._map_tavily_result(result)
 
-    def check_valid(self, account: Account) -> bool:
+    def check_valid(self, account: Account, env: PlatformEnvProtocol) -> CheckResult:
         api_key = account.extra.get("api_key", "")
         if not api_key:
-            return False
+            return CheckResult(valid=False)
         import requests
         try:
             r = requests.post("https://api.tavily.com/search",
                               json={"api_key": api_key, "query": "test", "max_results": 1},
                               timeout=10)
-            return r.status_code != 401
+            return CheckResult(valid=r.status_code != 401)
         except Exception:
-            return False
+            return CheckResult(valid=False)

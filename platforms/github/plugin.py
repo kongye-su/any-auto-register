@@ -7,7 +7,8 @@ import string
 
 from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig
+from platforms.base import BasePlatform
+from platforms.operations import CheckResult, PlatformEnvProtocol
 from platforms.github.account_status import GithubAccountStatusClient, extract_session_cookie
 from platforms.github.errors import TemporaryUpstreamError
 from platforms import register
@@ -50,12 +51,7 @@ class GithubPlatform(BasePlatform):
     allowed_plans = ("unknown",)
     supported_identity_modes = ["mailbox"]
     supported_executors = ["headed", "headless"]
-
-    def __init__(self, config: RegisterConfig = None):
-        # Status checks construct platforms with the default protocol executor.
-        # GitHub only registers via headed browser, so normalize check-only configs.
-        super().__init__(config)
-        self._last_check_overview: dict = {}
+    unsupported_action_error = "Unknown action: {action_id}"
 
     def default_password(self) -> str:
         return generate_github_password()
@@ -122,8 +118,7 @@ class GithubPlatform(BasePlatform):
         result = worker.run(email=env.email or "", password=env.password or "")
         return self._map_github_result(result, password=env.password or "")
 
-    def check_valid(self, account: Account) -> bool:
-        self._last_check_overview = {}
+    def check_valid(self, account: Account, env: PlatformEnvProtocol) -> CheckResult:
         extra = dict(account.extra or {})
         cookies = extra.get("cookies")
         if not cookies and extra.get("session_cookie"):
@@ -132,37 +127,25 @@ class GithubPlatform(BasePlatform):
             }
 
         client_kwargs = {}
-        if self.config and self.config.proxy:
-            client_kwargs["proxy"] = self.config.proxy
+        if env.proxy:
+            client_kwargs["proxy"] = env.proxy
         web = GithubAccountStatusClient(**client_kwargs).check(cookies)
 
         if web.status == "unknown":
             raise TemporaryUpstreamError(web.error_code or "network_error")
 
         if web.status == "invalid":
-            self._last_check_overview = {
+            return CheckResult(valid=False, overview={
                 "check_source": "github_settings",
                 "check_error_code": web.error_code,
                 "plan": "unknown",
-            }
-            return False
+            })
 
-        self._last_check_overview = {
+        return CheckResult(valid=True, overview={
             "plan": "unknown",
             "lifecycle_status": "registered",
             "check_source": "github_settings",
             "username": web.username or extra.get("username") or account.user_id or "",
             "remote_email": web.remote_email or account.email or "",
             "check_error_code": web.error_code,
-        }
-        return True
-
-    def get_last_check_overview(self) -> dict:
-        return dict(getattr(self, "_last_check_overview", {}) or {})
-
-    @classmethod
-    def get_platform_actions(cls) -> list:
-        return []
-
-    def execute_action(self, action_id: str, account: Account, params: dict) -> dict:
-        raise NotImplementedError(f"Unknown action: {action_id}")
+        })

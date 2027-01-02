@@ -1,7 +1,10 @@
 """Trae.ai 平台插件"""
+from typing import Any
+
 from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform
+from platforms.operations import ActionResult, ActionSpec, CheckResult, PlatformEnvProtocol
 from platforms import register
 
 
@@ -15,7 +18,7 @@ class TraePlatform(BasePlatform):
     supported_identity_modes = ["mailbox", "oauth_browser"]
     supported_oauth_providers = ["google", "microsoft"]
     oauth_executors = ("protocol", "headed")
-    capabilities = ["get_user_info", "get_cashier_url"]
+    unsupported_action_error = "未知操作: {action_id}"
 
     def default_password(self) -> str:
         return ""
@@ -90,43 +93,56 @@ class TraePlatform(BasePlatform):
         )
         return self._map_trae_result(result)
 
-    def check_valid(self, account: Account) -> bool:
-        return bool(account.token)
+    def check_valid(self, account: Account, env: PlatformEnvProtocol) -> CheckResult:
+        return CheckResult(valid=bool(account.token))
 
-    @classmethod
-    def get_platform_actions(cls) -> list:
-        """返回平台支持的操作列表"""
-        return [
-            {"id": "get_user_info", "label": "获取用户信息", "params": []},
-            {"id": "get_cashier_url", "label": "获取升级链接", "params": []},
-        ]
+    def _get_user_info(self, account: Account, params: dict[str, Any], env: PlatformEnvProtocol) -> ActionResult:
+        from platforms.trae.core import get_trae_user_info
 
-    def execute_action(self, action_id: str, account: Account, params: dict) -> dict:
-        """执行平台操作"""
-        if action_id == "get_user_info":
-            from platforms.trae.core import get_trae_user_info
+        token = account.token
+        if not token:
+            return ActionResult(ok=False, error="账号缺少 token")
 
-            token = account.token
-            if not token:
-                return {"ok": False, "error": "账号缺少 token"}
+        user_info = get_trae_user_info(token)
+        if not user_info:
+            return ActionResult(ok=False, error="获取用户信息失败")
 
-            user_info = get_trae_user_info(token)
-            if user_info:
-                return {"ok": True, "data": user_info}
-            return {"ok": False, "error": "获取用户信息失败"}
-        
-        elif action_id == "get_cashier_url":
-            from platforms.trae.core import TraeRegister
-            with self._make_executor() as ex:
-                reg = TraeRegister(executor=ex)
-                # 重新登录刷新 session，再获取新 token 和 cashier_url
-                reg.step4_trae_login()
-                token = reg.step5_get_token()
-                if not token:
-                    token = account.token
-                cashier_url = reg.step7_create_order(token)
-            if not cashier_url:
-                return {"ok": False, "error": "获取升级链接失败，token 可能已过期，请重新注册"}
-            return {"ok": True, "data": {"cashier_url": cashier_url, "message": "请在浏览器中打开升级链接完成 Pro 订阅"}}
+        result = ActionResult(ok=True, data=user_info)
+        if isinstance(user_info, dict):
+            oauth_keys = {"access_token", "refresh_token", "id_token", "client_id", "client_secret"}
+            credential_keys = {
+                "session_token", "api_key", "workspace_id", "accessToken", "refreshToken", "sessionToken",
+                "idToken", "clientId", "clientSecret", "workspaceId", "account_id", "accountId",
+                "org_id", "orgId", "auth_token", "authToken",
+            }
+            for key, value in user_info.items():
+                if value not in (None, ""):
+                    if key in oauth_keys:
+                        result.oauth_tokens[key] = value
+                    elif key in credential_keys:
+                        result.credentials[key] = value
+            plan = user_info.get("plan")
+            if plan:
+                result.plan = str(plan)
+            elif plan not in (None, ""):
+                result.overview = {"plan": ""}
+        return result
 
-        raise NotImplementedError(f"未知操作: {action_id}")
+    def _get_cashier_url(self, account: Account, params: dict[str, Any], env: PlatformEnvProtocol) -> ActionResult:
+        from platforms.trae.core import TraeRegister
+
+        if env.executor_type not in self.supported_executors:
+            env.executor_type = self.resolve_executor_type("default")
+        reg = TraeRegister(executor=env.get_executor())
+        # 重新登录刷新 session，再获取新 token 和 cashier_url
+        reg.step4_trae_login()
+        token = reg.step5_get_token() or account.token
+        cashier_url = reg.step7_create_order(token)
+        if not cashier_url:
+            return ActionResult(ok=False, error="获取升级链接失败，token 可能已过期，请重新注册")
+        return ActionResult(ok=True, data={"cashier_url": cashier_url, "message": "请在浏览器中打开升级链接完成 Pro 订阅"})
+
+    actions: tuple[ActionSpec, ...] = (
+        ActionSpec("get_user_info", "获取用户信息", _get_user_info),
+        ActionSpec("get_cashier_url", "获取升级链接", _get_cashier_url),
+    )

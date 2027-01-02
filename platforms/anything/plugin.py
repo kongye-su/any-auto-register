@@ -1,8 +1,11 @@
 """anything.com 平台插件。"""
 from __future__ import annotations
 
+from typing import Any
+
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform
+from platforms.operations import ActionResult, ActionSpec, CheckResult, PlatformEnvProtocol, build_account_overview
 from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from platforms import register
 from platforms.anything.core import (
@@ -30,7 +33,7 @@ class AnythingPlatform(BasePlatform):
     supported_executors = ["protocol"]
     supported_identity_modes = ["mailbox"]
     supported_oauth_providers = []
-    capabilities = ["get_account_state", "generate_checkout_link"]
+    unsupported_action_error = "未知操作: {action_id}"
 
     def default_password(self) -> str:
         return ""
@@ -76,62 +79,63 @@ class AnythingPlatform(BasePlatform):
         )
         return self._map_anything_result(result)
 
-    def _load_state(self, account: Account, *, force_refresh: bool = False) -> dict:
+    @staticmethod
+    def _load_state(account: Account, env: PlatformEnvProtocol, *, force_refresh: bool = False) -> dict:
         return load_anything_account_state(
             account,
-            proxy=self.config.proxy if self.config else None,
-            log_fn=self.log,
+            proxy=env.proxy,
+            log_fn=env.log,
             force_refresh=force_refresh,
         )
 
-    def check_valid(self, account: Account) -> bool:
+    def check_valid(self, account: Account, env: PlatformEnvProtocol) -> CheckResult:
         try:
-            state = self._load_state(account)
+            state = self._load_state(account, env)
         except Exception:
-            return False
-        return bool((state.get("summary") or {}).get("valid"))
+            return CheckResult(valid=False)
+        return CheckResult(valid=bool((state.get("summary") or {}).get("valid")))
 
-    @classmethod
-    def get_platform_actions(cls) -> list:
-        return [
-            {"id": "get_account_state", "label": "查询账号状态", "params": []},
-            {"id": "generate_checkout_link", "label": "生成支付链接", "params": []},
-        ]
+    def _get_account_state(self, account: Account, params: dict[str, Any], env: PlatformEnvProtocol) -> ActionResult:
+        data = self._load_state(account, env).get("summary", {})
+        return ActionResult(
+            ok=True,
+            data=data,
+            plan=data.get("plan", ""),
+            overview=build_account_overview("anything", data),
+        )
 
-    def execute_action(self, action_id: str, account: Account, params: dict) -> dict:
-        if action_id in {"get_user_info", "get_account_state"}:
-            state = self._load_state(account)
-            return {"ok": True, "data": state.get("summary", {})}
+    def _generate_checkout_link(self, account: Account, params: dict[str, Any], env: PlatformEnvProtocol) -> ActionResult:
+        state = self._load_state(account, env, force_refresh=True)
+        summary = dict(state.get("summary") or {})
+        organization_id = str(summary.get("organization_id") or "").strip()
+        if not organization_id:
+            return ActionResult(ok=False, error="未获取到 organization_id，无法生成 Anything 支付链接")
 
-        if action_id in {"generate_checkout_link", "payment_link", "get_cashier_url"}:
-            state = self._load_state(account, force_refresh=True)
-            summary = dict(state.get("summary") or {})
-            organization_id = str(summary.get("organization_id") or "").strip()
-            if not organization_id:
-                return {"ok": False, "error": "未获取到 organization_id，无法生成 Anything 支付链接"}
+        lookup = str(params.get("lookup") or ANYTHING_CHECKOUT_LOOKUPS.get("pro_20_monthly") or "").strip()
+        if not lookup:
+            return ActionResult(ok=False, error="未提供 checkout lookup")
 
-            lookup = str(params.get("lookup") or ANYTHING_CHECKOUT_LOOKUPS.get("pro_20_monthly") or "").strip()
-            if not lookup:
-                return {"ok": False, "error": "未提供 checkout lookup"}
+        client = AnythingClient(proxy=env.proxy, log_fn=env.log)
+        checkout = client.create_checkout_session_with_lookup(
+            access_token=str(state.get("access_token") or ""),
+            organization_id=organization_id,
+            lookup=lookup,
+            redirect_url=str(params.get("redirect_url") or ANYTHING_BASE).strip() or ANYTHING_BASE,
+            referral=str(params.get("referral") or ""),
+        )
+        return ActionResult(ok=True, data={
+            "url": checkout["url"],
+            "cashier_url": checkout["url"],
+            "lookup": checkout["lookup"],
+            "organization_id": organization_id,
+            "account_state": summary,
+            "message": "Anything 支付链接已生成",
+        })
 
-            client = AnythingClient(proxy=self.config.proxy if self.config else None, log_fn=self.log)
-            checkout = client.create_checkout_session_with_lookup(
-                access_token=str(state.get("access_token") or ""),
-                organization_id=organization_id,
-                lookup=lookup,
-                redirect_url=str(params.get("redirect_url") or ANYTHING_BASE).strip() or ANYTHING_BASE,
-                referral=str(params.get("referral") or ""),
-            )
-            return {
-                "ok": True,
-                "data": {
-                    "url": checkout["url"],
-                    "cashier_url": checkout["url"],
-                    "lookup": checkout["lookup"],
-                    "organization_id": organization_id,
-                    "account_state": summary,
-                    "message": "Anything 支付链接已生成",
-                },
-            }
-
-        raise NotImplementedError(f"未知操作: {action_id}")
+    actions: tuple[ActionSpec, ...] = (
+        ActionSpec("get_account_state", "查询账号状态", _get_account_state, aliases=("get_user_info",)),
+        ActionSpec(
+            "generate_checkout_link", "生成支付链接", _generate_checkout_link,
+            aliases=("payment_link", "get_cashier_url"),
+        ),
+    )

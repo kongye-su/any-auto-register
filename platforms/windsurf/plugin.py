@@ -1,12 +1,12 @@
 """Windsurf 平台插件。"""
 from __future__ import annotations
 
-import random
 import re
 
 from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform
+from platforms.operations import ActionResult, ActionSpec, CheckResult, PlatformEnvProtocol, build_account_overview
 from platforms import register
 from platforms.windsurf.core import load_windsurf_account_state
 
@@ -41,32 +41,6 @@ class WindsurfPlatform(BasePlatform):
     supported_executors = ["protocol", "headless", "headed"]
     supported_identity_modes = ["mailbox"]
     protocol_captcha_order = ("2captcha", "capsolver", "auto")
-    capabilities = [
-        "generate_trial_link",
-        "payment_link",
-        "payment_link_browser",
-        "query_state",              # 查询账号状态/额度
-        "check_trial",              # 检查 Pro Trial 资格
-        "generate_link",            # 生成 Pro Trial Stripe 链接（自动打码）
-        "generate_link_browser",    # 生成 Pro Trial Stripe 链接（浏览器）
-    ]
-    capability_overrides = {
-        "generate_link": {
-            "label": "生成 Pro Trial 链接（自动打码）",
-            "params": [
-                {"key": "turnstile_token", "label": "Turnstile Token（可空，自动打码）", "type": "text"},
-            ],
-        },
-        "generate_link_browser": {
-            "label": "生成 Pro Trial 链接（浏览器）",
-            "params": [
-                {"key": "turnstile_token", "label": "Turnstile Token（可空，自动打码）", "type": "text"},
-                {"key": "timeout", "label": "等待秒数（默认 180）", "type": "number"},
-                {"key": "headless", "label": "无头模式", "type": "text", "options": ["false", "true"]},
-            ],
-            "sync": False,
-        },
-    }
 
     def _map_windsurf_result(self, result: dict) -> RegistrationResult:
         overview = dict(result.get("account_overview") or {})
@@ -175,40 +149,30 @@ class WindsurfPlatform(BasePlatform):
         )
         return self._map_windsurf_result(result)
 
-    def _load_state(self, account: Account) -> dict:
-        return load_windsurf_account_state(
-            account,
-            proxy=self.config.proxy if self.config else None,
-            log_fn=self.log,
-        )
+    def _load_state(self, account: Account, env: PlatformEnvProtocol) -> dict:
+        return load_windsurf_account_state(account, proxy=env.proxy, log_fn=env.log)
 
-    def check_valid(self, account: Account) -> bool:
+    def check_valid(self, account: Account, env: PlatformEnvProtocol) -> CheckResult:
         try:
-            state = self._load_state(account)
+            state = self._load_state(account, env)
         except Exception:
-            self._last_check_overview = {}
-            return False
+            return CheckResult(valid=False)
         summary = dict(state.get("summary") or {})
         overview = dict(summary.get("account_overview") or {})
-        self._last_check_overview = overview
-        return bool(summary.get("valid"))
+        return CheckResult(valid=bool(summary.get("valid")), overview=overview)
 
-    def get_last_check_overview(self) -> dict:
-        return dict(getattr(self, "_last_check_overview", {}) or {})
-
-    def _handle_generate_link_browser(self, account: Account, params: dict) -> dict:
-        """Handle generate_link_browser capability for Windsurf."""
+    def _generate_link_browser(self, account: Account, params: dict, env: PlatformEnvProtocol) -> ActionResult:
         if not str(account.password or "").strip():
-            return {"ok": False, "error": "账号缺少 Windsurf 密码，无法执行浏览器自动化"}
+            return ActionResult(ok=False, error="账号缺少 Windsurf 密码，无法执行浏览器自动化")
 
         turnstile_token = str(params.get("turnstile_token") or "").strip()
         if turnstile_token:
-            self.log("使用提供的 Turnstile token 作为浏览器流程回退")
+            env.log("使用提供的 Turnstile token 作为浏览器流程回退")
         else:
-            self.log("未提供 Turnstile token，将在页面上自动过验证")
+            env.log("未提供 Turnstile token，将在页面上自动过验证")
         headless_param = params.get("headless")
         if headless_param in (None, ""):
-            headless = self.config.executor_type == "headless"
+            headless = env.executor_type == "headless"
         else:
             headless = str(headless_param).strip().lower() not in {"0", "false", "no", "off", "not"}
 
@@ -219,74 +183,63 @@ class WindsurfPlatform(BasePlatform):
             password=str(account.password or ""),
             turnstile_token=turnstile_token,
             timeout=int(params.get("timeout") or 180),
-            proxy=self.config.proxy if self.config else None,
+            proxy=env.proxy,
             headless=headless,
-            log_fn=self.log,
+            log_fn=env.log,
         )
-        return {
-            "ok": True,
-            "data": {
-                **result,
-                "message": "Windsurf Pro Trial Stripe 链接已生成",
-            },
-        }
+        return ActionResult(ok=True, data={**result, "message": "Windsurf Pro Trial Stripe 链接已生成"})
 
-    def _handle_query_state(self, account: Account, params: dict) -> dict:
-        """Handle query_state capability for Windsurf."""
-        state = self._load_state(account)
+    def _query_state(self, account: Account, params: dict, env: PlatformEnvProtocol) -> ActionResult:
+        state = self._load_state(account, env)
         summary = dict(state.get("summary") or {})
         overview = dict(summary.get("account_overview") or {})
-        return {
-            "ok": True,
-            "data": {
-                **summary,
-                "account_overview": overview,
-                "quota_note": "Windsurf quota from website application/proto interface; currently parsing Prompt Credits and Flow Action Credits limits and remaining percentages.",
-            },
+        data = {
+            **summary,
+            "account_overview": overview,
+            "quota_note": "Windsurf quota from website application/proto interface; currently parsing Prompt Credits and Flow Action Credits limits and remaining percentages.",
         }
+        return ActionResult(ok=True, data=data, plan=str(data.get("plan") or ""), overview=build_account_overview("windsurf", data))
 
-    def _handle_check_trial(self, account: Account, params: dict) -> dict:
-        """Handle check_trial capability for Windsurf."""
+    def _check_trial(self, account: Account, params: dict, env: PlatformEnvProtocol) -> ActionResult:
         from platforms.windsurf.core import WindsurfClient, extract_windsurf_account_context
 
         context = extract_windsurf_account_context(account)
         if not context["session_token"]:
-            return {"ok": False, "error": "Account missing Windsurf session_token"}
-        client = WindsurfClient(proxy=self.config.proxy if self.config else None, log_fn=self.log)
+            return ActionResult(ok=False, error="Account missing Windsurf session_token")
+        client = WindsurfClient(proxy=env.proxy, log_fn=env.log)
         eligible = client.check_pro_trial_eligibility(
             context["session_token"],
             account_id=context["account_id"],
             org_id=context["org_id"],
         )
-        return {"ok": True, "data": {"trial_eligible": eligible, "message": "Eligible" if eligible else "Not eligible"}}
+        return ActionResult(ok=True, data={"trial_eligible": eligible, "message": "Eligible" if eligible else "Not eligible"})
 
-    def _handle_generate_link(self, account: Account, params: dict) -> dict:
-        """Handle generate_link capability for Windsurf."""
+    def _generate_link(self, account: Account, params: dict, env: PlatformEnvProtocol) -> ActionResult:
         from platforms.windsurf.core import WINDSURF_TURNSTILE_SITEKEY, WINDSURF_BASE, WindsurfClient, extract_windsurf_account_context
 
         context = extract_windsurf_account_context(account)
         if not context["session_token"]:
-            return {"ok": False, "error": "Account missing Windsurf session_token"}
+            return ActionResult(ok=False, error="Account missing Windsurf session_token")
 
         turnstile_token = str(params.get("turnstile_token") or "").strip()
         if not turnstile_token:
             try:
-                self.log("Auto-getting Windsurf Turnstile token...")
-                turnstile_token = self.solve_turnstile_with_fallback(
+                env.log("Auto-getting Windsurf Turnstile token...")
+                turnstile_token = env.solve_turnstile(
                     f"{WINDSURF_BASE}/pricing",
                     WINDSURF_TURNSTILE_SITEKEY,
                 )
             except Exception as exc:
-                return {
-                    "ok": False,
-                    "error": (
+                return ActionResult(
+                    ok=False,
+                    error=(
                         "Generating Windsurf Pro Trial link requires Turnstile token."
                         f"Auto-solve failed: {exc}."
                         "You can manually fill turnstile_token in action parameters, or use browser-assisted generation."
                     ),
-                }
+                )
 
-        client = WindsurfClient(proxy=self.config.proxy if self.config else None, log_fn=self.log)
+        client = WindsurfClient(proxy=env.proxy, log_fn=env.log)
         trial_eligible = False
         try:
             trial_eligible = client.check_pro_trial_eligibility(
@@ -295,7 +248,7 @@ class WindsurfPlatform(BasePlatform):
                 org_id=context["org_id"],
             )
         except Exception as exc:
-            self.log(f"Windsurf trial eligibility check failed, continuing with link generation: {exc}")
+            env.log(f"Windsurf trial eligibility check failed, continuing with link generation: {exc}")
 
         refreshed_auth: dict[str, str] = {}
         try:
@@ -308,23 +261,23 @@ class WindsurfPlatform(BasePlatform):
         except RuntimeError as exc:
             if "HTTP 401" not in str(exc):
                 raise
-            self.log("Windsurf SubscribeToPlan returned 401, attempting session refresh...")
+            env.log("Windsurf SubscribeToPlan returned 401, attempting session refresh...")
             # 1) Try auth_token refresh first
             if context.get("auth_token"):
                 try:
                     refreshed_auth = client.post_auth(context["auth_token"])
                 except Exception as re_exc:
-                    self.log(f"auth_token refresh failed: {re_exc}")
+                    env.log(f"auth_token refresh failed: {re_exc}")
             # 2) If auth_token also fails, re-login with password
             if not refreshed_auth.get("session_token") and str(getattr(account, 'password', '') or '').strip():
-                self.log("auth_token refresh failed, attempting password re-login...")
+                env.log("auth_token refresh failed, attempting password re-login...")
                 try:
                     refreshed_auth = client.login_with_password(
                         str(account.email or ""),
                         str(account.password),
                     )
                 except Exception as login_exc:
-                    self.log(f"Password login also failed: {login_exc}")
+                    env.log(f"Password login also failed: {login_exc}")
             if not refreshed_auth.get("session_token"):
                 raise RuntimeError(f"Windsurf session refresh failed, original error: {exc}") from exc
             checkout = client.subscribe_to_plan(
@@ -334,9 +287,6 @@ class WindsurfPlatform(BasePlatform):
                 turnstile_token=turnstile_token,
             )
         checkout_url = str(checkout.get("checkout_url") or "").strip()
-        payment_channel = "checkout"
-        cashier_url = checkout_url
-        extra_payload: dict = {}
         refreshed_credentials = {
             key: value
             for key, value in {
@@ -347,22 +297,42 @@ class WindsurfPlatform(BasePlatform):
             }.items()
             if value
         }
-        return {
-            "ok": True,
-            "data": {
-                "url": cashier_url,
-                "cashier_url": cashier_url,
+        return ActionResult(
+            ok=True,
+            data={
+                "url": checkout_url,
+                "cashier_url": checkout_url,
                 "checkout_url": checkout_url,
-                "payment_channel": payment_channel,
+                "payment_channel": "checkout",
                 "trial_eligible": trial_eligible,
                 "session_refreshed": bool(refreshed_auth),
                 **refreshed_credentials,
-                **extra_payload,
                 "message": "Windsurf Pro Trial Stripe link generated",
             },
-        }
+            credentials=refreshed_credentials,
+        )
 
-    
-    def get_quota(self, account: Account) -> dict:
-        state = self._load_state(account)
-        return dict((state.get("summary") or {}).get("account_overview") or {})
+    actions: tuple[ActionSpec, ...] = (
+        ActionSpec("query_state", "查询账号状态/额度", _query_state, sync=True),
+        ActionSpec("check_trial", "检查试用资格", _check_trial, sync=True),
+        ActionSpec(
+            "generate_link", "生成 Pro Trial 链接（自动打码）", _generate_link,
+            params=[{"key": "turnstile_token", "label": "Turnstile Token（可空，自动打码）", "type": "text"}],
+            sync=True, aliases=("generate_trial_link", "payment_link"),
+        ),
+        ActionSpec(
+            "generate_link_browser", "生成 Pro Trial 链接（浏览器）", _generate_link_browser,
+            params=[
+                {"key": "turnstile_token", "label": "Turnstile Token（可空，自动打码）", "type": "text"},
+                {"key": "timeout", "label": "等待秒数（默认 180）", "type": "number"},
+                {"key": "headless", "label": "无头模式", "type": "text", "options": ["false", "true"]},
+            ],
+            aliases=("payment_link_browser",),
+        ),
+    )
+
+    @classmethod
+    def get_platform_capabilities(cls) -> list[str]:
+        # The capabilities endpoint includes the aliases first in historical order.
+        query_state, check_trial, link, browser = cls.actions
+        return [*link.aliases, *browser.aliases, query_state.id, check_trial.id, link.id, browser.id]

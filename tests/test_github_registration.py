@@ -7,8 +7,8 @@ from unittest.mock import ANY, MagicMock, Mock
 import pytest
 
 from app.platforms.registration_runner import RegistrationRunner
+from app.platforms.platform_env import PlatformEnv
 from core.schemas import Account
-from platforms.base import RegisterConfig
 from platforms import get, list_platforms
 from platforms.github import account_status as github_status
 from platforms.github.account_status import GithubAccountStatusClient, extract_session_cookie, has_key_session_cookie
@@ -205,7 +205,7 @@ def test_github_browser_registration_preserves_callbacks_password_and_account(
     captcha = Mock()
     monkeypatch.setattr("app.platforms.registration_env.RegistrationEnv.get_captcha", captcha)
     settings = {"fixture-setting": "fixture-value"}
-    monkeypatch.setattr("app.platforms.registration_env.config_store.get_all", lambda: settings)
+    monkeypatch.setattr("app.platforms.platform_env.config_store.get_all", lambda: settings)
     mailbox_account = SimpleNamespace(email="user@example.com", external_id="mail-id", extra={})
     mailbox = Mock(provider_key="fixture-mail")
     mailbox.acquire_mailbox.return_value = mailbox_account
@@ -448,20 +448,19 @@ def test_status_client_valid_invalid_unknown():
     assert check.error_code == "network_error"
 
 
-def test_check_valid_raises_on_unknown(monkeypatch):
-    platform = GithubPlatform(config=RegisterConfig(executor_type="headed"))
+@pytest.mark.parametrize("proxy", [None, "http://127.0.0.1:8080"])
+def test_check_valid_raises_on_unknown(monkeypatch, proxy):
+    platform = GithubPlatform()
+    client = Mock()
+    client.return_value.check.return_value = github_status.WebCheck("unknown", error_code="network_error")
 
-    class DummyClient:
-        def __init__(self, **kwargs):
-            pass
-
-        def check(self, cookies):
-            return github_status.WebCheck("unknown", error_code="network_error")
-
-    monkeypatch.setattr("platforms.github.plugin.GithubAccountStatusClient", DummyClient)
+    monkeypatch.setattr("platforms.github.plugin.GithubAccountStatusClient", client)
     account = Account(platform="github", email="a@b.com", password="x", extra={"cookies": "[]"})
-    with pytest.raises(TemporaryUpstreamError):
-        platform.check_valid(account)
+    with PlatformEnv(proxy=proxy) as env, pytest.raises(TemporaryUpstreamError, match="network_error"):
+        platform.check_valid(account, env)
+    client.assert_called_once_with(**({"proxy": proxy} if proxy else {}))
+    client.return_value.check.assert_called_once_with("[]")
+    assert vars(platform) == {}
 
 
 def test_human_type_uses_press_sequentially():

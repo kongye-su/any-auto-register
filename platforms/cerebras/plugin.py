@@ -1,6 +1,9 @@
 """Cerebras Cloud 平台插件"""
+from typing import Any
+
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform
+from platforms.operations import ActionResult, ActionSpec, CheckResult, PlatformEnvProtocol, build_account_overview
 from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from platforms import register
 
@@ -14,7 +17,7 @@ class CerebrasPlatform(BasePlatform):
     supported_executors = ["protocol"]
     supported_identity_modes = ["mailbox"]
     supported_oauth_providers = []
-    capabilities = ["get_account_state"]
+    unsupported_action_error = "未知操作: {action_id}"
 
     def default_password(self) -> str:
         return ""
@@ -45,39 +48,34 @@ class CerebrasPlatform(BasePlatform):
             },
         )
 
-    def check_valid(self, account: Account) -> bool:
+    def check_valid(self, account: Account, env: PlatformEnvProtocol) -> CheckResult:
         api_key = (account.extra or {}).get("api_key", "")
         if not api_key:
-            return False
+            return CheckResult(valid=False)
         try:
             from platforms.executors.protocol import ProtocolExecutor
-            ex = ProtocolExecutor(proxy=self.config.proxy if self.config else None)
-            r = ex.get(
-                "https://api.cerebras.ai/v1/models",
-                headers={
-                    "authorization": f"Bearer {api_key}",
-                    "accept": "application/json",
-                },
-            )
-            return r.status_code == 200
+
+            with ProtocolExecutor(proxy=env.proxy) as executor:
+                response = executor.get(
+                    "https://api.cerebras.ai/v1/models",
+                    headers={
+                        "authorization": f"Bearer {api_key}",
+                        "accept": "application/json",
+                    },
+                )
+            return CheckResult(valid=response.status_code == 200)
         except Exception:
-            return False
+            return CheckResult(valid=False)
 
-    @classmethod
-    def get_platform_actions(cls) -> list:
-        return [
-            {"id": "get_account_state", "label": "查询账号状态", "params": []},
-        ]
+    def _get_account_state(self, account: Account, params: dict[str, Any], env: PlatformEnvProtocol) -> ActionResult:
+        valid = self.check_valid(account, env).valid
+        api_key = (account.extra or {}).get("api_key", "")
+        data = {
+            "valid": valid,
+            "api_key_preview": f"{api_key[:8]}...{api_key[-4:]}" if len(api_key) > 12 else api_key,
+        }
+        return ActionResult(ok=True, data=data, overview=build_account_overview("cerebras", data))
 
-    def execute_action(self, action_id: str, account: Account, params: dict) -> dict:
-        if action_id == "get_account_state":
-            valid = self.check_valid(account)
-            api_key = (account.extra or {}).get("api_key", "")
-            return {
-                "ok": True,
-                "data": {
-                    "valid": valid,
-                    "api_key_preview": f"{api_key[:8]}...{api_key[-4:]}" if len(api_key) > 12 else api_key,
-                },
-            }
-        raise NotImplementedError(f"未知操作: {action_id}")
+    actions: tuple[ActionSpec, ...] = (
+        ActionSpec("get_account_state", "查询账号状态", _get_account_state),
+    )

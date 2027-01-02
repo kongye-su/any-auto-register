@@ -3,8 +3,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from core.schemas import Account
-from platforms.base import RegisterConfig
-from app.platforms.platform_runtime import PlatformRuntime
+from app.platforms.platform_env import PlatformEnv
+from platforms.operations import ActionResult
 from db.provider_settings_repository import ProviderSettingsRepository
 from providers.captcha.local_solver import LocalSolverCaptcha
 from platforms.windsurf.plugin import WindsurfPlatform
@@ -195,25 +195,27 @@ def test_protocol_captcha_candidates_include_local_solver_default(monkeypatch):
             (SimpleNamespace(), SimpleNamespace(provider_key="2captcha")),
         ],
     )
-    monkeypatch.setattr(
-        WindsurfPlatform,
-        "_has_configured_captcha",
-        lambda self, solver_name: solver_name in {"local_solver", "yescaptcha", "2captcha"},
-    )
-
-    platform = WindsurfPlatform(PlatformRuntime.registration_config(executor_type="protocol"))
-
-    assert platform._get_captcha_solver_candidates() == ["local_solver", "yescaptcha", "2captcha"]
+    with PlatformEnv(
+        protocol_captcha_order=WindsurfPlatform.protocol_captcha_order,
+        captcha_configured=lambda key, extra: key in {"local_solver", "yescaptcha", "2captcha"},
+    ) as env:
+        assert env._captcha_candidates() == ["local_solver", "yescaptcha", "2captcha"]
 
 
 def test_windsurf_generate_trial_link_falls_back_to_next_turnstile_provider(monkeypatch):
     attempted: list[str] = []
 
     class FailingSolver:
+        def ensure_ready(self):
+            pass
+
         def solve_turnstile(self, page_url: str, site_key: str) -> str:
             raise RuntimeError("ERROR_ZERO_BALANCE")
 
     class WorkingSolver:
+        def ensure_ready(self):
+            pass
+
         def solve_turnstile(self, page_url: str, site_key: str) -> str:
             return "cf-turnstile-token"
 
@@ -237,22 +239,13 @@ def test_windsurf_generate_trial_link_falls_back_to_next_turnstile_provider(monk
             assert turnstile_token == "cf-turnstile-token"
             return {"checkout_url": "https://checkout.stripe.com/c/pay/cs_test_windsurf"}
 
-    monkeypatch.setattr(
-        WindsurfPlatform,
-        "_get_captcha_solver_candidates",
-        lambda self: ["yescaptcha", "local_solver"],
-    )
-
-    def _fake_make_captcha(self, **kwargs):
-        provider_key = str(kwargs.get("provider_key") or "")
+    def _fake_make_captcha(provider_key, extra):
         attempted.append(provider_key)
         if provider_key == "yescaptcha":
             return FailingSolver()
         if provider_key == "local_solver":
             return WorkingSolver()
         raise AssertionError(f"unexpected provider: {provider_key}")
-
-    monkeypatch.setattr(WindsurfPlatform, "_make_captcha", _fake_make_captcha)
 
     import platforms.windsurf.core as windsurf_core
 
@@ -267,25 +260,27 @@ def test_windsurf_generate_trial_link_falls_back_to_next_turnstile_provider(monk
     )
     monkeypatch.setattr(windsurf_core, "WindsurfClient", FakeClient)
 
-    platform = WindsurfPlatform(RegisterConfig(executor_type="protocol"))
+    platform = WindsurfPlatform()
     account = Account(platform="windsurf", email="user@example.com", password="", token="devin-session-token")
 
-    result = platform.execute_action("generate_trial_link", account, {})
+    with PlatformEnv(
+        captcha_keys=lambda: ["yescaptcha", "local_solver"],
+        captcha_configured=lambda key, extra: True,
+        captcha_factory=_fake_make_captcha,
+    ) as env:
+        result = platform.execute_action("generate_trial_link", account, {}, env)
 
-    assert result["ok"] is True
-    assert result["data"]["checkout_url"] == "https://checkout.stripe.com/c/pay/cs_test_windsurf"
-    assert result["data"]["trial_eligible"] is True
-    assert result["data"]["session_token"] == "devin-session-token"
-    assert result["data"]["account_id"] == "account-123"
+    assert isinstance(result, ActionResult)
+    assert result.ok is True
+    assert result.data["checkout_url"] == "https://checkout.stripe.com/c/pay/cs_test_windsurf"
+    assert result.data["trial_eligible"] is True
+    assert result.data["session_token"] == "devin-session-token"
+    assert result.data["account_id"] == "account-123"
     assert attempted == ["yescaptcha", "local_solver"]
 
 
 def test_windsurf_generate_trial_link_refreshes_session_after_subscribe_401(monkeypatch):
     calls: list[tuple[str, str]] = []
-
-    class Solver:
-        def solve_turnstile(self, page_url: str, site_key: str) -> str:
-            return "cf-turnstile-token"
 
     class FakeClient:
         def __init__(self, *args, **kwargs):
@@ -321,8 +316,7 @@ def test_windsurf_generate_trial_link_refreshes_session_after_subscribe_401(monk
             assert org_id == "org-refreshed"
             return {"checkout_url": "https://checkout.stripe.com/c/pay/cs_test_refreshed"}
 
-    monkeypatch.setattr(WindsurfPlatform, "_get_captcha_solver_candidates", lambda self: ["local_solver"])
-    monkeypatch.setattr(WindsurfPlatform, "_make_captcha", lambda self, **kwargs: Solver())
+    monkeypatch.setattr(PlatformEnv, "solve_turnstile", lambda self, page_url, site_key: "cf-turnstile-token")
 
     import platforms.windsurf.core as windsurf_core
 
@@ -338,24 +332,25 @@ def test_windsurf_generate_trial_link_refreshes_session_after_subscribe_401(monk
     )
     monkeypatch.setattr(windsurf_core, "WindsurfClient", FakeClient)
 
-    platform = WindsurfPlatform(RegisterConfig(executor_type="protocol"))
+    platform = WindsurfPlatform()
     account = Account(platform="windsurf", email="user@example.com", password="", token="devin-session-token-old")
 
-    result = platform.execute_action("generate_trial_link", account, {})
+    with PlatformEnv() as env:
+        result = platform.execute_action("generate_trial_link", account, {}, env)
 
-    assert result["ok"] is True
-    assert result["data"]["checkout_url"] == "https://checkout.stripe.com/c/pay/cs_test_refreshed"
-    assert result["data"]["session_refreshed"] is True
-    assert result["data"]["session_token"] == "devin-session-token-refreshed"
-    assert result["data"]["account_id"] == "account-refreshed"
+    assert isinstance(result, ActionResult)
+    assert result.ok is True
+    assert result.data["checkout_url"] == "https://checkout.stripe.com/c/pay/cs_test_refreshed"
+    assert result.data["session_refreshed"] is True
+    assert result.data["session_token"] == "devin-session-token-refreshed"
+    assert result.data["account_id"] == "account-refreshed"
+    assert result.credentials == {
+        key: result.data[key] for key in ("session_token", "account_id", "org_id", "auth_token")
+    }
     assert calls == [("devin-session-token-old", "account-old"), ("devin-session-token-refreshed", "account-refreshed")]
 
 
 def test_windsurf_payment_link_returns_checkout_only(monkeypatch):
-    class Solver:
-        def solve_turnstile(self, page_url: str, site_key: str) -> str:
-            return "cf-turnstile-token"
-
     class FakeClient:
         def __init__(self, *args, **kwargs):
             pass
@@ -376,8 +371,7 @@ def test_windsurf_payment_link_returns_checkout_only(monkeypatch):
             return {"checkout_url": "https://checkout.stripe.com/c/pay/cs_test_windsurf"}
 
     import platforms.windsurf.core as windsurf_core
-    monkeypatch.setattr(WindsurfPlatform, "_get_captcha_solver_candidates", lambda self: ["local_solver"])
-    monkeypatch.setattr(WindsurfPlatform, "_make_captcha", lambda self, **kwargs: Solver())
+    monkeypatch.setattr(PlatformEnv, "solve_turnstile", lambda self, page_url, site_key: "cf-turnstile-token")
     monkeypatch.setattr(
         windsurf_core,
         "extract_windsurf_account_context",
@@ -390,7 +384,7 @@ def test_windsurf_payment_link_returns_checkout_only(monkeypatch):
     )
     monkeypatch.setattr(windsurf_core, "WindsurfClient", FakeClient)
 
-    platform = WindsurfPlatform(RegisterConfig(executor_type="protocol"))
+    platform = WindsurfPlatform()
     account = Account(
         platform="windsurf",
         email="user@example.com",
@@ -399,24 +393,20 @@ def test_windsurf_payment_link_returns_checkout_only(monkeypatch):
         extra={"name": "User Example"},
     )
 
-    result = platform.execute_action("payment_link", account, {})
+    with PlatformEnv() as env:
+        result = platform.execute_action("payment_link", account, {}, env)
 
-    assert result["ok"] is True
-    assert result["data"]["payment_channel"] == "checkout"
-    assert result["data"]["cashier_url"] == "https://checkout.stripe.com/c/pay/cs_test_windsurf"
-    assert result["data"]["checkout_url"] == "https://checkout.stripe.com/c/pay/cs_test_windsurf"
-    assert result["data"]["trial_eligible"] is True
+    assert isinstance(result, ActionResult)
+    assert result.ok is True
+    assert result.data["payment_channel"] == "checkout"
+    assert result.data["cashier_url"] == "https://checkout.stripe.com/c/pay/cs_test_windsurf"
+    assert result.data["checkout_url"] == "https://checkout.stripe.com/c/pay/cs_test_windsurf"
+    assert result.data["trial_eligible"] is True
 
 
 def test_windsurf_payment_link_browser_uses_checkout_ui_flow(monkeypatch):
-    class Solver:
-        def solve_turnstile(self, page_url: str, site_key: str) -> str:
-            return "cf-turnstile-token"
-
     import platforms.windsurf.browser_register as browser_register
 
-    monkeypatch.setattr(WindsurfPlatform, "_get_captcha_solver_candidates", lambda self: ["local_solver"])
-    monkeypatch.setattr(WindsurfPlatform, "_make_captcha", lambda self, **kwargs: Solver())
     monkeypatch.setattr(
         browser_register,
         "generate_checkout_link_via_windsurf_ui",
@@ -428,7 +418,7 @@ def test_windsurf_payment_link_browser_uses_checkout_ui_flow(monkeypatch):
         },
     )
 
-    platform = WindsurfPlatform(RegisterConfig(executor_type="protocol"))
+    platform = WindsurfPlatform()
     account = Account(
         platform="windsurf",
         email="user@example.com",
@@ -436,13 +426,15 @@ def test_windsurf_payment_link_browser_uses_checkout_ui_flow(monkeypatch):
         token="devin-session-token",
     )
 
-    result = platform.execute_action("payment_link_browser", account, {})
+    with PlatformEnv() as env:
+        result = platform.execute_action("payment_link_browser", account, {}, env)
 
-    assert result["ok"] is True
-    assert result["data"]["payment_channel"] == "checkout"
-    assert result["data"]["cashier_url"] == "https://checkout.stripe.com/c/pay/cs_test_ui"
-    assert result["data"]["checkout_url"] == "https://checkout.stripe.com/c/pay/cs_test_ui"
-    assert result["data"]["message"] == "Windsurf Pro Trial Stripe 链接已生成"
+    assert isinstance(result, ActionResult)
+    assert result.ok is True
+    assert result.data["payment_channel"] == "checkout"
+    assert result.data["cashier_url"] == "https://checkout.stripe.com/c/pay/cs_test_ui"
+    assert result.data["checkout_url"] == "https://checkout.stripe.com/c/pay/cs_test_ui"
+    assert result.data["message"] == "Windsurf Pro Trial Stripe 链接已生成"
 
 
 def test_windsurf_payment_link_browser_can_return_checkout_only(monkeypatch):
@@ -459,7 +451,7 @@ def test_windsurf_payment_link_browser_can_return_checkout_only(monkeypatch):
         },
     )
 
-    platform = WindsurfPlatform(RegisterConfig(executor_type="protocol"))
+    platform = WindsurfPlatform()
     account = Account(
         platform="windsurf",
         email="user@example.com",
@@ -467,12 +459,14 @@ def test_windsurf_payment_link_browser_can_return_checkout_only(monkeypatch):
         token="devin-session-token",
     )
 
-    result = platform.execute_action("payment_link_browser", account, {"payment_channel": "checkout"})
+    with PlatformEnv() as env:
+        result = platform.execute_action("payment_link_browser", account, {"payment_channel": "checkout"}, env)
 
-    assert result["ok"] is True
-    assert result["data"]["payment_channel"] == "checkout"
-    assert result["data"]["cashier_url"] == "https://checkout.stripe.com/c/pay/cs_test_checkout_only"
-    assert result["data"]["message"] == "Windsurf Pro Trial Stripe 链接已生成"
+    assert isinstance(result, ActionResult)
+    assert result.ok is True
+    assert result.data["payment_channel"] == "checkout"
+    assert result.data["cashier_url"] == "https://checkout.stripe.com/c/pay/cs_test_checkout_only"
+    assert result.data["message"] == "Windsurf Pro Trial Stripe 链接已生成"
 
 
 def test_local_solver_surfaces_unsolvable_error(monkeypatch):

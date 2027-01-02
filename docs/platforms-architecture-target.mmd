@@ -1,0 +1,116 @@
+---
+title: Platform 目标架构（无状态平台契约与编排层）
+config:
+  theme: neutral
+  flowchart:
+    curve: linear
+    nodeSpacing: 24
+    rankSpacing: 45
+---
+%% 目标架构：编排层与无状态平台实现彻底分离，移除 Adapter / Flow / Artifacts / CapabilityRegistry 与实例状态。
+%% 编排层位于 app/platforms/，由 PlatformEnv 与 RegistrationEnv(PlatformEnv) 统一托管按需资源，直接对接 core.identity、app.providers 与 db。
+%% 平台层位于 platforms/，无实例状态，仅保留 registration.py / operations.py 极简契约、平台流程与共享传输工具。
+%% 实线表示调用、装配或数据流；虚线表示契约实现、继承、可选按需依赖或异常。
+flowchart TB
+    subgraph EXTERNAL["外部边界"]
+        TASK["app/tasks · app/accounts · api<br/>批量并发注册、重试、账号检查、动作调用与生命周期"]
+        PROVIDERS["core.identity · app/providers · db<br/>身份解析、邮箱、验证码、手机、代理、配置与数据库落库"]
+        SCHEMA["core.schemas<br/>Account / AccountStatus / RefreshedTokens / ActionExecutionResult"]
+        SDK["第三方依赖与远端服务<br/>curl_cffi / requests / Playwright / Camoufox"]
+    end
+
+    subgraph APP_PLATFORMS["app/platforms/ · 平台运行时与统一编排层"]
+        direction TB
+        PENV["platform_env.py · PlatformEnv<br/>ExitStack 统一管理资源（按需懒加载）<br/>log · get/set_config · proxy_pool · proxy · extra<br/>get_captcha / solve_turnstile · get_executor"]
+        RUNTIME["platform_runtime.py · PlatformRuntime<br/>平台发现、动作列表、with PlatformEnv 调用<br/>check_validity → (valid, overview)<br/>execute_action → 按 ActionResult 结构化落库<br/>refresh_tokens / refresh_and_sync_cpa / create_oauth_worker"]
+        RUNNER["registration_runner.py · RegistrationRunner<br/>1. 解析 executor_type 与身份<br/>2. 构造 with RegistrationEnv<br/>3. 校验 OAuth / 邮箱前置规则<br/>4. 扁平 3 路分派平台注册方法<br/>5. 结果收敛为 Account 并挂载 identity metadata"]
+        ROUTE{"扁平 3 路路由<br/>先判 identity_provider<br/>再判 executor_type"}
+        RENV["registration_env.py · RegistrationEnv(PlatformEnv)<br/>继承 PlatformEnv 共享 ExitStack / 验证码 / 执行器<br/>扩展 otp_callback / link_callback / phone_callback<br/>email / password / identity / mailbox / timeout"]
+        CONVERGE["registration_runner.py · _account_from_result<br/>RegistrationResult → Account<br/>identity、verification_mailbox 与 provider_resources"]
+
+        RENV -.->|继承| PENV
+        RUNTIME -->|创建与托管| PENV
+        RUNNER --> ROUTE
+        RUNNER -->|创建与托管| RENV
+        RUNNER --> CONVERGE
+    end
+
+    subgraph PLATFORM["platforms/ · 无状态平台实现与极简契约层"]
+        direction TB
+        subgraph CONTRACT["插件注册表与极简契约"]
+            REGISTRY["__init__.py<br/>扫描 */plugin.py · @register<br/>get / list_platforms / normalize_platform_plan"]
+            BASE["base.py · BasePlatform（无状态）<br/>元数据：supported_* / oauth_executors / actions<br/>注册直调口：register_protocol / register_browser / register_oauth<br/>操作口：check_valid(account, env) / execute_action(env) / 生命周期钩子"]
+            REG_PORTS["registration.py · 注册契约<br/>RegistrationEnvProtocol / RegistrationResult<br/>RegistrationError 及子类"]
+            OPS_PORTS["operations.py · 账号操作契约<br/>PlatformEnvProtocol / CheckResult<br/>ActionSpec / ActionResult / build_account_overview"]
+            REG_PORTS -.-> BASE
+            OPS_PORTS -.-> BASE
+        end
+
+        subgraph IMPLEMENTATIONS["平台实现（platforms/<name>/）"]
+            PLUGINS["*/plugin.py · BasePlatform 无状态子类<br/>直调注册方法 + 声明式 actions: tuple[ActionSpec, ...]<br/>返回 RegistrationResult / CheckResult / ActionResult"]
+            PROTOCOL_REG["协议注册实现<br/>协议 Client / 独立注册引擎（复杂平台）<br/>薄壳流程直接内联于 plugin"]
+            BROWSER_REG["浏览器注册实现<br/>*/browser_register.py<br/>页面自动化与会话采集"]
+            OAUTH_REG["OAuth 注册实现<br/>*/browser_oauth.py<br/>第三方授权与回调处理"]
+            CLIENTS["平台协议客户端与工具<br/>认证请求、平台 API、协议编解码"]
+            OPERATIONS["无状态账号检查与平台动作<br/>CheckResult(valid, overview) · ActionResult 结构化声明<br/>Cursor / Kiro 专属概览组装留在各自插件内"]
+
+            PLUGINS -->|register_protocol| PROTOCOL_REG
+            PLUGINS -->|register_browser| BROWSER_REG
+            PLUGINS -->|register_oauth| OAUTH_REG
+            PLUGINS -->|check_valid / ActionSpec handlers| OPERATIONS
+            PROTOCOL_REG --> CLIENTS
+            OPERATIONS -->|按需调用| CLIENTS
+        end
+
+        subgraph SHARED["共享执行与传输工具"]
+            PEXEC["executors/protocol.py<br/>ProtocolExecutor · curl_cffi"]
+            BEXEC["executors/playwright.py<br/>PlaywrightExecutor · headless / headed"]
+            OAUTH_BROWSER["oauth_browser.py · OAuthBrowser<br/>Playwright / Chrome Profile / CDP"]
+            CHROMIUM["chromium.py · Chromium<br/>托管 Profile 与浏览器启动"]
+            HTTP["http_client.py · HTTPClient<br/>会话、代理与重试"]
+        end
+
+        REGISTRY -->|扫描并注册| PLUGINS
+        PLUGINS -.->|继承| BASE
+        OAUTH_REG -.->|按需复用| OAUTH_BROWSER
+        BROWSER_REG -.->|按需复用| CHROMIUM
+        CLIENTS -.->|按需复用| HTTP
+    end
+
+    TASK -->|发起单次注册| RUNNER
+    TASK -->|账号检查、动作与 follow-up| RUNTIME
+    TASK -->|共享邮箱与代理| PROVIDERS
+    RUNTIME -->|发现与无状态实例化| REGISTRY
+    RUNNER -->|按名称获取平台类| REGISTRY
+    RUNNER -->|解析身份| PROVIDERS
+    PENV -->|按需获取代理/验证码/配置| PROVIDERS
+    RENV -->|按需获取邮箱/手机| PROVIDERS
+    PENV -.->|实现| OPS_PORTS
+    RENV -.->|实现| REG_PORTS
+    PENV -.->|get_executor 按需创建| PEXEC
+    PENV -.->|get_executor 按需创建| BEXEC
+
+    ROUTE -->|oauth_browser → register_oauth| PLUGINS
+    ROUTE -->|headless / headed + mailbox → register_browser| PLUGINS
+    ROUTE -->|protocol + mailbox → register_protocol| PLUGINS
+    PLUGINS -.->|按需调用资源| RENV
+    PLUGINS -.->|按需调用资源| PENV
+    PLUGINS -->|返回 RegistrationResult| CONVERGE
+    CONVERGE --> SCHEMA
+    RUNTIME -->|check_valid / execute_action / 生命周期| BASE
+    RUNTIME -->|结构化落库| PROVIDERS
+    PEXEC & BEXEC & OAUTH_BROWSER & CHROMIUM & HTTP -.-> SDK
+
+    classDef external fill:#f1f5f9,stroke:#94a3b8,color:#334155
+    classDef orch fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef contract fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef plugin fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    classDef shared fill:#fce7f3,stroke:#db2777,color:#831843
+    classDef data fill:#ecfeff,stroke:#0891b2,color:#164e63
+
+    class TASK,PROVIDERS,SCHEMA,SDK external
+    class PENV,RUNTIME,RUNNER,ROUTE,RENV orch
+    class CONVERGE data
+    class REGISTRY,BASE,REG_PORTS,OPS_PORTS contract
+    class PLUGINS,PROTOCOL_REG,BROWSER_REG,OAUTH_REG,CLIENTS,OPERATIONS plugin
+    class PEXEC,BEXEC,OAUTH_BROWSER,CHROMIUM,HTTP shared

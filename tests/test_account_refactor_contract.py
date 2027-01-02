@@ -82,6 +82,6 @@ def test_phase_one_plugins_declare_capabilities_and_override_api_is_removed():
         assert isinstance(plugin.supported_executors, list)
         assert isinstance(plugin.supported_identity_modes, list)
         assert isinstance(plugin.supported_oauth_providers, list)
-        assert isinstance(plugin.capabilities, list)
+        assert isinstance(plugin.actions, tuple)
     paths = {route.path for route in app.routes if hasattr(route, "path")}
     assert not any(path.endswith("/capabilities") for path in paths)
