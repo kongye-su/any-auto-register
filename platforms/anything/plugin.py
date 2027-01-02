@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
-from platforms.registration import LinkSpec, ProtocolMailboxAdapter, RegistrationResult
+from platforms.base import BasePlatform
+from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from platforms import register
 from platforms.anything.core import (
     ANYTHING_BASE,
@@ -32,11 +32,7 @@ class AnythingPlatform(BasePlatform):
     supported_oauth_providers = []
     capabilities = ["get_account_state", "generate_checkout_link"]
 
-    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
-        super().__init__(config)
-        self.mailbox = mailbox
-
-    def _prepare_registration_password(self, password: str | None) -> str | None:
+    def default_password(self) -> str:
         return ""
 
     def _map_anything_result(self, result: dict) -> RegistrationResult:
@@ -61,32 +57,24 @@ class AnythingPlatform(BasePlatform):
             },
         )
 
-    def build_protocol_mailbox_adapter(self):
-        def _build_worker(ctx, artifacts):
-            from platforms.anything.protocol_mailbox import AnythingProtocolMailboxWorker
+    def register_protocol(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        from platforms.anything.protocol_mailbox import AnythingProtocolMailboxWorker
 
-            return AnythingProtocolMailboxWorker(proxy=ctx.proxy, log_fn=ctx.log)
-
-        def _run_worker(worker, ctx, artifacts):
-            extra = dict(ctx.extra or {})
-            return worker.run(
-                email=ctx.identity.email,
-                link_callback=artifacts.verification_link_callback,
-                referral_code=str(extra.get("anything_referral_code", ANYTHING_DEFAULT_REFERRAL_CODE) or ""),
-                language=str(extra.get("anything_language", "zh-CN") or "zh-CN"),
-                post_login_redirect=extra.get("anything_post_login_redirect"),
-            )
-
-        return ProtocolMailboxAdapter(
-            result_mapper=lambda ctx, result: self._map_anything_result(result),
-            worker_builder=_build_worker,
-            register_runner=_run_worker,
-            link_spec=LinkSpec(
-                keyword="anything",
-                wait_message="等待 Anything 魔法链接邮件...",
-                success_label="魔法链接",
-            ),
+        link_callback = env.link_callback(
+            keyword="anything",
+            wait_message="等待 Anything 魔法链接邮件...",
+            success_label="魔法链接",
         )
+        worker = AnythingProtocolMailboxWorker(proxy=env.proxy, log_fn=env.log)
+        extra = env.extra
+        result = worker.run(
+            email=env.email,
+            link_callback=link_callback,
+            referral_code=str(extra.get("anything_referral_code", ANYTHING_DEFAULT_REFERRAL_CODE) or ""),
+            language=str(extra.get("anything_language", "zh-CN") or "zh-CN"),
+            post_login_redirect=extra.get("anything_post_login_redirect"),
+        )
+        return self._map_anything_result(result)
 
     def _load_state(self, account: Account, *, force_refresh: bool = False) -> dict:
         return load_anything_account_state(

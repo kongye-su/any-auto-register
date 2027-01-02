@@ -1,10 +1,9 @@
 """ChatGPT / Codex CLI 平台插件"""
 import secrets
 from types import SimpleNamespace
-from platforms.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
-from platforms.registration.helpers import resolve_timeout
+from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from core.schemas import Account, AccountStatus, RefreshedTokens
-from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
+from platforms.base import BasePlatform
 from platforms import register
 
 
@@ -55,6 +54,8 @@ class ChatGPTPlatform(BasePlatform):
     supported_executors = ["protocol", "headless", "headed"]
     supported_identity_modes = ["mailbox", "oauth_browser"]
     supported_oauth_providers = ["google", "microsoft"]
+    oauth_executors = ("protocol", "headless", "headed")
+    oauth_headless_requires_reuse = True
     protocol_captcha_order = ("2captcha", "capsolver", "auto")
 
     # Declarative capabilities
@@ -65,10 +66,6 @@ class ChatGPTPlatform(BasePlatform):
         "upload_cpa",       # Upload to CPA system
         "upload_tm",        # Upload to Team Manager
     ]
-
-    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
-        super().__init__(config)
-        self.mailbox = mailbox
 
     @classmethod
     def on_registered(cls, account: Account, log, *, config: dict[str, str] | None = None) -> None:
@@ -148,17 +145,15 @@ class ChatGPTPlatform(BasePlatform):
     def get_last_check_overview(self) -> dict:
         return dict(getattr(self, "_last_check_overview", {}) or {})
 
-    def _prepare_registration_password(self, password: str | None) -> str | None:
-        if password:
-            return password
+    def default_password(self) -> str:
         return _generate_chatgpt_registration_password()
 
-    def _map_chatgpt_result(self, result: dict, *, password: str = "", user_id: str = "") -> RegistrationResult:
+    def _map_chatgpt_result(self, result: dict) -> RegistrationResult:
         _assert_complete_oauth_callback(result)
         return RegistrationResult(
             email=result.get("email", ""),
-            password=password or result.get("password", ""),
-            user_id=user_id or result.get("account_id", ""),
+            password=result.get("password", ""),
+            user_id=result.get("account_id", ""),
             token=result.get("access_token", ""),
             status=AccountStatus.REGISTERED,
             extra={
@@ -172,86 +167,72 @@ class ChatGPTPlatform(BasePlatform):
             },
         )
 
-    def _run_protocol_oauth(self, ctx) -> dict:
+    def register_protocol(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        from platforms.chatgpt.protocol_mailbox import _MailboxEmailService
+        from platforms.chatgpt.register import RegistrationEngine
+
+        mailbox, mailbox_account = env.mailbox, env.identity.mailbox_account
+        if not mailbox or not mailbox_account:
+            raise ValueError("ChatGPT 注册流程依赖 mailbox provider，当前未获取到邮箱账号")
+        engine = RegistrationEngine(
+            email_service=_MailboxEmailService(
+                mailbox=mailbox,
+                mailbox_account=mailbox_account,
+                provider=env.extra.get("mail_provider", ""),
+            ),
+            proxy_url=env.proxy,
+            callback_logger=env.log,
+        )
+        engine.email = env.email
+        engine.password = env.password
+        result = engine.run()
+        if not result or not result.success:
+            raise RuntimeError(result.error_message if result else "注册失败")
+
+        _assert_complete_oauth_callback(result)
+        access_token = result.access_token or ""
+        return RegistrationResult(
+            email=result.email,
+            password=result.password or (env.password or ""),
+            user_id=result.account_id,
+            token=access_token,
+            status=AccountStatus.REGISTERED,
+            extra={
+                "access_token": access_token,
+                "refresh_token": result.refresh_token or "",
+                "id_token": result.id_token,
+                "session_token": result.session_token or "",
+                "workspace_id": result.workspace_id,
+            },
+        )
+
+    def register_browser(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        from platforms.chatgpt.browser_register import ChatGPTBrowserRegister
+
+        worker = ChatGPTBrowserRegister(
+            headless=env.headless,
+            proxy=env.proxy,
+            otp_callback=env.otp_callback(timeout=600),
+            phone_callback=env.phone_callback(),
+            log_fn=env.log,
+        )
+        result = worker.run(email=env.email or "", password=env.password or "")
+        return self._map_chatgpt_result(result)
+
+    def register_oauth(self, env: RegistrationEnvProtocol) -> RegistrationResult:
         from platforms.chatgpt.browser_oauth import register_with_browser_oauth
 
-        return register_with_browser_oauth(
-            proxy=ctx.proxy,
-            oauth_provider=ctx.identity.oauth_provider,
-            email_hint=ctx.identity.email,
-            timeout=resolve_timeout(ctx.extra, ("browser_oauth_timeout", "manual_oauth_timeout"), 300),
-            log_fn=ctx.log,
-            headless=(ctx.executor_type == "headless"),
-            chrome_user_data_dir=ctx.identity.chrome_user_data_dir,
-            chrome_cdp_url=ctx.identity.chrome_cdp_url,
+        result = register_with_browser_oauth(
+            proxy=env.proxy,
+            oauth_provider=env.oauth_provider,
+            email_hint=env.email,
+            timeout=env.timeout("browser_oauth_timeout", "manual_oauth_timeout", default=300),
+            log_fn=env.log,
+            headless=env.headless,
+            chrome_user_data_dir=env.chrome_user_data_dir,
+            chrome_cdp_url=env.chrome_cdp_url,
         )
-
-    def build_browser_registration_adapter(self):
-        return BrowserRegistrationAdapter(
-            result_mapper=lambda ctx, result: self._map_chatgpt_result(result),
-            browser_worker_builder=lambda ctx, artifacts: __import__("platforms.chatgpt.browser_register", fromlist=["ChatGPTBrowserRegister"]).ChatGPTBrowserRegister(
-                headless=(ctx.executor_type == "headless"),
-                proxy=ctx.proxy,
-                otp_callback=artifacts.otp_callback,
-                phone_callback=artifacts.phone_callback,
-                log_fn=ctx.log,
-            ),
-            browser_register_runner=lambda worker, ctx, artifacts: worker.run(
-                email=ctx.identity.email or "",
-                password=ctx.password or "",
-            ),
-            oauth_runner=self._run_protocol_oauth,
-            capability=RegistrationCapability(oauth_headless_requires_browser_reuse=True),
-            otp_spec=OtpSpec(wait_message="等待验证码...", timeout=600),
-        )
-
-    def build_protocol_oauth_adapter(self):
-        return ProtocolOAuthAdapter(
-            oauth_runner=self._run_protocol_oauth,
-            result_mapper=lambda ctx, result: self._map_chatgpt_result(result, user_id=result.get("account_id", "")),
-        )
-
-    def build_protocol_mailbox_adapter(self):
-        def _build_worker(ctx, artifacts):
-            from platforms.chatgpt.protocol_mailbox import ChatGPTProtocolMailboxWorker
-
-            return ChatGPTProtocolMailboxWorker(
-                mailbox=self.mailbox,
-                mailbox_account=ctx.identity.mailbox_account,
-                provider=(self.config.extra or {}).get("mail_provider", ""),
-                proxy_url=ctx.proxy,
-                log_fn=ctx.log,
-            )
-
-        def _map_result(ctx, result):
-            _assert_complete_oauth_callback(result)
-            access_token = result.access_token or ""
-            refresh_token = result.refresh_token or ""
-            session_token = result.session_token or ""
-
-            return RegistrationResult(
-                email=result.email,
-                password=result.password or (ctx.password or ""),
-                user_id=result.account_id,
-                token=access_token,
-                status=AccountStatus.REGISTERED,
-                extra={
-                    "access_token": access_token,
-                    "refresh_token": refresh_token,
-                    "id_token": result.id_token,
-                    "session_token": session_token,
-                    "workspace_id": result.workspace_id,
-                },
-            )
-
-        return ProtocolMailboxAdapter(
-            result_mapper=_map_result,
-            worker_builder=_build_worker,
-            register_runner=lambda worker, ctx, artifacts: worker.run(
-                email=ctx.identity.email,
-                password=ctx.password,
-            ),
-        )
+        return self._map_chatgpt_result(result)
 
     @classmethod
     def get_platform_actions(cls) -> list:

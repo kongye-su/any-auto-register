@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import ANY, MagicMock, Mock
 
 import pytest
 
+from app.platforms.registration_runner import RegistrationRunner
 from core.schemas import Account
 from platforms.base import RegisterConfig
 from platforms import get, list_platforms
@@ -169,7 +170,7 @@ def test_github_plugin_is_discovered_and_declares_phase1_capabilities():
     assert platform_cls.name == "github"
     assert platform_cls.supported_identity_modes == ["mailbox"]
     assert platform_cls.supported_executors == ["headed", "headless"]
-    assert platform_cls(config=RegisterConfig(executor_type="headed")).build_protocol_mailbox_adapter() is None
+    assert "register_protocol" not in platform_cls.__dict__
 
     platforms = {item["name"]: item for item in list_platforms()}
     assert "github" in platforms
@@ -177,38 +178,134 @@ def test_github_plugin_is_discovered_and_declares_phase1_capabilities():
     assert platforms["github"]["supported_identity_modes"] == ["mailbox"]
 
 
-def test_github_adapter_otp_and_result_mapping():
-    platform = GithubPlatform(config=RegisterConfig(executor_type="headed"))
-    adapter = platform.build_browser_registration_adapter()
-    assert adapter.otp_spec is not None
-    assert adapter.otp_spec.keyword == "GitHub"
-    assert adapter.otp_spec.timeout == 180
-    assert adapter.otp_spec.code_pattern == r"\b(\d{6,8})\b"
-    assert adapter.use_captcha_for_mailbox is False
+@pytest.mark.parametrize("executor", ["headed", "headless"])
+@pytest.mark.parametrize("password", ["Gh1!secretpass", None])
+@pytest.mark.parametrize("options, keep_open, max_attempts", [
+    ({}, False, 8),
+    ({"keep_browser_on_failure": True, "github_max_sessions": "3"}, True, 3),
+    ({"github_max_sessions": 0}, False, 8),
+])
+def test_github_browser_registration_preserves_callbacks_password_and_account(
+    monkeypatch, executor, password, options, keep_open, max_attempts,
+):
+    generated = Mock(return_value="generated-password")
+    monkeypatch.setattr("platforms.github.plugin.generate_github_password", generated)
+    expected_password = password or generated.return_value
+    cookies = [{"name": "user_session", "value": "sess-1", "domain": ".github.com", "path": "/"}]
+    raw = {
+        "email": "registered@example.com", "password": "ignored", "username": "swiftotter1234",
+        "cookies": cookies, "cookie_names": ["user_session"], "browser_backend": "camoufox",
+        "account_overview": {"username": "swiftotter1234"},
+    }
+    worker = Mock()
+    builder = Mock(return_value=worker)
+    monkeypatch.setattr("platforms.github.browser_register.GithubBrowserRegister", builder)
+    phone = Mock()
+    monkeypatch.setattr("app.providers.provider_factory.build_phone_callbacks", phone)
+    captcha = Mock()
+    monkeypatch.setattr("app.platforms.registration_env.RegistrationEnv.get_captcha", captcha)
+    settings = {"fixture-setting": "fixture-value"}
+    monkeypatch.setattr("app.platforms.registration_env.config_store.get_all", lambda: settings)
+    mailbox_account = SimpleNamespace(email="user@example.com", external_id="mail-id", extra={})
+    mailbox = Mock(provider_key="fixture-mail")
+    mailbox.acquire_mailbox.return_value = mailbox_account
+    mailbox.get_current_ids.return_value = {"before"}
+    mailbox.wait_for_code.return_value = "123456"
+    logs = []
 
-    ctx = SimpleNamespace(password="Gh1!secretpass", extra={})
-    result = adapter.result_mapper(
-        ctx,
-        {
-            "email": "user@example.com",
-            "password": "ignored",
-            "username": "swiftotter1234",
-            "session_cookie": "sess-1",
-            "cookies": [{"name": "user_session", "value": "sess-1", "domain": ".github.com", "path": "/"}],
-            "cookie_names": ["user_session"],
-            "browser_backend": "camoufox",
-            "account_overview": {"username": "swiftotter1234"},
+    def run(**kwargs):
+        assert builder.call_args.kwargs["otp_callback"]() == "123456"
+        builder.call_args.kwargs["log_fn"]("worker log")
+        return raw
+
+    worker.run.side_effect = run
+    account = RegistrationRunner().run(
+        "github", executor_type=executor, proxy="http://127.0.0.1:7890", password=password,
+        mailbox=mailbox, extra={"mail_provider": "fixture-mail", **options}, log_fn=logs.append,
+    )
+    builder.assert_called_once_with(
+        headless=executor == "headless", proxy="http://127.0.0.1:7890", otp_callback=ANY, log_fn=ANY,
+        executor_type=executor, keep_open_on_failure=keep_open, max_session_attempts=max_attempts,
+        browser_config=settings,
+    )
+    worker.run.assert_called_once_with(email="user@example.com", password=expected_password)
+    mailbox.wait_for_code.assert_called_once_with(
+        mailbox_account, keyword="GitHub", timeout=180, before_ids={"before"}, code_pattern=r"\b(\d{6,8})\b",
+    )
+    phone.assert_not_called()
+    captcha.assert_not_called()
+    if password:
+        generated.assert_not_called()
+    else:
+        generated.assert_called_once_with()
+    assert logs == [
+        "使用浏览器模式注册: user@example.com",
+        "GitHub risk tip: mail provider 'fixture-mail' may be rejected; prefer outlook_email_api",
+        "Waiting for GitHub launch code...", "GitHub launch code: 123456", "worker log",
+    ]
+    mail_snapshot = {
+        "provider": "fixture-mail", "email": "user@example.com", "external_id": "mail-id",
+        "extra": {"mailbox_provider_key": "fixture-mail"},
+    }
+    assert account == Account(
+        platform="github", email="registered@example.com", password=expected_password,
+        user_id="swiftotter1234", created_at=account.created_at,
+        extra={
+            "username": "swiftotter1234", "session_cookie": "sess-1",
+            "cookies": json.dumps(cookies, ensure_ascii=False), "cookie_names": ["user_session"],
+            "browser_backend": "camoufox", "account_overview": raw["account_overview"],
+            "identity": {
+                "identity_provider": "mailbox", "resolved_email": "user@example.com", "oauth_provider": "",
+                "chrome_user_data_dir": "", "chrome_cdp_url": "", "metadata": {}, "mailbox": mail_snapshot,
+            },
+            "verification_mailbox": mail_snapshot,
+            "provider_resources": [{
+                "provider_type": "mailbox", "provider_key": "fixture-mail", "resource_id": "mail-id",
+                "resource_value": "user@example.com", "credentials": mail_snapshot["extra"],
+            }],
         },
     )
-    assert result.email == "user@example.com"
-    assert result.password == "Gh1!secretpass"
-    assert result.token == ""
-    assert result.extra["username"] == "swiftotter1234"
-    assert result.extra["session_cookie"] == "sess-1"
-    assert json.loads(result.extra["cookies"])[0]["name"] == "user_session"
 
 
+@pytest.mark.parametrize("provider, normalized", [
+    (None, ""), ("", ""), ("   ", ""), ("outlook_email_api", ""),
+    (" OUTLOOK_EMAIL_API ", ""), (" Other_Mailbox ", "other_mailbox"),
+])
+def test_github_registration_risk_tip_conditions_and_exact_text(monkeypatch, provider, normalized):
+    worker = Mock()
+    worker.run.return_value = {}
+    monkeypatch.setattr("platforms.github.browser_register.GithubBrowserRegister", Mock(return_value=worker))
+    env = Mock(
+        executor_type="headless", headless=True, extra={"mail_provider": provider}, email="user@example.com",
+        password="supplied-password",
+    )
+    GithubPlatform().register_browser(env)
+    if normalized:
+        env.log.assert_called_once_with(
+            f"GitHub risk tip: mail provider '{normalized}' may be rejected; prefer outlook_email_api",
+        )
+    else:
+        env.log.assert_not_called()
+    env.phone_callback.assert_not_called()
 
+
+def test_github_registration_rejects_non_browser_executor_before_resources():
+    env = Mock(executor_type="protocol")
+    with pytest.raises(RuntimeError, match="^GitHub registration only supports headed/headless browser$"):
+        GithubPlatform().register_browser(env)
+    assert env.mock_calls == []
+
+
+def test_github_registration_preserves_worker_failure(monkeypatch):
+    failure = RuntimeError("signup failed")
+    worker = Mock()
+    worker.run.side_effect = failure
+    monkeypatch.setattr("platforms.github.browser_register.GithubBrowserRegister", Mock(return_value=worker))
+    env = Mock(executor_type="headless", headless=True, extra={})
+    with pytest.raises(RuntimeError) as raised:
+        GithubPlatform().register_browser(env)
+    assert raised.value is failure
+    env.phone_callback.assert_not_called()
 
 def test_password_and_username_generators():
     password = generate_github_password()

@@ -5,9 +5,9 @@ import json
 import secrets
 import string
 
-from platforms.registration import BrowserRegistrationAdapter, OtpSpec, RegistrationResult
+from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
+from platforms.base import BasePlatform, RegisterConfig
 from platforms.github.account_status import GithubAccountStatusClient, extract_session_cookie
 from platforms.github.errors import TemporaryUpstreamError
 from platforms import register
@@ -51,16 +51,13 @@ class GithubPlatform(BasePlatform):
     supported_identity_modes = ["mailbox"]
     supported_executors = ["headed", "headless"]
 
-    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
+    def __init__(self, config: RegisterConfig = None):
         # Status checks construct platforms with the default protocol executor.
         # GitHub only registers via headed browser, so normalize check-only configs.
         super().__init__(config)
-        self.mailbox = mailbox
         self._last_check_overview: dict = {}
 
-    def _prepare_registration_password(self, password: str | None) -> str | None:
-        if password:
-            return password
+    def default_password(self) -> str:
         return generate_github_password()
 
     def _map_github_result(self, result: dict, *, password: str = "") -> RegistrationResult:
@@ -93,46 +90,37 @@ class GithubPlatform(BasePlatform):
             extra=extra,
         )
 
-    def _browser_preflight(self, ctx) -> None:
-        executor = str(ctx.executor_type or "").strip().lower()
+    def register_browser(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        executor = str(env.executor_type or "").strip().lower()
         if executor not in {"headed", "headless"}:
             raise RuntimeError("GitHub registration only supports headed/headless browser")
-        mail_provider = str((ctx.extra or {}).get("mail_provider") or "").strip().lower()
+        mail_provider = str((env.extra or {}).get("mail_provider") or "").strip().lower()
         if mail_provider and mail_provider != "outlook_email_api":
-            ctx.log(
+            env.log(
                 f"GitHub risk tip: mail provider '{mail_provider}' may be rejected; "
                 "prefer outlook_email_api"
             )
 
-    def build_browser_registration_adapter(self):
-        return BrowserRegistrationAdapter(
-            result_mapper=lambda ctx, result: self._map_github_result(result, password=ctx.password or ""),
-            browser_worker_builder=lambda ctx, artifacts: __import__(
-                "platforms.github.browser_register",
-                fromlist=["GithubBrowserRegister"],
-            ).GithubBrowserRegister(
-                headless=(ctx.executor_type == "headless"),
-                proxy=ctx.proxy,
-                otp_callback=artifacts.otp_callback,
-                log_fn=ctx.log,
-                executor_type=ctx.executor_type,
-                keep_open_on_failure=bool((ctx.extra or {}).get("keep_browser_on_failure")),
-                max_session_attempts=int((ctx.extra or {}).get("github_max_sessions", 8) or 8),
-                browser_config=self._get_config_all(),
-            ),
-            browser_register_runner=lambda worker, ctx, artifacts: worker.run(
-                email=ctx.identity.email or "",
-                password=ctx.password or "",
-            ),
-            otp_spec=OtpSpec(
+        from platforms.github.browser_register import GithubBrowserRegister
+
+        worker = GithubBrowserRegister(
+            headless=env.headless,
+            proxy=env.proxy,
+            otp_callback=env.otp_callback(
                 keyword="GitHub",
                 timeout=180,
                 code_pattern=r"\b(\d{6,8})\b",
                 wait_message="Waiting for GitHub launch code...",
                 success_label="GitHub launch code",
             ),
-            preflight=self._browser_preflight,
+            log_fn=env.log,
+            executor_type=env.executor_type,
+            keep_open_on_failure=bool((env.extra or {}).get("keep_browser_on_failure")),
+            max_session_attempts=int((env.extra or {}).get("github_max_sessions", 8) or 8),
+            browser_config=env.get_config_all(),
         )
+        result = worker.run(email=env.email or "", password=env.password or "")
+        return self._map_github_result(result, password=env.password or "")
 
     def check_valid(self, account: Account) -> bool:
         self._last_check_overview = {}

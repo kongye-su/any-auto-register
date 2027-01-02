@@ -253,24 +253,32 @@ PROTOCOL_WORKERS = {
 
 def _run_registration(platform_name, *, executor_type, identity_provider, email, password,
                       extra, mailbox, phone_factory, captcha_factory, config_map, logs):
-    from platforms import get
-    from platforms.base import RegisterConfig
+    from unittest.mock import patch
 
-    config = RegisterConfig(
-        executor_type=executor_type,
-        captcha_solver=extra.get("captcha_solver", "auto"),
-        proxy=PROXY,
-        extra={**extra, "identity_provider": identity_provider, "mail_provider": MAIL_PROVIDER},
-        phone_callbacks=phone_factory,
-        captcha_factory=captcha_factory,
-        captcha_keys=lambda: [CAPTCHA_KEY],
-        captcha_configured=lambda key, settings: key == CAPTCHA_KEY,
-        config_getter=config_map.get,
-        config_all=lambda: config_map,
-    )
-    platform = get(platform_name)(config, mailbox=mailbox)
-    platform.set_logger(logs.append)
-    return platform.register(email=email, password=password)
+    from app.platforms.registration_runner import RegistrationRunner
+    from app.providers import provider_factory
+    from db.config_store import config_store
+
+    merged_extra = {**extra, "identity_provider": identity_provider, "mail_provider": MAIL_PROVIDER}
+    with (
+        patch.object(provider_factory, "build_phone_callbacks", side_effect=phone_factory),
+        patch.object(provider_factory, "create_captcha_solver", side_effect=captcha_factory),
+        patch.object(provider_factory, "enabled_captcha_keys", return_value=[CAPTCHA_KEY]),
+        patch.object(provider_factory, "has_captcha_configured", side_effect=lambda key, settings: key == CAPTCHA_KEY),
+        patch.object(config_store, "get", side_effect=config_map.get),
+        patch.object(config_store, "get_all", return_value=config_map),
+    ):
+        return RegistrationRunner().run(
+            platform_name,
+            executor_type=executor_type,
+            captcha_solver=extra.get("captcha_solver", "auto"),
+            proxy=PROXY,
+            extra=merged_extra,
+            email=email,
+            password=password,
+            mailbox=mailbox,
+            log_fn=logs.append,
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -403,7 +411,10 @@ def _stub_registration(monkeypatch, platform, executor, identity, inputs, failur
     if executor != "protocol":
         def initialize(instance, kwargs):
             def run(**values):
-                inputs.resources.phone.factory.assert_called_once()
+                if platform in BROWSER_PHONE_CALLBACK:
+                    inputs.resources.phone.factory.assert_called_once()
+                else:
+                    inputs.resources.phone.factory.assert_not_called()
                 inputs.resources.phone.cleanup.assert_not_called()
                 run_callbacks(kwargs)
                 if "phone_callback" in kwargs:
@@ -571,11 +582,8 @@ def _assert_resources(inputs, platform, executor, identity, extra):
                          call.captcha_ready()]
         if protocol and platform in MANAGED_EXECUTOR:
             expected += [call.executor_created("ProtocolExecutor", proxy=PROXY), call.executor_enter(), call.executor_close()]
-        if not protocol:
-            expected.append(call.phone.factory(ANY))
-            if platform in BROWSER_PHONE_CALLBACK:
-                expected.append(call.phone.request())
-            expected.append(call.phone.cleanup())
+        if not protocol and platform in BROWSER_PHONE_CALLBACK:
+            expected += [call.phone.factory(ANY), call.phone.request(), call.phone.cleanup()]
     assert inputs.resources.mock_calls == expected
     if inputs.resources.phone.factory.called:
         ctx, = inputs.resources.phone.factory.call_args.args
@@ -665,15 +673,12 @@ def test_registration_rejects_mode(registration_inputs, platform, executor, iden
         error = NotImplementedError
         modes = ["mailbox", "oauth_browser"] if oauth_executors else ["mailbox"]
         message = f"{display} 暂不支持 identity_provider='{identity}'，当前支持: {modes}"
-    elif executor == "protocol":
-        error = RuntimeError
-        message = "Tavily 当前仅浏览器模式支持 oauth_browser，请使用 executor_type=headed"
     elif platform == "chatgpt":
         error = BrowserReuseRequiredError
         message = "ChatGPT 无头 OAuth 需要配置 chrome_user_data_dir 或 chrome_cdp_url，以便复用本机已登录的浏览器会话"
     else:
         error = RegistrationUnsupportedError
-        message = f"{display} 当前 OAuth 仅支持 executor_type=headed"
+        message = f"{display} 当前 OAuth 仅支持 executor_type={', '.join(oauth_executors)}"
 
     with pytest.raises(error) as caught:
         _run_registration(platform, executor_type=executor, identity_provider=identity, **registration_inputs.arguments)
@@ -779,11 +784,13 @@ def test_registration_cleans_up_after_worker_failure(monkeypatch, registration_i
 
 
 def test_registration_rejects_unconfigured_captcha(registration_inputs):
+    from platforms.registration import CaptchaConfigurationError
+
     inputs = registration_inputs
     inputs.arguments["extra"]["captcha_solver"] = "missing-provider"
-    with pytest.raises(RuntimeError) as caught:
+    with pytest.raises(CaptchaConfigurationError) as caught:
         _run_registration("tavily", executor_type="protocol", identity_provider="mailbox", **inputs.arguments)
-    assert type(caught.value) is RuntimeError
+    assert type(caught.value) is CaptchaConfigurationError
     assert str(caught.value) == "missing-provider 未配置，无法创建验证码解决器"
     assert inputs.mailbox.mock_calls == [call.acquire_mailbox(), call.get_current_ids(inputs.mailbox_account)]
     assert inputs.resources.mock_calls == []

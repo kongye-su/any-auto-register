@@ -1,8 +1,7 @@
 """Trae.ai 平台插件"""
-from platforms.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
-from platforms.registration.helpers import resolve_timeout
+from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
+from platforms.base import BasePlatform
 from platforms import register
 
 
@@ -15,19 +14,16 @@ class TraePlatform(BasePlatform):
     supported_executors = ["protocol", "headless", "headed"]
     supported_identity_modes = ["mailbox", "oauth_browser"]
     supported_oauth_providers = ["google", "microsoft"]
+    oauth_executors = ("protocol", "headed")
     capabilities = ["get_user_info", "get_cashier_url"]
 
-    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
-        super().__init__(config)
-        self.mailbox = mailbox
+    def default_password(self) -> str:
+        return ""
 
-    def _prepare_registration_password(self, password: str | None) -> str | None:
-        return password or ""
-
-    def _map_trae_result(self, result: dict, *, password: str = "") -> RegistrationResult:
+    def _map_trae_result(self, result: dict) -> RegistrationResult:
         return RegistrationResult(
             email=result["email"],
-            password=password or result.get("password", ""),
+            password=result.get("password", ""),
             user_id=result.get("user_id", ""),
             token=result.get("token", ""),
             region=result.get("region", ""),
@@ -39,59 +35,60 @@ class TraePlatform(BasePlatform):
             },
         )
 
-    def _run_protocol_oauth(self, ctx) -> dict:
+    def register_protocol(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        from platforms.trae.core import TraeRegister, _rand_password
+
+        otp_callback = env.otp_callback()
+        client = TraeRegister(executor=env.get_executor(), log_fn=env.log)
+        email = env.email
+        password = env.password or _rand_password()
+        client.step1_region()
+        client.step2_send_code(email)
+        otp = otp_callback() if otp_callback else input("OTP: ")
+        if not otp:
+            raise RuntimeError("未获取到验证码")
+        env.log(f"验证码: {otp}")
+        user_id = client.step3_register(email, password, otp)
+        client.step4_trae_login()
+        token = client.step5_get_token()
+        result = client.step6_check_login()
+        cashier_url = client.step7_create_order(token)
+        return self._map_trae_result({
+            "email": email,
+            "password": password,
+            "user_id": user_id,
+            "token": token,
+            "region": result.get("Region", ""),
+            "cashier_url": cashier_url,
+            "ai_pay_host": result.get("AIPayHost", ""),
+        })
+
+    def register_browser(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        from platforms.trae.browser_register import TraeBrowserRegister
+
+        worker = TraeBrowserRegister(
+            headless=env.headless,
+            proxy=env.proxy,
+            otp_callback=env.otp_callback(),
+            log_fn=env.log,
+        )
+        result = worker.run(email=env.email or "", password=env.password or "")
+        return self._map_trae_result(result)
+
+    def register_oauth(self, env: RegistrationEnvProtocol) -> RegistrationResult:
         from platforms.trae.browser_oauth import register_with_browser_oauth
 
-        return register_with_browser_oauth(
-            proxy=ctx.proxy,
-            oauth_provider=ctx.identity.oauth_provider,
-            email_hint=ctx.identity.email,
-            timeout=resolve_timeout(ctx.extra, ("browser_oauth_timeout", "manual_oauth_timeout"), 300),
-            log_fn=ctx.log,
-            headless=(ctx.executor_type == "headless"),
-            chrome_user_data_dir=ctx.identity.chrome_user_data_dir,
-            chrome_cdp_url=ctx.identity.chrome_cdp_url,
+        result = register_with_browser_oauth(
+            proxy=env.proxy,
+            oauth_provider=env.oauth_provider,
+            email_hint=env.email,
+            timeout=env.timeout("browser_oauth_timeout", "manual_oauth_timeout", default=300),
+            log_fn=env.log,
+            headless=env.headless,
+            chrome_user_data_dir=env.chrome_user_data_dir,
+            chrome_cdp_url=env.chrome_cdp_url,
         )
-
-    def build_browser_registration_adapter(self):
-        return BrowserRegistrationAdapter(
-            result_mapper=lambda ctx, result: self._map_trae_result(result),
-            browser_worker_builder=lambda ctx, artifacts: __import__("platforms.trae.browser_register", fromlist=["TraeBrowserRegister"]).TraeBrowserRegister(
-                headless=(ctx.executor_type == "headless"),
-                proxy=ctx.proxy,
-                otp_callback=artifacts.otp_callback,
-                log_fn=ctx.log,
-            ),
-            browser_register_runner=lambda worker, ctx, artifacts: worker.run(
-                email=ctx.identity.email or "",
-                password=ctx.password or "",
-            ),
-            oauth_runner=self._run_protocol_oauth,
-            capability=RegistrationCapability(oauth_allowed_executor_types=("headed",)),
-            otp_spec=OtpSpec(wait_message="等待验证码..."),
-        )
-
-    def build_protocol_oauth_adapter(self):
-        return ProtocolOAuthAdapter(
-            oauth_runner=self._run_protocol_oauth,
-            result_mapper=lambda ctx, result: self._map_trae_result(result),
-        )
-
-    def build_protocol_mailbox_adapter(self):
-        return ProtocolMailboxAdapter(
-            result_mapper=lambda ctx, result: self._map_trae_result(result),
-            worker_builder=lambda ctx, artifacts: __import__("platforms.trae.protocol_mailbox", fromlist=["TraeProtocolMailboxWorker"]).TraeProtocolMailboxWorker(
-                executor=artifacts.executor,
-                log_fn=ctx.log,
-            ),
-            register_runner=lambda worker, ctx, artifacts: worker.run(
-                email=ctx.identity.email,
-                password=ctx.password,
-                otp_callback=artifacts.otp_callback,
-            ),
-            otp_spec=OtpSpec(wait_message="等待验证码..."),
-            use_executor=True,
-        )
+        return self._map_trae_result(result)
 
     def check_valid(self, account: Account) -> bool:
         return bool(account.token)

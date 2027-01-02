@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import random
+import re
 
-from platforms.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, RegistrationResult
-from platforms.registration.helpers import resolve_timeout
+from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
+from platforms.base import BasePlatform
 from platforms import register
 from platforms.windsurf.core import load_windsurf_account_state
 
@@ -68,10 +68,6 @@ class WindsurfPlatform(BasePlatform):
         },
     }
 
-    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
-        super().__init__(config)
-        self.mailbox = mailbox
-
     def _map_windsurf_result(self, result: dict) -> RegistrationResult:
         overview = dict(result.get("account_overview") or {})
         return RegistrationResult(
@@ -91,63 +87,93 @@ class WindsurfPlatform(BasePlatform):
             },
         )
 
-    def build_protocol_mailbox_adapter(self):
-        def _build_worker(ctx, artifacts):
-            from platforms.windsurf.protocol_mailbox import WindsurfProtocolMailboxWorker
-
-            return WindsurfProtocolMailboxWorker(proxy=ctx.proxy, log_fn=ctx.log)
-
-        def _run_worker(worker, ctx, artifacts):
-            return worker.run(
-                email=ctx.identity.email,
-                password=ctx.password or "",
-                name=str(ctx.extra.get("name") or _default_name(ctx.identity.email)),
-                otp_callback=artifacts.otp_callback,
-            )
-
-        return ProtocolMailboxAdapter(
-            result_mapper=lambda ctx, result: self._map_windsurf_result(result),
-            worker_builder=_build_worker,
-            register_runner=_run_worker,
-            otp_spec=OtpSpec(
-                keyword="Windsurf",
-                code_pattern=r"\b(\d{6})\b",
-                wait_message="等待 Windsurf 邮箱验证码...",
-                success_label="验证码",
-                timeout=resolve_timeout(self.config.extra or {}, ("otp_timeout",), 120),
-            ),
+    @staticmethod
+    def _registration_otp_callback(env: RegistrationEnvProtocol):
+        return env.otp_callback(
+            keyword="Windsurf",
+            code_pattern=r"\b(\d{6})\b",
+            wait_message="等待 Windsurf 邮箱验证码...",
+            timeout=env.timeout("otp_timeout", default=120),
         )
 
-    def build_browser_registration_adapter(self):
-        def _build_worker(ctx, artifacts):
-            from platforms.windsurf.browser_register import WindsurfBrowserRegister
+    def register_protocol(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        from platforms.windsurf.core import WindsurfClient
 
-            return WindsurfBrowserRegister(
-                headless=(ctx.executor_type == "headless"),
-                proxy=ctx.proxy,
-                otp_callback=artifacts.otp_callback,
-                log_fn=ctx.log,
-            )
+        otp_callback = self._registration_otp_callback(env)
+        client = WindsurfClient(proxy=env.proxy, log_fn=env.log)
+        email = env.email
+        password = env.password or ""
+        name = str(env.extra.get("name") or _default_name(email))
+        if not otp_callback:
+            raise RuntimeError("otp_callback is required")
 
-        def _run_worker(worker, ctx, artifacts):
-            return worker.run(
-                email=ctx.identity.email,
-                password=ctx.password or "",
-                name=str(ctx.extra.get("name") or _default_name(ctx.identity.email)),
-            )
+        try:
+            client.fetch_connections(email)
+            client.check_user_login_method(email)
+        except Exception as exc:
+            env.log(f"Windsurf 注册预检失败，继续尝试邮箱验证码流程: {exc}")
 
-        return BrowserRegistrationAdapter(
-            result_mapper=lambda ctx, result: self._map_windsurf_result(result),
-            browser_worker_builder=_build_worker,
-            browser_register_runner=_run_worker,
-            otp_spec=OtpSpec(
-                keyword="Windsurf",
-                code_pattern=r"\b(\d{6})\b",
-                wait_message="等待 Windsurf 邮箱验证码...",
-                success_label="验证码",
-                timeout=resolve_timeout(self.config.extra or {}, ("otp_timeout",), 120),
-            ),
+        verification_token = client.start_email_signup(email)
+        raw_code = str(otp_callback() or "")
+        match = re.search(r"\b(\d{6})\b", raw_code)
+        if not match:
+            raise RuntimeError(f"无法从邮件内容中提取 Windsurf 6 位验证码: {raw_code[:200]}")
+        code = match.group(1)
+        env.log(f"获取 Windsurf 验证码: {code}")
+
+        complete = client.complete_email_signup(
+            email=email,
+            verification_token=verification_token,
+            code=code,
+            password=password,
+            name=name,
         )
+        auth_token = str(complete.get("token") or "")
+        auth = client.post_auth(auth_token)
+        session_token = auth["session_token"]
+        account_id = auth.get("account_id", "")
+        org_id = auth.get("org_id", "")
+        state = client.load_account_state(
+            session_token=session_token,
+            account_id=account_id,
+            org_id=org_id,
+            fallback_email=email,
+        )
+        summary = dict(state.get("summary") or {})
+        overview = dict(summary.get("account_overview") or {})
+        env.log(
+            f"Windsurf 注册成功: {email} "
+            f"plan={overview.get('plan_name', 'unknown')} "
+            f"quota={overview.get('remaining_credits', '-')}"
+        )
+        return self._map_windsurf_result({
+            "email": str(complete.get("email") or email),
+            "password": password,
+            "name": name,
+            "user_id": str(complete.get("user_id") or (overview.get("remote_user") or {}).get("user_id") or ""),
+            "auth_token": auth_token,
+            "session_token": session_token,
+            "account_id": account_id,
+            "org_id": org_id,
+            "account_overview": overview,
+            "state_summary": summary,
+        })
+
+    def register_browser(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        from platforms.windsurf.browser_register import WindsurfBrowserRegister
+
+        worker = WindsurfBrowserRegister(
+            headless=env.headless,
+            proxy=env.proxy,
+            otp_callback=self._registration_otp_callback(env),
+            log_fn=env.log,
+        )
+        result = worker.run(
+            email=env.email,
+            password=env.password or "",
+            name=str(env.extra.get("name") or _default_name(env.email)),
+        )
+        return self._map_windsurf_result(result)
 
     def _load_state(self, account: Account) -> dict:
         return load_windsurf_account_state(

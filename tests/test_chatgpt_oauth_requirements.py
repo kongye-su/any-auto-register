@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
-from platforms.base import RegisterConfig
+from app.platforms.registration_runner import RegistrationRunner
 from platforms.chatgpt import browser_register as browser_register_module
+from platforms.chatgpt import register as registration_module
 from platforms.chatgpt.plugin import (
     ChatGPTPlatform,
     _assert_complete_oauth_callback,
-    _generate_chatgpt_registration_password,
 )
 
 
@@ -34,7 +35,7 @@ def test_assert_complete_oauth_callback_rejects_partial_payload():
 
 def test_generate_chatgpt_registration_password_meets_openai_strength_requirements():
     for _ in range(8):
-        password = _generate_chatgpt_registration_password()
+        password = ChatGPTPlatform().default_password()
         assert len(password) >= 12
         assert any(ch.islower() for ch in password)
         assert any(ch.isupper() for ch in password)
@@ -42,30 +43,38 @@ def test_generate_chatgpt_registration_password_meets_openai_strength_requiremen
         assert any(ch in ",._!@#" for ch in password)
 
 
-def test_chatgpt_platform_preserves_user_supplied_password():
-    platform = object.__new__(ChatGPTPlatform)
-    assert platform._prepare_registration_password("Secret123!") == "Secret123!"
-
-
-def test_protocol_mailbox_mapper_rejects_partial_oauth_result():
-    platform = object.__new__(ChatGPTPlatform)
-    platform.mailbox = None
-    platform.config = RegisterConfig()
-    adapter = ChatGPTPlatform.build_protocol_mailbox_adapter(platform)
-    ctx = SimpleNamespace(password="Secret123!", proxy=None, log=lambda message: None)
-    result = SimpleNamespace(
-        email="user@example.com",
-        password="Secret123!",
+@pytest.mark.parametrize("complete", [True, False], ids=["complete", "missing-tokens"])
+def test_protocol_mailbox_registration_checks_oauth_and_preserves_password(monkeypatch, complete):
+    email = "user@example.com"
+    supplied = "supplied-" + "value"
+    mailbox = Mock()
+    mailbox.acquire_mailbox.return_value = SimpleNamespace(email=email, external_id="mailbox-id", extra={})
+    mailbox.get_current_ids.return_value = set()
+    engine = Mock()
+    engine.run.return_value = SimpleNamespace(
+        success=True,
+        email=email,
+        password="",
         account_id="acct_123",
         access_token="at_123",
-        refresh_token="",
-        id_token="",
-        session_token="sess_123",
+        refresh_token="rt_123" if complete else "",
+        id_token="id_123" if complete else "",
+        session_token="",
         workspace_id="",
     )
+    monkeypatch.setattr(registration_module, "RegistrationEngine", Mock(return_value=engine))
 
-    with pytest.raises(RuntimeError, match="完整 OAuth callback"):
-        adapter.result_mapper(ctx, result)
+    runner = RegistrationRunner()
+    if complete:
+        account = runner.run("chatgpt", executor_type="protocol", mailbox=mailbox, password=supplied)
+        assert account.password == supplied
+    else:
+        with pytest.raises(RuntimeError, match="完整 OAuth callback，缺少: refresh_token, id_token"):
+            runner.run("chatgpt", executor_type="protocol", mailbox=mailbox, password=supplied)
+
+    engine.run.assert_called_once_with()
+    assert engine.email == email
+    assert engine.password == supplied
 
 
 def test_browser_register_run_rejects_session_fallback(monkeypatch):

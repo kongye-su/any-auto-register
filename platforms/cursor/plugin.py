@@ -1,8 +1,7 @@
 """Cursor 平台插件"""
-from platforms.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
-from platforms.registration.helpers import resolve_timeout
+from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
+from platforms.base import BasePlatform
 from platforms.cursor.core import UA, CURSOR
 from platforms import register
 
@@ -15,6 +14,7 @@ class CursorPlatform(BasePlatform):
     allowed_plans = ("unknown",)
     supported_executors = ["protocol", "headless", "headed"]
     supported_identity_modes = ["mailbox"]
+    oauth_headless_requires_reuse = True
     protocol_captcha_order = ("2captcha", "capsolver", "auto")
 
     # Declarative capabilities
@@ -23,12 +23,8 @@ class CursorPlatform(BasePlatform):
         "generate_link",    # Generate trial link
     ]
 
-    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
-        super().__init__(config)
-        self.mailbox = mailbox
-
-    def _prepare_registration_password(self, password: str | None) -> str | None:
-        return password
+    def default_password(self) -> None:
+        return None
 
     def _map_mailbox_result(self, result: dict) -> RegistrationResult:
         return RegistrationResult(
@@ -38,72 +34,45 @@ class CursorPlatform(BasePlatform):
             status=AccountStatus.REGISTERED,
         )
 
-    def _map_oauth_result(self, result: dict) -> RegistrationResult:
-        return RegistrationResult(
-            email=result["email"],
-            password="",
-            token=result.get("token", ""),
-            status=AccountStatus.REGISTERED,
-            extra={"user_info": result.get("user_info", {})},
-        )
+    def register_protocol(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        from platforms.cursor.core import CursorRegister, _rand_password
 
-    def _run_browser_oauth(self, ctx) -> dict:
-        from platforms.cursor.browser_oauth import register_with_browser_oauth
+        captcha = env.get_captcha()
+        otp_callback = env.otp_callback()
+        client = CursorRegister(proxy=env.proxy, log_fn=env.log)
+        email = env.email
+        password = env.password or _rand_password()
+        env.log(f"邮箱: {email}")
+        env.log("Step1: 获取 session...")
+        state_encoded, _ = client.step1_get_session()
+        env.log("Step2: 提交邮箱...")
+        client.step2_submit_email(email, state_encoded)
+        env.log("Step3: 提交密码 + Turnstile...")
+        client.step3_submit_password(password, email, state_encoded, captcha)
+        env.log("等待 OTP 邮件...")
+        otp = otp_callback() if otp_callback else input("OTP: ")
+        if not otp:
+            raise RuntimeError("未获取到验证码")
+        env.log(f"验证码: {otp}")
+        env.log("Step4: 提交 OTP...")
+        auth_code = client.step4_submit_otp(otp, email, state_encoded)
+        env.log("Step5: 获取 Token...")
+        token = client.step5_get_token(auth_code, state_encoded)
+        return RegistrationResult(email=email, password=password, token=token, status=AccountStatus.REGISTERED)
 
-        return register_with_browser_oauth(
-            proxy=ctx.proxy,
-            oauth_provider=ctx.identity.oauth_provider,
-            email_hint=ctx.identity.email,
-            timeout=resolve_timeout(ctx.extra, ("browser_oauth_timeout", "manual_oauth_timeout"), 300),
-            log_fn=ctx.log,
-            headless=(ctx.executor_type == "headless"),
-            chrome_user_data_dir=ctx.identity.chrome_user_data_dir,
-            chrome_cdp_url=ctx.identity.chrome_cdp_url,
-        )
+    def register_browser(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        from platforms.cursor.browser_register import CursorBrowserRegister
 
-    def build_browser_registration_adapter(self):
-        return BrowserRegistrationAdapter(
-            result_mapper=lambda ctx, result: self._map_oauth_result(result) if ctx.identity.identity_provider == "oauth_browser" else self._map_mailbox_result(result),
-            browser_worker_builder=lambda ctx, artifacts: __import__("platforms.cursor.browser_register", fromlist=["CursorBrowserRegister"]).CursorBrowserRegister(
-                captcha=artifacts.captcha_solver,
-                headless=(ctx.executor_type == "headless"),
-                proxy=ctx.proxy,
-                otp_callback=artifacts.otp_callback,
-                phone_callback=artifacts.phone_callback,
-                log_fn=ctx.log,
-            ),
-            browser_register_runner=lambda worker, ctx, artifacts: worker.run(
-                email=ctx.identity.email,
-                password=ctx.password or "",
-            ),
-            oauth_runner=self._run_browser_oauth,
-            capability=RegistrationCapability(oauth_headless_requires_browser_reuse=True),
-            otp_spec=OtpSpec(wait_message="等待 Cursor 邮箱验证码...", success_label="验证码"),
-            use_captcha_for_mailbox=True,
+        worker = CursorBrowserRegister(
+            captcha=env.get_captcha(),
+            headless=env.headless,
+            proxy=env.proxy,
+            otp_callback=env.otp_callback(wait_message="等待 Cursor 邮箱验证码..."),
+            phone_callback=env.phone_callback(),
+            log_fn=env.log,
         )
-
-    def build_protocol_oauth_adapter(self):
-        return ProtocolOAuthAdapter(
-            oauth_runner=self._run_browser_oauth,
-            result_mapper=lambda ctx, result: self._map_oauth_result(result),
-        )
-
-    def build_protocol_mailbox_adapter(self):
-        return ProtocolMailboxAdapter(
-            result_mapper=lambda ctx, result: self._map_mailbox_result(result),
-            worker_builder=lambda ctx, artifacts: __import__("platforms.cursor.protocol_mailbox", fromlist=["CursorProtocolMailboxWorker"]).CursorProtocolMailboxWorker(
-                proxy=ctx.proxy,
-                log_fn=ctx.log,
-            ),
-            register_runner=lambda worker, ctx, artifacts: worker.run(
-                email=ctx.identity.email,
-                password=ctx.password,
-                otp_callback=artifacts.otp_callback,
-                captcha_solver=artifacts.captcha_solver,
-            ),
-            otp_spec=OtpSpec(wait_message="等待验证码..."),
-            use_captcha=True,
-        )
+        result = worker.run(email=env.email, password=env.password or "")
+        return self._map_mailbox_result(result)
 
     def check_valid(self, account: Account) -> bool:
         from curl_cffi import requests as curl_req

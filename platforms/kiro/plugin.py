@@ -1,8 +1,7 @@
 """Kiro 平台插件 - 基于 AWS Builder ID 注册"""
-from platforms.registration import BrowserRegistrationAdapter, OtpSpec, ProtocolMailboxAdapter, ProtocolOAuthAdapter, RegistrationCapability, RegistrationResult
-from platforms.registration.helpers import resolve_timeout
+from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
+from platforms.base import BasePlatform
 from platforms import register
 
 
@@ -14,6 +13,7 @@ class KiroPlatform(BasePlatform):
     allowed_plans = ("unknown",)
     supported_executors = ["protocol", "headless", "headed"]
     supported_identity_modes = ["mailbox"]
+    oauth_headless_requires_reuse = True
     protocol_captcha_order = ("2captcha", "capsolver", "auto")
 
     # Declarative capabilities
@@ -22,17 +22,13 @@ class KiroPlatform(BasePlatform):
         "query_state",      # Query account state/quota
     ]
 
-    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
-        super().__init__(config)
-        self.mailbox = mailbox
+    def default_password(self) -> str:
+        return ""
 
-    def _prepare_registration_password(self, password: str | None) -> str | None:
-        return password or ""
-
-    def _map_kiro_result(self, result: dict, *, password: str = "", oauth_provider: str = "") -> RegistrationResult:
+    def _map_kiro_result(self, result: dict, *, oauth_provider: str = "") -> RegistrationResult:
         return RegistrationResult(
             email=result["email"],
-            password=password or result.get("password", ""),
+            password=result.get("password", ""),
             token=result.get("accessToken", ""),
             status=AccountStatus.REGISTERED,
             extra={
@@ -47,69 +43,48 @@ class KiroPlatform(BasePlatform):
             },
         )
 
-    def _run_protocol_oauth(self, ctx) -> dict:
+    def register_protocol(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        from platforms.kiro.protocol_mailbox import KiroProtocolMailboxWorker
+
+        otp_timeout = env.timeout("otp_timeout", default=120)
+        otp_callback = env.otp_callback(timeout=otp_timeout)
+        worker = KiroProtocolMailboxWorker(proxy=env.proxy, tag="KIRO", log_fn=env.log)
+        result = worker.run(
+            email=env.email,
+            password=env.password,
+            name=env.extra.get("name", "Kiro User"),
+            mail_token=getattr(env.identity.mailbox_account, "external_id", "") or None,
+            otp_timeout=otp_timeout,
+            otp_callback=otp_callback,
+        )
+        return self._map_kiro_result(result)
+
+    def register_browser(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        from platforms.kiro.browser_register import KiroBrowserRegister
+
+        worker = KiroBrowserRegister(
+            headless=env.headless,
+            proxy=env.proxy,
+            otp_callback=env.otp_callback(),
+            log_fn=env.log,
+        )
+        result = worker.run(email=env.email or "", password=env.password or "")
+        return self._map_kiro_result(result, oauth_provider=env.oauth_provider)
+
+    def register_oauth(self, env: RegistrationEnvProtocol) -> RegistrationResult:
         from platforms.kiro.browser_oauth import register_with_browser_oauth
 
-        return register_with_browser_oauth(
-            proxy=ctx.proxy,
-            oauth_provider=ctx.identity.oauth_provider,
-            email_hint=ctx.identity.email,
-            timeout=resolve_timeout(ctx.extra, ("browser_oauth_timeout", "manual_oauth_timeout"), 300),
-            log_fn=ctx.log,
-            headless=(ctx.executor_type == "headless"),
-            chrome_user_data_dir=ctx.identity.chrome_user_data_dir,
-            chrome_cdp_url=ctx.identity.chrome_cdp_url,
+        result = register_with_browser_oauth(
+            proxy=env.proxy,
+            oauth_provider=env.oauth_provider,
+            email_hint=env.email,
+            timeout=env.timeout("browser_oauth_timeout", "manual_oauth_timeout", default=300),
+            log_fn=env.log,
+            headless=env.headless,
+            chrome_user_data_dir=env.chrome_user_data_dir,
+            chrome_cdp_url=env.chrome_cdp_url,
         )
-
-    def build_browser_registration_adapter(self):
-        return BrowserRegistrationAdapter(
-            result_mapper=lambda ctx, result: self._map_kiro_result(result, oauth_provider=ctx.identity.oauth_provider),
-            browser_worker_builder=lambda ctx, artifacts: __import__("platforms.kiro.browser_register", fromlist=["KiroBrowserRegister"]).KiroBrowserRegister(
-                headless=(ctx.executor_type == "headless"),
-                proxy=ctx.proxy,
-                otp_callback=artifacts.otp_callback,
-                log_fn=ctx.log,
-            ),
-            browser_register_runner=lambda worker, ctx, artifacts: worker.run(
-                email=ctx.identity.email or "",
-                password=ctx.password or "",
-            ),
-            oauth_runner=self._run_protocol_oauth,
-            capability=RegistrationCapability(oauth_headless_requires_browser_reuse=True),
-            otp_spec=OtpSpec(wait_message="等待验证码..."),
-        )
-
-    def build_protocol_oauth_adapter(self):
-        return ProtocolOAuthAdapter(
-            oauth_runner=self._run_protocol_oauth,
-            result_mapper=lambda ctx, result: self._map_kiro_result(result, oauth_provider=ctx.identity.oauth_provider),
-        )
-
-    def build_protocol_mailbox_adapter(self):
-        def _build_worker(ctx, artifacts):
-            from platforms.kiro.protocol_mailbox import KiroProtocolMailboxWorker
-
-            return KiroProtocolMailboxWorker(proxy=ctx.proxy, tag="KIRO", log_fn=ctx.log)
-
-        def _run_worker(worker, ctx, artifacts):
-            return worker.run(
-                email=ctx.identity.email,
-                password=ctx.password,
-                name=ctx.extra.get("name", "Kiro User"),
-                mail_token=getattr(ctx.identity.mailbox_account, "external_id", "") or None,
-                otp_timeout=resolve_timeout(ctx.extra, ("otp_timeout",), 120),
-                otp_callback=artifacts.otp_callback,
-            )
-
-        return ProtocolMailboxAdapter(
-            result_mapper=lambda ctx, result: self._map_kiro_result(result),
-            worker_builder=_build_worker,
-            register_runner=_run_worker,
-            otp_spec=OtpSpec(
-                wait_message="等待验证码...",
-                timeout=resolve_timeout(self.config.extra or {}, ("otp_timeout",), 120),
-            ),
-        )
+        return self._map_kiro_result(result, oauth_provider=env.oauth_provider)
 
     def check_valid(self, account: Account) -> bool:
         """通过 refreshToken 检测账号是否有效"""

@@ -1,7 +1,7 @@
 """Cerebras Cloud 平台插件"""
 from core.schemas import Account, AccountStatus
-from platforms.base import BasePlatform, RegisterConfig, MailboxProtocol
-from platforms.registration import OtpSpec, ProtocolMailboxAdapter, RegistrationResult
+from platforms.base import BasePlatform
+from platforms.registration import RegistrationEnvProtocol, RegistrationResult
 from platforms import register
 
 
@@ -16,44 +16,33 @@ class CerebrasPlatform(BasePlatform):
     supported_oauth_providers = []
     capabilities = ["get_account_state"]
 
-    def __init__(self, config: RegisterConfig = None, mailbox: MailboxProtocol = None):
-        super().__init__(config)
-        self.mailbox = mailbox
-
-    def _prepare_registration_password(self, password: str | None) -> str | None:
-        # Cerebras uses passwordless auth (Stytch OTP)
+    def default_password(self) -> str:
         return ""
 
-    def _map_result(self, result: dict) -> RegistrationResult:
+    def register_protocol(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        from platforms.cerebras.core import CerebrasRegister
+
+        otp_callback = env.otp_callback(wait_message="等待验证码邮件...")
+        client = CerebrasRegister(executor=env.get_executor(), log_fn=env.log)
+        method_id = client.step1_send_otp(env.email)
+        otp = otp_callback() if otp_callback else input("OTP: ")
+        if not otp:
+            raise RuntimeError("未获取到验证码")
+        env.log(f"验证码: {otp}")
+
+        session = client.step2_verify_otp(env.email, otp, method_id)
+        api_key = client.step3_get_or_create_api_key()
+        env.log(f"API Key: {api_key[:20]}..." if api_key else "未获取到 API Key")
         return RegistrationResult(
-            email=result["email"],
+            email=env.email,
             password="",
-            user_id=result.get("user_id", ""),
+            user_id=session.get("user_id", ""),
             status=AccountStatus.REGISTERED,
             extra={
-                "api_key": result.get("api_key", ""),
-                "session_token": result.get("session_token", ""),
-                "session_jwt": result.get("session_jwt", ""),
+                "api_key": api_key,
+                "session_token": session.get("session_token", ""),
+                "session_jwt": session.get("session_jwt", ""),
             },
-        )
-
-    def build_protocol_mailbox_adapter(self):
-        return ProtocolMailboxAdapter(
-            result_mapper=lambda ctx, result: self._map_result(result),
-            worker_builder=lambda ctx, artifacts: __import__(
-                "platforms.cerebras.protocol_mailbox",
-                fromlist=["CerebrasProtocolMailboxWorker"],
-            ).CerebrasProtocolMailboxWorker(
-                executor=artifacts.executor,
-                log_fn=ctx.log,
-            ),
-            register_runner=lambda worker, ctx, artifacts: worker.run(
-                email=ctx.identity.email,
-                password="",
-                otp_callback=artifacts.otp_callback,
-            ),
-            otp_spec=OtpSpec(wait_message="等待验证码邮件..."),
-            use_executor=True,
         )
 
     def check_valid(self, account: Account) -> bool:
