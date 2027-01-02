@@ -1,7 +1,60 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Protocol
+
+from core.identity import IdentityMaterial
+
+if TYPE_CHECKING:
+    from platforms.base import CaptchaProtocol, MailboxProtocol
+    from platforms.executors.base import BaseExecutor
+
+
+class RegistrationEnvProtocol(Protocol):
+    platform_name: str
+    platform_display_name: str
+    executor_type: str
+    proxy: str | None
+    headless: bool
+    extra: dict[str, Any]
+    email: str
+    password: str | None
+    identity: IdentityMaterial
+    mailbox: MailboxProtocol | None
+    oauth_provider: str
+    chrome_user_data_dir: str
+    chrome_cdp_url: str
+    log_fn: Callable[[str], None]
+
+    def log(self, message: str) -> None: ...
+
+    def timeout(self, *keys: str, default: int) -> int: ...
+
+    def otp_callback(
+        self, *, keyword: str = "", timeout: int | None = None, code_pattern: str | None = None,
+        wait_message: str = "等待验证码...", success_label: str = "验证码",
+    ) -> Callable[[], str | None] | None: ...
+
+    def wait_otp(self, **kwargs: Any) -> str | None: ...
+
+    def link_callback(
+        self, *, keyword: str = "", timeout: int | None = None, wait_message: str = "等待验证链接邮件...",
+        success_label: str = "验证链接", preview_chars: int = 80,
+    ) -> Callable[[], str | None] | None: ...
+
+    def wait_link(self, **kwargs: Any) -> str | None: ...
+
+    def phone_callback(self) -> Callable[..., str] | None: ...
+
+    def get_captcha(self, provider_key: str | None = None) -> CaptchaProtocol: ...
+
+    def solve_turnstile(self, page_url: str, site_key: str) -> str: ...
+
+    def get_executor(self) -> BaseExecutor: ...
+
+    def get_config(self, key: str, default: str = "") -> str: ...
+
+    def get_config_all(self) -> dict[str, str]: ...
 
 
 @dataclass(slots=True)

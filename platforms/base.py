@@ -5,15 +5,20 @@ from typing import Any, Callable, Optional, Protocol
 import random
 import string
 
-from platforms.registration import (
-    BrowserRegistrationFlow,
-    ProtocolMailboxFlow,
-    ProtocolOAuthFlow,
-    RegistrationContext,
-    RegistrationResult,
-)
-from core.schemas import Account, AccountStatus, RefreshedTokens
-from core.mailbox_context import mailbox_context
+from platforms.registration import RegistrationEnvProtocol, RegistrationResult, RegistrationUnsupportedError
+from core.schemas import Account, RefreshedTokens
+
+
+def create_executor(executor_type: str, *, proxy: str | None = None):
+    if executor_type == "protocol":
+        from .executors.protocol import ProtocolExecutor
+
+        return ProtocolExecutor(proxy=proxy)
+    if executor_type in {"headless", "headed"}:
+        from .executors.playwright import PlaywrightExecutor
+
+        return PlaywrightExecutor(proxy=proxy, headless=executor_type == "headless")
+    raise ValueError(f"未知执行器类型: {executor_type}")
 
 
 class MailboxProtocol(Protocol):
@@ -26,7 +31,7 @@ class MailboxProtocol(Protocol):
         timeout: int = 120,
         before_ids: set | None = None,
         code_pattern: str | None = None,
-    ) -> str: ...
+    ) -> str | None: ...
 
     def get_current_ids(self, account: Any) -> set: ...
 
@@ -36,7 +41,7 @@ class MailboxProtocol(Protocol):
         keyword: str = "",
         timeout: int = 120,
         before_ids: set | None = None,
-    ) -> str: ...
+    ) -> str | None: ...
 
 
 class CaptchaProtocol(Protocol):
@@ -85,7 +90,7 @@ class RegisterConfig:
     captcha_factory: Callable[[str, dict], CaptchaProtocol] | None = None
     captcha_configured: Callable[[str, dict], bool] | None = None
     captcha_keys: Callable[[], list[str]] = field(default=list)
-    phone_callbacks: Callable[[RegistrationContext], tuple] | None = None
+    phone_callbacks: Callable[..., tuple] | None = None
     vision_providers: Callable[[dict], list[VisionProtocol]] | None = None
     proxy_pool: ProxyPoolProtocol | None = None
     config_getter: Callable[[str, str], str] | None = None
@@ -104,6 +109,8 @@ class BasePlatform(ABC):
     supported_oauth_providers: list = []
     allowed_plans: tuple[str, ...] = ("unknown",)
     protocol_captcha_order: tuple[str, ...] = ()
+    oauth_executors: tuple[str, ...] = ()
+    oauth_headless_requires_reuse: bool = False
     # Declarative capabilities - override in subclasses
     capabilities: list[str] = []
     # Per-capability label/param overrides - override in subclasses
@@ -155,80 +162,17 @@ class BasePlatform(ABC):
         chars = charset or (string.ascii_letters + string.digits + "!@#$")
         return "".join(random.choices(chars, k=length))
 
-    def _prepare_registration_password(self, password: str | None) -> str | None:
-        return password or self._make_random_password()
+    def default_password(self) -> str | None:
+        return self._make_random_password()
 
-    def _should_require_identity_email(self) -> bool:
-        return self._get_identity_provider_name() != "oauth_browser"
+    def register_protocol(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        raise RegistrationUnsupportedError(f"{self.display_name} 未实现协议邮箱注册适配器")
 
-    def _browser_registration_label(self, identity) -> str:
-        return getattr(identity, "email", "") or "(oauth)"
+    def register_browser(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        raise RegistrationUnsupportedError(f"{self.display_name} 未实现浏览器注册适配器")
 
-    def build_browser_registration_adapter(self):
-        return None
-
-    def build_protocol_mailbox_adapter(self):
-        return None
-
-    def build_protocol_oauth_adapter(self):
-        return None
-
-    def _account_from_registration_result(self, result: RegistrationResult) -> Account:
-        status = result.status or AccountStatus.REGISTERED
-        if isinstance(status, str):
-            try:
-                status = AccountStatus(status)
-            except Exception:
-                status = AccountStatus.REGISTERED
-        return Account(
-            platform=self.name,
-            email=result.email,
-            password=result.password,
-            user_id=result.user_id,
-            region=result.region,
-            token=result.token,
-            status=status,
-            trial_end_time=result.trial_end_time,
-            extra=dict(result.extra or {}),
-        )
-
-    def register(self, email: str = None, password: str = None) -> Account:
-        resolved_password = self._prepare_registration_password(password)
-        identity = self._resolve_identity(email, require_email=self._should_require_identity_email())
-        ctx = RegistrationContext(
-            platform_name=self.name,
-            platform_display_name=self.display_name,
-            platform=self,
-            identity=identity,
-            config=self.config,
-            email=email,
-            password=resolved_password,
-            log_fn=self.log,
-        )
-
-        if (self.config.executor_type or "") in ("headless", "headed"):
-            self.log(f"使用浏览器模式注册: {self._browser_registration_label(identity)}")
-            adapter = self.build_browser_registration_adapter()
-            if adapter is None:
-                raise NotImplementedError(f"{self.display_name} 未实现浏览器注册适配器")
-            result = BrowserRegistrationFlow(adapter).run(ctx)
-            return self._attach_identity_metadata(self._account_from_registration_result(result), identity)
-
-        if getattr(identity, "identity_provider", "") == "oauth_browser":
-            adapter = self.build_protocol_oauth_adapter()
-            if adapter is None:
-                raise RuntimeError(
-                    f"{self.display_name} 当前仅浏览器模式支持 oauth_browser，请使用受支持的浏览器执行器"
-                )
-            result = ProtocolOAuthFlow(adapter).run(ctx)
-            return self._attach_identity_metadata(self._account_from_registration_result(result), identity)
-
-        self.log(f"邮箱: {identity.email}")
-        adapter = self.build_protocol_mailbox_adapter()
-        if adapter is None:
-            raise NotImplementedError(f"{self.display_name} 未实现协议邮箱注册适配器")
-        result = ProtocolMailboxFlow(adapter).run(ctx)
-        return self._attach_identity_metadata(self._account_from_registration_result(result), identity)
+    def register_oauth(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        raise RegistrationUnsupportedError(f"{self.display_name} 未实现 OAuth 注册")
 
     @abstractmethod
     def check_valid(self, account: Account) -> bool:
@@ -367,17 +311,7 @@ class BasePlatform(ABC):
 
     def _make_executor(self):
         """根据 config 创建执行器"""
-        from .executors.protocol import ProtocolExecutor
-        t = self.config.executor_type
-        if t == "protocol":
-            return ProtocolExecutor(proxy=self.config.proxy)
-        elif t == "headless":
-            from .executors.playwright import PlaywrightExecutor
-            return PlaywrightExecutor(proxy=self.config.proxy, headless=True)
-        elif t == "headed":
-            from .executors.playwright import PlaywrightExecutor
-            return PlaywrightExecutor(proxy=self.config.proxy, headless=False)
-        raise ValueError(f"未知执行器类型: {t}")
+        return create_executor(self.config.executor_type, proxy=self.config.proxy)
 
     def _make_captcha(self, **kwargs):
         """根据 config 创建验证码解决器"""
@@ -492,79 +426,3 @@ class BasePlatform(ABC):
                 self.log(f"Turnstile provider 失败: {provider_key} -> {exc}")
 
         raise RuntimeError("；".join(errors))
-
-    def _get_identity_provider_name(self) -> str:
-        from core.identity import normalize_identity_provider
-        return normalize_identity_provider(self.config.extra.get("identity_provider", "mailbox"))
-
-    def _get_identity_provider(self):
-        from core.identity import create_identity_provider
-
-        mode = self._get_identity_provider_name()
-        if mode not in self.supported_identity_modes:
-            raise NotImplementedError(
-                f"{self.display_name} 暂不支持 identity_provider='{mode}'，"
-                f"当前支持: {self.supported_identity_modes}"
-            )
-        return create_identity_provider(
-            mode,
-            mailbox=getattr(self, "mailbox", None),
-            extra=self.config.extra,
-        )
-
-    def _resolve_identity(self, email: str = None, *, require_email: bool = True):
-        identity = self._get_identity_provider().resolve(email)
-        self._last_identity = identity
-        if require_email and not identity.email:
-            raise ValueError(
-                f"{self.display_name} 注册流程未获取到可用邮箱，"
-                f"请提供 email 或配置支持的 identity_provider"
-            )
-        return identity
-
-    def _build_identity_snapshot(self, identity) -> dict:
-        snapshot = {
-            "identity_provider": getattr(identity, "identity_provider", "") or "",
-            "resolved_email": getattr(identity, "email", "") or "",
-            "oauth_provider": getattr(identity, "oauth_provider", "") or "",
-            "chrome_user_data_dir": getattr(identity, "chrome_user_data_dir", "") or "",
-            "chrome_cdp_url": getattr(identity, "chrome_cdp_url", "") or "",
-            "metadata": dict(getattr(identity, "metadata", {}) or {}),
-        }
-        mailbox_account = getattr(identity, "mailbox_account", None)
-        if mailbox_account:
-            mailbox_extra = dict(getattr(mailbox_account, "extra", {}) or {})
-            snapshot["mailbox"] = {
-                "provider": mailbox_extra.get("mailbox_provider_key") or (self.config.extra or {}).get("mail_provider", ""),
-                "email": getattr(mailbox_account, "email", "") or "",
-                "external_id": str(getattr(mailbox_account, "external_id", "") or ""),
-                "extra": mailbox_context(mailbox_extra),
-            }
-        return snapshot
-
-    def _attach_identity_metadata(self, account: Account, identity=None) -> Account:
-        actual_identity = identity or getattr(self, "_last_identity", None)
-        if not actual_identity:
-            return account
-        extra = dict(account.extra or {})
-        identity_snapshot = self._build_identity_snapshot(actual_identity)
-        extra["identity"] = identity_snapshot
-        if identity_snapshot.get("mailbox"):
-            extra["verification_mailbox"] = identity_snapshot["mailbox"]
-        provider_resources = list(extra.get("provider_resources", []) or [])
-        if isinstance(identity_snapshot.get("mailbox"), dict):
-            resource = identity_snapshot["mailbox"]
-            mailbox_extra = resource.get("extra") or {}
-            provider_key = mailbox_extra.get("mailbox_provider_key") or resource.get("provider") or ""
-            if provider_key:
-                provider_resources.append({
-                    "provider_type": "mailbox",
-                    "provider_key": provider_key,
-                    "resource_id": resource.get("external_id") or "",
-                    "resource_value": resource.get("email") or "",
-                    "credentials": mailbox_context(mailbox_extra),
-                })
-        if provider_resources:
-            extra["provider_resources"] = provider_resources
-        account.extra = extra
-        return account

@@ -14,7 +14,7 @@ from .errors import (
     RegistrationUnsupportedError,
 )
 from .flows import BrowserRegistrationFlow, ProtocolMailboxFlow, ProtocolOAuthFlow
-from .models import RegistrationArtifacts, RegistrationCapability, RegistrationContext, RegistrationResult
+from .models import RegistrationArtifacts, RegistrationCapability, RegistrationContext, RegistrationEnvProtocol, RegistrationResult
 
 __all__ = [
     "BrowserRegistrationAdapter",
@@ -33,6 +33,7 @@ __all__ = [
     "RegistrationArtifacts",
     "RegistrationCapability",
     "RegistrationContext",
+    "RegistrationEnvProtocol",
     "RegistrationResult",
     "RegistrationUnsupportedError",
 ]
