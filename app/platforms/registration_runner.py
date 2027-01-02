@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from app.platforms.platform_runtime import PlatformRuntime
 from app.platforms.registration_env import RegistrationEnv
 from core.identity import IdentityMaterial, create_identity_provider, normalize_identity_provider
 from core.mailbox_context import mailbox_context
@@ -32,20 +31,18 @@ class RegistrationRunner:
         log_fn: Callable[[str], None] | None = None,
     ) -> Account:
         platform_class = get(platform_name)
-        config = PlatformRuntime.registration_config(
-            executor_type=executor_type, captcha_solver=captcha_solver, proxy=proxy, extra=dict(extra or {}),
-        )
-        platform = platform_class(config=config)
-        platform.set_logger(log_fn)
+        executor = platform_class.resolve_executor_type(executor_type, print)
+        platform = platform_class()
+        extra = dict(extra or {})
         password = password or platform.default_password()
 
-        mode = normalize_identity_provider(config.extra.get("identity_provider"))
+        mode = normalize_identity_provider(extra.get("identity_provider"))
         if mode not in platform.supported_identity_modes:
             raise NotImplementedError(
                 f"{platform.display_name} 暂不支持 identity_provider='{mode}'，"
                 f"当前支持: {platform.supported_identity_modes}"
             )
-        identity = create_identity_provider(mode, mailbox=mailbox, extra=config.extra).resolve(email)
+        identity = create_identity_provider(mode, mailbox=mailbox, extra=extra).resolve(email)
         is_oauth = identity.identity_provider == "oauth_browser"
         if not is_oauth and not identity.email:
             raise ValueError(
@@ -53,14 +50,13 @@ class RegistrationRunner:
                 "请提供 email 或配置支持的 identity_provider"
             )
 
-        executor = config.executor_type
         uses_browser = executor in ("headless", "headed")
-        if uses_browser:
-            platform.log(f"使用浏览器模式注册: {identity.email or '(oauth)'}")
-
         with RegistrationEnv(
-            platform, identity=identity, password=password, mailbox=mailbox, captcha_solver=captcha_solver,
+            platform, identity=identity, password=password, mailbox=mailbox,
+            executor_type=executor, captcha_solver=captcha_solver, proxy=proxy, extra=extra, log_fn=log_fn,
         ) as env:
+            if uses_browser:
+                env.log(f"使用浏览器模式注册: {identity.email or '(oauth)'}")
             if is_oauth:
                 if platform.oauth_executors and executor not in platform.oauth_executors:
                     allowed = ", ".join(platform.oauth_executors)
@@ -78,14 +74,14 @@ class RegistrationRunner:
                     raise IdentityResolutionError(f"{platform.display_name} 浏览器邮箱注册依赖 mailbox provider")
                 result = platform.register_browser(env)
             else:
-                platform.log(f"邮箱: {identity.email}")
+                env.log(f"邮箱: {identity.email}")
                 if not identity.has_mailbox:
                     raise IdentityResolutionError(
                         f"{platform.display_name} 注册流程依赖 mailbox provider，当前未获取到邮箱账号"
                     )
                 result = platform.register_protocol(env)
 
-        return _account_from_result(platform.name, result, identity, mail_provider=config.extra.get("mail_provider", ""))
+        return _account_from_result(platform.name, result, identity, mail_provider=extra.get("mail_provider", ""))
 
 
 def _account_from_result(

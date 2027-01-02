@@ -6,6 +6,7 @@ from sqlmodel import Session, select
 from app.tasks.task_handlers.account_check import _run_single_account_check, execute_account_check_task
 from core.schemas import Account
 from platforms.base import BasePlatform
+from platforms.operations import CheckResult, PlatformEnvProtocol
 from db.database import AccountModel, AccountStateModel, AccountSubscriptionModel, engine
 
 
@@ -55,11 +56,8 @@ def test_default_account_check_uses_check_valid(
         account_id = int(model.id or 0)
 
     class BooleanCheckPlatform(BasePlatform):
-        def __init__(self, config=None):
-            self.config = config
-
-        def check_valid(self, account: Account) -> bool:
-            return valid
+        def check_valid(self, account: Account, env: PlatformEnvProtocol) -> CheckResult:
+            return CheckResult(valid)
 
     monkeypatch.setattr("app.platforms.platform_runtime.get", lambda _platform: BooleanCheckPlatform)
 
@@ -80,20 +78,12 @@ def test_task_persists_overview_plan_and_lifecycle(monkeypatch):
         session.commit()
 
     class OverviewPlatform(BasePlatform):
-        def __init__(self, config=None):
-            self.config = config
-            self._last_check_overview = {}
-
-        def check_valid(self, account: Account) -> bool:
-            self._last_check_overview = {
+        def check_valid(self, account: Account, env: PlatformEnvProtocol) -> CheckResult:
+            return CheckResult(True, {
                 "plan": "super",
                 "lifecycle_status": "subscribed",
                 "check_source": "structured",
-            }
-            return True
-
-        def get_last_check_overview(self) -> dict:
-            return dict(self._last_check_overview)
+            })
 
     monkeypatch.setattr("app.platforms.platform_runtime.get", lambda _platform: OverviewPlatform)
     monkeypatch.setattr(

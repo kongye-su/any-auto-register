@@ -6,6 +6,7 @@ from app.platforms import registration_runner
 from app.providers import provider_factory
 from core.schemas import Account, AccountStatus
 from platforms.base import BasePlatform
+from platforms.operations import CheckResult
 from platforms.registration import (
     BrowserReuseRequiredError,
     CaptchaConfigurationError,
@@ -25,8 +26,8 @@ class FakePlatform(BasePlatform):
     supported_executors = ["protocol", "headless", "headed"]
     supported_identity_modes = ["mailbox", "oauth_browser"]
 
-    def check_valid(self, account):
-        return True
+    def check_valid(self, account, env):
+        return CheckResult(True)
 
     def default_password(self):
         return "generated-password"

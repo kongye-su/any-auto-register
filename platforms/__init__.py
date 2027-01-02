@@ -40,7 +40,7 @@ def list_platforms() -> list[dict]:
             "supported_executors": list(cls.supported_executors),
             "supported_identity_modes": list(cls.supported_identity_modes),
             "supported_oauth_providers": list(cls.supported_oauth_providers),
-            "capabilities": list(cls.capabilities),
+            "capabilities": [spec.id for spec in cls.actions] or list(getattr(cls, "capabilities", ())),
         }
         for cls in _registry.values()
     ]

@@ -1,12 +1,14 @@
 """平台插件基类"""
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from inspect import signature
 from typing import Any, Callable, Optional, Protocol
 import random
 import string
 
-from platforms.registration import RegistrationEnvProtocol, RegistrationResult, RegistrationUnsupportedError
 from core.schemas import Account, RefreshedTokens
+from platforms.operations import ActionResult, ActionSpec, CheckResult, PlatformEnvProtocol, build_account_overview
+from platforms.registration import RegistrationEnvProtocol, RegistrationResult, RegistrationUnsupportedError
 
 
 def create_executor(executor_type: str, *, proxy: str | None = None):
@@ -68,7 +70,7 @@ class OAuthWorker(Protocol):
 
 @dataclass
 class RegisterConfig:
-    """注册任务配置"""
+    """shortcut: GitHub and Grok still import this type, remove after Wave 7."""
     executor_type: str = "default"   # default | protocol | headless | headed
     captcha_solver: str = "auto"  # auto | <provider_key> | manual
     proxy: Optional[str] = None
@@ -80,6 +82,7 @@ class RegisterConfig:
     config_getter: Callable[[str, str], str] | None = None
     config_setter: Callable[[str, str], None] | None = None
     config_all: Callable[[], dict[str, str]] | None = None
+
 
 
 class BasePlatform(ABC):
@@ -95,18 +98,109 @@ class BasePlatform(ABC):
     protocol_captcha_order: tuple[str, ...] = ()
     oauth_executors: tuple[str, ...] = ()
     oauth_headless_requires_reuse: bool = False
-    # Declarative capabilities - override in subclasses
-    capabilities: list[str] = []
-    # Per-capability label/param overrides - override in subclasses
-    capability_overrides: dict[str, dict] = {}
+    actions: tuple[ActionSpec, ...] = ()
 
-    def __init__(self, config: RegisterConfig = None):
+    # shortcut: install the old API only on unported plugins, remove after Wave 7.
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if "check_valid" in cls.__dict__ and len(signature(cls.check_valid).parameters) == 2:
+            for name, method in vars(_LegacyPlugin).items():
+                if not name.startswith("__") and name not in cls.__dict__:
+                    setattr(cls, name, method)
+
+    def __init__(self, config: RegisterConfig | None = None):
+        if getattr(type(self), "log", None) is _LegacyPlugin.log:
+            _LegacyPlugin.__init__(self, config)
+
+    @classmethod
+    def resolve_executor_type(cls, requested: str, log_fn: Callable[[str], None] | None = None) -> str:
+        if requested == "default":
+            for candidate in ("protocol", "headless", "headed"):
+                if candidate in cls.supported_executors:
+                    if log_fn is not None:
+                        log_fn(f"[debug] executor_type default → {candidate}")
+                    return candidate
+            raise NotImplementedError(f"{cls.display_name} 未声明任何 supported_executors")
+        if requested not in cls.supported_executors:
+            raise NotImplementedError(
+                f"{cls.display_name} 暂不支持 '{requested}' 执行器，"
+                f"当前支持: {cls.supported_executors}"
+            )
+        return requested
+
+    @classmethod
+    def normalize_plan(cls, value: object) -> str:
+        candidate = str(value or "").strip()
+        return candidate if candidate in cls.allowed_plans else "unknown"
+
+    def default_password(self) -> str | None:
+        return "".join(random.choices(string.ascii_letters + string.digits + "!@#$", k=16))
+
+    def register_protocol(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        raise RegistrationUnsupportedError(f"{self.display_name} 未实现协议邮箱注册适配器")
+
+    def register_browser(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        raise RegistrationUnsupportedError(f"{self.display_name} 未实现浏览器注册适配器")
+
+    def register_oauth(self, env: RegistrationEnvProtocol) -> RegistrationResult:
+        raise RegistrationUnsupportedError(f"{self.display_name} 未实现 OAuth 注册")
+
+    @abstractmethod
+    def check_valid(self, account: Account, env: PlatformEnvProtocol) -> CheckResult:
+        """检测账号是否有效"""
+        ...
+
+    @classmethod
+    def get_platform_actions(cls) -> list[dict]:
+        return [
+            {"id": spec.id, "label": spec.label, "params": spec.params, "sync": spec.sync}
+            for spec in cls.actions
+        ]
+
+    def execute_action(self, action_id: str, account: Account, params: dict, env: PlatformEnvProtocol) -> ActionResult:
+        for spec in self.actions:
+            if action_id == spec.id or action_id in spec.aliases:
+                return spec.handler(self, account, params, env)
+        raise NotImplementedError(f"Platform {self.name} does not support action: {action_id}")
+
+    @classmethod
+    def on_registered(
+        cls,
+        account: Account,
+        log: Callable[[str], None],
+        *,
+        config: dict[str, str] | None = None,
+    ) -> None:
+        """Run platform-specific follow-up after the account is saved."""
+
+    @classmethod
+    def export_cpa(cls, credentials: dict) -> dict:
+        raise NotImplementedError(f"{cls.name} does not support CPA export")
+
+    @classmethod
+    def create_oauth_worker(cls, env: PlatformEnvProtocol) -> OAuthWorker:
+        raise NotImplementedError(f"{cls.name} does not support OAuth workers")
+
+    def refresh_lifecycle_tokens(
+        self, account: Account, env: PlatformEnvProtocol, *, for_cpa: bool = False,
+    ) -> RefreshedTokens | None:
+        """Return refreshed credentials, or None when the account cannot be refreshed."""
+        return None
+
+    def refresh_and_sync_cpa(
+        self, account: Account, tokens: RefreshedTokens, env: PlatformEnvProtocol,
+    ) -> tuple[str, str]:
+        """Validate refreshed credentials and report the CPA sync outcome."""
+        return "skipped", ""
+
+
+class _LegacyPlugin:
+    """Instance helpers for plugins that still implement the pre-Wave 7 API."""
+
+    def __init__(self, config: RegisterConfig | None):
         self.config = config or RegisterConfig()
         self._log_fn = print
-        self.config.executor_type = self.resolve_executor_type(self.config.executor_type, log=self.log)
-
-    def set_logger(self, logger):
-        self._log_fn = logger or print
+        self.config.executor_type = self.resolve_executor_type(self.config.executor_type)
 
     def log(self, message: str):
         self._log_fn(message)
@@ -124,161 +218,18 @@ class BasePlatform(ABC):
         return {}
 
     @classmethod
-    def resolve_executor_type(cls, requested: str, *, log: Callable[[str], None] = print) -> str:
-        if requested == "default":
-            for candidate in ("protocol", "headless", "headed"):
-                if candidate in cls.supported_executors:
-                    log(f"[debug] executor_type default → {candidate}")
-                    return candidate
-            raise NotImplementedError(f"{cls.display_name} 未声明任何 supported_executors")
-        if requested not in cls.supported_executors:
-            raise NotImplementedError(
-                f"{cls.display_name} 暂不支持 '{requested}' 执行器，"
-                f"当前支持: {cls.supported_executors}"
-            )
-        return requested
-
-    @classmethod
-    def normalize_plan(cls, value: object) -> str:
-        candidate = str(value or "").strip()
-        return candidate if candidate in cls.allowed_plans else "unknown"
-
-    def _make_random_password(self, length: int = 16, charset: Optional[str] = None) -> str:
-        chars = charset or (string.ascii_letters + string.digits + "!@#$")
-        return "".join(random.choices(chars, k=length))
-
-    def default_password(self) -> str | None:
-        return self._make_random_password()
-
-    def register_protocol(self, env: RegistrationEnvProtocol) -> RegistrationResult:
-        raise RegistrationUnsupportedError(f"{self.display_name} 未实现协议邮箱注册适配器")
-
-    def register_browser(self, env: RegistrationEnvProtocol) -> RegistrationResult:
-        raise RegistrationUnsupportedError(f"{self.display_name} 未实现浏览器注册适配器")
-
-    def register_oauth(self, env: RegistrationEnvProtocol) -> RegistrationResult:
-        raise RegistrationUnsupportedError(f"{self.display_name} 未实现 OAuth 注册")
-
-    @abstractmethod
-    def check_valid(self, account: Account) -> bool:
-        """检测账号是否有效"""
-        ...
-
-    def get_trial_url(self, account: Account) -> Optional[str]:
-        """生成试用激活链接（可选实现）"""
-        return None
-
-    @classmethod
-    def get_platform_actions(cls) -> list:
-        """
-        Return platform-supported extra operation list, each item format:
-        {"id": str, "label": str, "params": [{"key": str, "label": str, "type": str}]}
-
-        Class-level metadata only. Override on platform classes for custom actions.
-        Execution stays on execute_action (instance method).
-        """
-        return cls.get_capability_actions()
-
-    def execute_action(self, action_id: str, account: Account, params: dict) -> dict:
-        """
-        Execute platform-specific action, return {"ok": bool, "data": any, "error": str}
-        """
-        if action_id in self.capabilities:
-            return self._handle_capability(action_id, account, params)
-
-        raise NotImplementedError(f"Platform {self.name} does not support action: {action_id}")
-
-    def _handle_capability(self, capability_id: str, account: Account, params: dict) -> dict:
-        """Handle standard capabilities with default implementations."""
-        try:
-            if capability_id == "query_state":
-                return self._handle_query_state(account, params)
-            elif capability_id == "refresh_token":
-                return self._handle_refresh_token(account, params)
-            elif capability_id == "generate_link":
-                return self._handle_generate_link(account, params)
-            elif capability_id == "upload_cpa":
-                return self._handle_upload_cpa(account, params)
-            elif capability_id == "upload_tm":
-                return self._handle_upload_tm(account, params)
-            elif capability_id == "check_trial":
-                return self._handle_check_trial(account, params)
-            elif capability_id == "generate_link_browser":
-                return self._handle_generate_link_browser(account, params)
-            elif capability_id in {"generate_trial_link", "payment_link"}:
-                return self._handle_generate_link(account, params)
-            elif capability_id == "payment_link_browser":
-                return self._handle_generate_link_browser(account, params)
-            elif capability_id == "create_api_key":
-                return self._handle_create_api_key(account, params)
-            else:
-                return self._execute_platform_action(capability_id, account, params)
-        except NotImplementedError:
-            return {"ok": False, "error": f"Capability {capability_id} not implemented for {self.display_name}"}
-
-    def _execute_platform_action(self, action_id: str, account: Account, params: dict) -> dict:
-        """Override this method in platform classes for custom actions."""
-        raise NotImplementedError(f"Platform {self.name} does not implement action: {action_id}")
-
-    def _handle_query_state(self, account: Account, params: dict) -> dict:
-        """Default query_state handler - calls get_quota or returns basic state."""
-        quota_data = self.get_quota(account)
-        if quota_data:
-            return {"ok": True, "data": quota_data}
-        return {
-            "ok": True,
-            "data": {
-                "status": account.status.value,
-                "user_id": account.user_id,
-                "email": account.email,
-                "platform": account.platform,
-            },
-        }
-
-    def _handle_refresh_token(self, account: Account, params: dict) -> dict:
-        """Default refresh_token handler - platform should override."""
-        raise NotImplementedError(f"Token refresh not implemented for {self.display_name}")
-
-    def _handle_generate_link(self, account: Account, params: dict) -> dict:
-        """Default generate_link handler - calls get_trial_url."""
-        trial_url = self.get_trial_url(account)
-        if trial_url:
-            return {"ok": True, "data": {"url": trial_url, "message": "Trial link generated"}}
-        raise NotImplementedError(f"Link generation not implemented for {self.display_name}")
-
-    def _handle_upload_cpa(self, account: Account, params: dict) -> dict:
-        """Default upload_cpa handler - platform should override."""
-        raise NotImplementedError(f"CPA upload not implemented for {self.display_name}")
-
-    def _handle_upload_tm(self, account: Account, params: dict) -> dict:
-        """Default upload_tm handler - platform should override."""
-        raise NotImplementedError(f"Team Manager upload not implemented for {self.display_name}")
-
-    def _handle_check_trial(self, account: Account, params: dict) -> dict:
-        """Default check_trial handler - platform should override."""
-        raise NotImplementedError(f"Trial check not implemented for {self.display_name}")
-
-    def _handle_generate_link_browser(self, account: Account, params: dict) -> dict:
-        """Default generate_link_browser handler - platform should override."""
-        raise NotImplementedError(f"Browser link generation not implemented for {self.display_name}")
-
-    def _handle_create_api_key(self, account: Account, params: dict) -> dict:
-        """Default create_api_key handler - platform should override."""
-        raise NotImplementedError(f"API key creation not implemented for {self.display_name}")
-
-    @classmethod
     def get_platform_capabilities(cls) -> list:
-        return list(cls.capabilities)
+        return list(getattr(cls, "capabilities", ()))
 
     @classmethod
-    def get_capability_actions(cls) -> list:
+    def get_platform_actions(cls) -> list[dict]:
         """Map declared capabilities to action definitions with per-platform overrides."""
-        from platforms.capability_registry import CapabilityRegistry
+        from platforms.capability_registry import STANDARD_CAPABILITIES
 
         overrides = getattr(cls, "capability_overrides", {}) or {}
         actions = []
         for cap_id in cls.get_platform_capabilities():
-            definition = CapabilityRegistry.get_definition(cap_id)
+            definition = STANDARD_CAPABILITIES.get(cap_id)
             if definition:
                 override = overrides.get(cap_id, {})
                 action = {
@@ -290,9 +241,25 @@ class BasePlatform(ABC):
                 actions.append(action)
         return actions
 
-    def get_quota(self, account: Account) -> dict:
-        """查询账号配额（可选实现）"""
-        return {}
+    def execute_action(self, action_id: str, account: Account, params: dict) -> dict:
+        if action_id not in self.get_platform_capabilities():
+            raise NotImplementedError(f"Platform {self.name} does not support action: {action_id}")
+        handler_name = {
+            "generate_trial_link": "generate_link",
+            "payment_link": "generate_link",
+            "payment_link_browser": "generate_link_browser",
+        }.get(action_id, action_id)
+        try:
+            handler = getattr(self, f"_handle_{handler_name}", None)
+            if handler is not None:
+                return handler(account, params)
+            if action_id not in {"upload_cpa", "upload_tm"}:
+                custom = getattr(self, "_execute_platform_action", None)
+                if custom is not None:
+                    return custom(action_id, account, params)
+        except NotImplementedError:
+            pass
+        return {"ok": False, "error": f"Capability {action_id} not implemented for {self.display_name}"}
 
     def _make_executor(self):
         """根据 config 创建执行器"""
@@ -359,40 +326,10 @@ class BasePlatform(ABC):
 
         return candidates
 
-    @classmethod
-    def on_registered(
-        cls,
-        account: Account,
-        log: Callable[[str], None],
-        *,
-        config: dict[str, str] | None = None,
-    ) -> None:
-        """Run platform-specific follow-up after the account is saved."""
-
-    @classmethod
-    def export_cpa(cls, credentials: dict) -> dict:
-        raise NotImplementedError(f"{cls.name} does not support CPA export")
-
-    @classmethod
-    def create_oauth_worker(
-        cls,
-        log: Callable[[str], None],
-        proxy: str | None,
-        *,
-        config_getter: Callable[[str, str], str] | None = None,
-        config_setter: Callable[[str, str], None] | None = None,
-    ) -> OAuthWorker:
-        raise NotImplementedError(f"{cls.name} does not support OAuth workers")
-
-    def refresh_lifecycle_tokens(self, account: Account, *, for_cpa: bool = False) -> RefreshedTokens | None:
-        """Return refreshed credentials, or None when the account cannot be refreshed."""
-        return None
-
-    def refresh_and_sync_cpa(self, account: Account, tokens: RefreshedTokens) -> tuple[str, str]:
-        """Validate refreshed credentials and report the CPA sync outcome."""
-        return "skipped", ""
-
     def solve_turnstile_with_fallback(self, page_url: str, site_key: str) -> str:
+        if env := getattr(self, "_operation_env", None):
+            return env.solve_turnstile(page_url, site_key)
+
         errors: list[str] = []
         candidates = self._get_captcha_solver_candidates()
         if not candidates:
@@ -411,3 +348,152 @@ class BasePlatform(ABC):
                 self.log(f"Turnstile provider 失败: {provider_key} -> {exc}")
 
         raise RuntimeError("；".join(errors))
+
+
+_LEGACY_CREDENTIAL_FIELDS = {
+    "access_token",
+    "refresh_token",
+    "session_token",
+    "id_token",
+    "api_key",
+    "client_id",
+    "client_secret",
+    "workspace_id",
+    "accessToken",
+    "refreshToken",
+    "sessionToken",
+    "idToken",
+    "clientId",
+    "clientSecret",
+    "workspaceId",
+    "account_id",
+    "accountId",
+    "org_id",
+    "orgId",
+    "auth_token",
+    "authToken",
+}
+
+
+def _legacy_overview(platform: str, data: dict[str, Any]) -> dict[str, Any] | None:
+    overview = build_account_overview(platform, data)
+    if overview is None or platform not in {"cursor", "kiro"}:
+        return overview
+    usage_summary = data.get("usage_summary") or {}
+    if platform == "cursor" and isinstance(usage_summary.get("models"), dict):
+        usage_models = []
+        for model_name, info in usage_summary["models"].items():
+            if not isinstance(info, dict):
+                continue
+            usage_models.append({
+                "model": model_name,
+                "num_requests": info.get("num_requests"),
+                "num_requests_total": info.get("num_requests_total"),
+                "num_tokens": info.get("num_tokens"),
+                "remaining_requests": info.get("remaining_requests"),
+                "remaining_tokens": info.get("remaining_tokens"),
+            })
+            chip = f"{model_name} {info.get('num_requests', 0)}次"
+            if info.get("remaining_requests") is not None:
+                chip += f" / 剩{info['remaining_requests']}"
+            overview["chips"].append(chip)
+        if usage_models:
+            overview["usage_models"] = usage_models
+
+    if platform == "kiro" and isinstance(usage_summary, dict):
+        if usage_summary.get("next_reset_at"):
+            overview["next_reset_at"] = usage_summary.get("next_reset_at")
+        if usage_summary.get("days_until_reset") is not None:
+            overview["days_until_reset"] = usage_summary.get("days_until_reset")
+            overview["chips"].append(f"重置 {usage_summary.get('days_until_reset')} 天")
+        breakdowns = []
+        for item in usage_summary.get("breakdowns") or []:
+            if not isinstance(item, dict):
+                continue
+            breakdowns.append({
+                "display_name": item.get("display_name"),
+                "current_usage": item.get("current_usage"),
+                "usage_limit": item.get("usage_limit"),
+                "remaining_usage": item.get("remaining_usage"),
+                "trial_status": item.get("trial_status"),
+                "trial_expiry": item.get("trial_expiry"),
+                "trial_remaining_usage": item.get("trial_remaining_usage"),
+            })
+            label = item.get("display_name") or item.get("resource_type") or "usage"
+            chip = f"{label} {item.get('current_usage', 0)}/{item.get('usage_limit', '-')}"
+            if item.get("trial_status"):
+                chip += f" · {item['trial_status']}"
+            overview["chips"].append(chip)
+        if breakdowns:
+            overview["usage_breakdowns"] = breakdowns
+
+    return overview
+
+
+class _LegacyOperations:
+    """shortcut: translate legacy plugin outputs at the platform boundary, remove after Wave 7."""
+
+    def __init__(self, platform_class):
+        self.platform_class = platform_class
+
+    def _instance(self, env: PlatformEnvProtocol):
+        if not issubclass(self.platform_class, BasePlatform):
+            return self.platform_class()
+        executor = env.executor_type if env.executor_type in self.platform_class.supported_executors else "default"
+        plugin = self.platform_class(RegisterConfig(
+            executor_type=executor, proxy=env.proxy, extra=env.extra, proxy_pool=env.proxy_pool,
+            config_getter=env.get_config, config_setter=env.set_config, config_all=env.get_config_all,
+        ))
+        plugin._operation_env = env
+        plugin._log_fn = env.log_fn
+        return plugin
+
+    def check_valid(self, account: Account, env: PlatformEnvProtocol) -> CheckResult:
+        plugin = self._instance(env)
+        valid = plugin.check_valid(account)
+        overview = getattr(plugin, "get_last_check_overview", None)
+        return CheckResult(valid, (overview() or {}) if overview else {})
+
+    def execute_action(self, action_id: str, account: Account, params: dict, env: PlatformEnvProtocol) -> ActionResult:
+        raw = self._instance(env).execute_action(action_id, account, params)
+        result = ActionResult(ok=bool(raw.get("ok")), data=raw.get("data"), error=str(raw.get("error", "")))
+        if result.ok and isinstance(result.data, dict):
+            oauth_fields = {"access_token", "refresh_token", "id_token", "client_id", "client_secret"}
+            for key, value in result.data.items():
+                if key in _LEGACY_CREDENTIAL_FIELDS and value not in (None, ""):
+                    target = result.oauth_tokens if key in oauth_fields else result.credentials
+                    target[key] = value
+            plan = result.data.get("plan")
+            if action_id in {"get_account_state", "query_state"}:
+                result.overview = _legacy_overview(account.platform, result.data)
+            if plan not in (None, ""):
+                if plan:
+                    result.plan = str(plan)
+                elif not result.overview:
+                    result.overview = {"plan": ""}
+        return result
+
+    def refresh_lifecycle_tokens(self, account: Account, env: PlatformEnvProtocol, *, for_cpa: bool = False):
+        plugin = self._instance(env)
+        if "env" in signature(plugin.refresh_lifecycle_tokens).parameters:
+            return plugin.refresh_lifecycle_tokens(account, env, for_cpa=for_cpa)
+        return plugin.refresh_lifecycle_tokens(account, for_cpa=for_cpa)
+
+    def refresh_and_sync_cpa(self, account: Account, tokens: RefreshedTokens, env: PlatformEnvProtocol):
+        plugin = self._instance(env)
+        if "env" in signature(plugin.refresh_and_sync_cpa).parameters:
+            return plugin.refresh_and_sync_cpa(account, tokens, env)
+        return plugin.refresh_and_sync_cpa(account, tokens)
+
+    def create_oauth_worker(self, env: PlatformEnvProtocol) -> OAuthWorker:
+        create_worker = self.platform_class.create_oauth_worker
+        if "env" in signature(create_worker).parameters:
+            return create_worker(env)
+        return create_worker(env.log_fn, env.proxy, config_getter=env.get_config, config_setter=env.set_config)
+
+
+def operation_platform(platform_class):
+    check_valid = getattr(platform_class, "check_valid", None)
+    if check_valid is not None and len(signature(check_valid).parameters) == 2:
+        return _LegacyOperations(platform_class)
+    return platform_class()

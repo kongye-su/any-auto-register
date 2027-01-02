@@ -1,7 +1,7 @@
-"""Standard capability definitions and registry for platform capabilities."""
+"""Action metadata for legacy platform declarations."""
 
 from typing import Dict, List, Any
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -13,14 +13,8 @@ class CapabilityDefinition:
     category: str  # 'state', 'auth', 'payment', 'integration', 'custom'
     icon: str = ""
     requires_params: bool = False
-    param_schema: List[Dict[str, Any]] = None
-    ui_hints: Dict[str, Any] = None
-    
-    def __post_init__(self):
-        if self.param_schema is None:
-            self.param_schema = []
-        if self.ui_hints is None:
-            self.ui_hints = {}
+    param_schema: List[Dict[str, Any]] = field(default_factory=list)
+    ui_hints: Dict[str, Any] = field(default_factory=dict)
 
 
 # Standard capability definitions
@@ -33,16 +27,16 @@ STANDARD_CAPABILITIES: Dict[str, CapabilityDefinition] = {
         icon="refresh",
         ui_hints={"inline": True, "priority": 1}
     ),
-    
+
     "refresh_token": CapabilityDefinition(
         id="refresh_token",
         label="刷新 Token",
         description="Refresh authentication token",
-        category="auth", 
+        category="auth",
         icon="key",
         ui_hints={"inline": True, "priority": 2}
     ),
-    
+
     "generate_link": CapabilityDefinition(
         id="generate_link",
         label="生成试用/支付链接",
@@ -56,7 +50,7 @@ STANDARD_CAPABILITIES: Dict[str, CapabilityDefinition] = {
         ],
         ui_hints={"inline": True, "priority": 3}
     ),
-    
+
     "generate_link_browser": CapabilityDefinition(
         id="generate_link_browser",
         label="生成试用/支付链接（浏览器）",
@@ -70,7 +64,7 @@ STANDARD_CAPABILITIES: Dict[str, CapabilityDefinition] = {
         ],
         ui_hints={"inline": False, "priority": 4}
     ),
-    
+
     "upload_cpa": CapabilityDefinition(
         id="upload_cpa",
         label="上传至 CPA",
@@ -84,7 +78,7 @@ STANDARD_CAPABILITIES: Dict[str, CapabilityDefinition] = {
         ],
         ui_hints={"inline": False, "priority": 6}
     ),
-    
+
     "upload_tm": CapabilityDefinition(
         id="upload_tm",
         label="上传至 Team Manager",
@@ -98,7 +92,7 @@ STANDARD_CAPABILITIES: Dict[str, CapabilityDefinition] = {
         ],
         ui_hints={"inline": False, "priority": 7}
     ),
-    
+
     "check_trial": CapabilityDefinition(
         id="check_trial",
         label="检查试用资格",
@@ -107,7 +101,7 @@ STANDARD_CAPABILITIES: Dict[str, CapabilityDefinition] = {
         icon="check-circle",
         ui_hints={"inline": True, "priority": 8}
     ),
-    
+
     "create_api_key": CapabilityDefinition(
         id="create_api_key",
         label="创建 API Key",
@@ -121,43 +115,3 @@ STANDARD_CAPABILITIES: Dict[str, CapabilityDefinition] = {
         ui_hints={"inline": False, "priority": 9}
     ),
 }
-
-
-class CapabilityRegistry:
-    """Registry for managing platform capabilities."""
-    
-    @staticmethod
-    def get_definition(capability_id: str) -> CapabilityDefinition:
-        """Get capability definition by ID."""
-        return STANDARD_CAPABILITIES.get(capability_id)
-    
-    @staticmethod
-    def get_all_definitions() -> Dict[str, CapabilityDefinition]:
-        """Get all standard capability definitions."""
-        return STANDARD_CAPABILITIES.copy()
-    
-    @staticmethod
-    def get_inline_capabilities(capability_ids: List[str]) -> List[CapabilityDefinition]:
-        """Get capabilities that should be shown as inline buttons."""
-        return [
-            STANDARD_CAPABILITIES[cid] 
-            for cid in capability_ids 
-            if cid in STANDARD_CAPABILITIES and STANDARD_CAPABILITIES[cid].ui_hints.get("inline", False)
-        ]
-    
-    @staticmethod
-    def get_menu_capabilities(capability_ids: List[str]) -> List[CapabilityDefinition]:
-        """Get capabilities that should be shown in dropdown menu."""
-        return [
-            STANDARD_CAPABILITIES[cid]
-            for cid in capability_ids
-            if cid in STANDARD_CAPABILITIES and not STANDARD_CAPABILITIES[cid].ui_hints.get("inline", False)
-        ]
-    
-    @staticmethod
-    def sort_by_priority(capabilities: List[CapabilityDefinition]) -> List[CapabilityDefinition]:
-        """Sort capabilities by UI priority."""
-        return sorted(
-            capabilities, 
-            key=lambda c: c.ui_hints.get("priority", 999)
-        )

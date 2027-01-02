@@ -66,8 +66,8 @@ def _is_allowed_app_provider_import(source: str, target: str) -> bool:
 
 
 def _is_allowed_app_platform_import(source: str, target: str) -> bool:
-    """Only app/platforms/ may import platforms (package root or platforms.base)."""
-    return source.startswith("app/platforms/") and target in {"platforms", "platforms.base", "platforms.registration"}
+    """Only app/platforms/ may import the registry and platform contracts."""
+    return source.startswith("app/platforms/") and target in {"platforms", "platforms.base", "platforms.registration", "platforms.operations"}
 
 
 def test_architecture_layers():

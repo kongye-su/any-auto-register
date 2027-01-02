@@ -4,12 +4,12 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from app.platforms.platform_runtime import PlatformRuntime
 from app.platforms.registration_env import RegistrationEnv
 from core.identity import IdentityMaterial
 from db.provider_definitions_repository import ProviderDefinitionsRepository
 from db.provider_settings_repository import ProviderSettingsRepository
-from platforms.base import BasePlatform, RegisterConfig
+from platforms.base import BasePlatform
+from platforms.operations import CheckResult
 from platforms.registration import CaptchaConfigurationError, OtpTimeoutError
 from providers.mailbox.base import MailboxAccount
 from providers.sms.base import SmsActivation
@@ -22,13 +22,13 @@ class EnvPlatform(BasePlatform):
     supported_executors = ["protocol", "headless", "headed"]
     protocol_captcha_order = ("preferred", "backup")
 
-    def check_valid(self, account):
-        return True
+    def check_valid(self, account, env):
+        return CheckResult(True)
 
 
-def make_env(config=None, *, identity=None, **kwargs):
+def make_env(*, executor_type="headless", identity=None, **kwargs):
     return RegistrationEnv(
-        EnvPlatform(config or RegisterConfig(executor_type="headless")),
+        EnvPlatform(), executor_type=executor_type,
         identity=identity or IdentityMaterial(), password="fixture-password", **kwargs,
     )
 
@@ -93,14 +93,14 @@ def test_registration_executor_is_lazy_reused_and_closed(monkeypatch, executor_t
     executor = FakeExecutor()
     factory = Mock(return_value=executor)
     monkeypatch.setattr(f"platforms.executors.{factory_path}", factory)
-    config = RegisterConfig(executor_type=executor_type, proxy="http://proxy.example.test:8080")
-    with make_env(config):
+    proxy = "http://proxy.example.test:8080"
+    with make_env(executor_type=executor_type, proxy=proxy):
         factory.assert_not_called()
-    with make_env(config) as env:
+    with make_env(executor_type=executor_type, proxy=proxy) as env:
         assert env.get_executor() is executor
         assert env.get_executor() is executor
         executor.close.assert_not_called()
-    factory.assert_called_once_with(proxy=config.proxy, **options)
+    factory.assert_called_once_with(proxy=proxy, **options)
     executor.close.assert_called_once_with()
 
 
@@ -108,7 +108,7 @@ def test_registration_closes_executor_on_failure(monkeypatch):
     executor = FakeExecutor()
     monkeypatch.setattr("platforms.executors.protocol.ProtocolExecutor", Mock(return_value=executor))
     failure = ValueError("worker failed")
-    with pytest.raises(ValueError) as caught, make_env(RegisterConfig(executor_type="protocol")) as env:
+    with pytest.raises(ValueError) as caught, make_env(executor_type="protocol") as env:
         env.get_executor()
         raise failure
     assert caught.value is failure
@@ -123,7 +123,7 @@ def test_turnstile_try_order_and_log_messages():
     factory = Mock(side_effect=lambda key, extra: solvers[key])
     log = Mock()
     with make_env(
-        RegisterConfig(executor_type="protocol"),
+        executor_type="protocol",
         captcha_keys=lambda: [" ENABLED ", "manual", "enabled"],
         captcha_configured=lambda key, extra: key in solvers,
         captcha_factory=factory,
@@ -160,7 +160,7 @@ def test_explicit_unconfigured_captcha_raises(requested, provider_key):
 def test_no_available_captcha_raises_configuration_error(executor, message):
     factory = Mock()
     with make_env(
-        RegisterConfig(executor_type=executor), captcha_factory=factory,
+        executor_type=executor, captcha_factory=factory,
         captcha_keys=lambda: ["unconfigured", "manual"], captcha_configured=lambda key, extra: key == "manual",
     ) as env:
         with pytest.raises(CaptchaConfigurationError) as caught:
@@ -224,9 +224,9 @@ def test_mail_callback_returns_empty_values_and_propagates_timeouts(method, prov
 
 
 def test_registration_timeout_and_config_lookup():
-    config = RegisterConfig(executor_type="protocol", extra={"empty": "", "override": "42", "fallback": 120})
+    extra = {"empty": "", "override": "42", "fallback": 120}
     settings = {"key": "value"}
-    with make_env(config, config_getter=settings.get, config_all=lambda: settings) as env:
+    with make_env(extra=extra, config_getter=settings.get, config_all=lambda: settings) as env:
         assert env.timeout("empty", "override", "fallback", default=10) == 42
         assert env.timeout("missing", default=10) == 10
         assert env.get_config("key") == "value"
@@ -245,20 +245,18 @@ def test_registration_phone_factory_loads_saved_auth_and_uses_task_proxy(monkeyp
         is_default=True, config={"sms_service": "fixture", "sms_country": "187"},
         auth={"herosms_api_key": "fixture-key"},
     )
-    config = PlatformRuntime.registration_config(
-        proxy="http://proxy.example.test:8080", extra={"sms_country": "52"},
-    )
+    proxy = "http://proxy.example.test:8080"
     allocations = []
 
     def allocate(provider, *, service, country):
         assert provider.api_key == "fixture-key"
-        assert provider.proxies == {"http": config.proxy, "https": config.proxy}
+        assert provider.proxies == {"http": proxy, "https": proxy}
         allocations.append((service, country))
         return SmsActivation(activation_id="fixture", phone_number="+15551234567")
 
     monkeypatch.setattr(HeroSmsProvider, "get_number", allocate)
     monkeypatch.setattr(HeroSmsProvider, "cancel", lambda _self, _activation_id: True)
-    with make_env(config) as env:
+    with make_env(proxy=proxy, extra={"sms_country": "52"}) as env:
         callback = env.phone_callback()
         assert callback.provider is None
         assert allocations == []

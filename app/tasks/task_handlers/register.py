@@ -50,6 +50,7 @@ def _auto_followup_windsurf_payment(
     payload: dict[str, Any],
     registration_options: dict[str, Any],
     account,
+    account_id: int,
     logger: "TaskLogger",
 ) -> None:
     if platform_name != "windsurf":
@@ -81,20 +82,20 @@ def _auto_followup_windsurf_payment(
             params["turnstile_token"] = turnstile_token
     logger.log("注册成功，开始自动生成 Windsurf Pro Trial Stripe 链接")
     try:
-        result = PlatformRuntime().execute_registration_followup(
-            platform_name, action_id, account, params, log=logger.log, **registration_options,
+        result = PlatformRuntime().execute_action(
+            "windsurf", account_id, action_id, params, log_fn=logger.log, **registration_options,
         )
     except Exception as exc:
         message = f"Windsurf 注册后自动升级失败: {exc}"
         logger.record_error(message)
         logger.log(message, level="error")
         return
-    if not result.get("ok"):
-        message = f"Windsurf 注册后自动升级失败: {result.get('error') or 'unknown error'}"
+    if not result.ok:
+        message = f"Windsurf 注册后自动升级失败: {result.error or 'unknown error'}"
         logger.record_error(message)
         logger.log(message, level="error")
         return
-    data = dict(result.get("data") or {})
+    data = dict(result.data or {})
     if data:
         merged_extra = dict(getattr(account, "extra", {}) or {})
         merged_extra.update(data)
@@ -234,6 +235,7 @@ def execute_register_task(platform_name: str, payload: dict[str, Any], logger: T
                 payload=payload,
                 registration_options=registration_options,
                 account=account,
+                account_id=account_id,
                 logger=logger,
             )
             if resolved_proxy:

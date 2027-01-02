@@ -17,6 +17,7 @@ from app.accounts.account_checks import AccountChecksService
 from db.database import AccountOAuthCredentialModel, AccountStateModel, AccountSubscriptionModel, TaskModel, engine
 from db.accounts_repository import AccountsRepository
 from sqlmodel import Session
+from platforms.operations import CheckResult
 
 
 def _client() -> TestClient:
@@ -198,21 +199,13 @@ def test_single_check_uses_check_valid_and_overview(monkeypatch):
     calls: list[str] = []
 
     class OverviewPlatform:
-        def __init__(self, config=None):
-            self.config = config
-            self._last_check_overview = {}
-
-        def check_valid(self, _account):
+        def check_valid(self, _account, env):
             calls.append("check_valid")
-            self._last_check_overview = {
+            return CheckResult(True, {
                 "plan": "super",
                 "lifecycle_status": "subscribed",
                 "check_source": "test",
-            }
-            return True
-
-        def get_last_check_overview(self):
-            return dict(self._last_check_overview)
+            })
 
     monkeypatch.setattr(platform_runtime, "get", lambda _platform: OverviewPlatform)
 
@@ -304,14 +297,11 @@ def test_check_executor_runs_only_payload_ids_in_order_and_counts_statuses(monke
     calls: list[str] = []
 
     class OutcomePlatform:
-        def __init__(self, config=None):
-            self.config = config
-
-        def check_valid(self, account):
+        def check_valid(self, account, env):
             calls.append(account.email)
             if account.email == "error@example.com":
                 raise RuntimeError("upstream failed")
-            return outcomes[account.email]
+            return CheckResult(outcomes[account.email])
 
     monkeypatch.setattr(platform_runtime, "get", lambda _platform: OutcomePlatform)
     task = TaskCommandsService().create_account_check_task("grok", selected_ids)
@@ -343,10 +333,7 @@ def test_check_executor_fails_task_when_every_check_errors(monkeypatch):
     ]
 
     class FailingPlatform:
-        def __init__(self, config=None):
-            self.config = config
-
-        def check_valid(self, _account):
+        def check_valid(self, _account, env):
             raise RuntimeError("check failed")
 
     monkeypatch.setattr(platform_runtime, "get", lambda _platform: FailingPlatform)
